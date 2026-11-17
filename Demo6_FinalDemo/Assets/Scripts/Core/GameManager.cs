@@ -1,0 +1,95 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace ViR
+{
+    /// <summary>Everything a game gets from the arcade when it starts.</summary>
+    public class GameContext
+    {
+        public MachineConfig machine;
+        public Transform station;          // the machine's spot in the room (local +Z = toward player)
+        public EnvironmentRoot environment;
+        public ArcadeUIManager ui;
+        public ArcadeNavigationInput nav;
+        /// <summary>Call when the game wants to go back to the arcade (ArcadeManager asks to confirm).</summary>
+        public Action requestExit;
+    }
+
+    /// <summary>
+    /// A playable game. Dance (Milestone 2) and Claw (Milestone 3) will implement this.
+    /// Games must not reference specific hardware: they read IDanceInputProvider / IClawInputProvider.
+    /// </summary>
+    public interface IArcadeGame
+    {
+        void Begin(GameContext ctx);
+        void Tick();
+        void SetPaused(bool paused);
+        void End();
+    }
+
+    /// <summary>Starts, runs and stops games by machine id. Falls back to a placeholder.</summary>
+    public class GameManager : MonoBehaviour
+    {
+        readonly Dictionary<string, IArcadeGame> games = new Dictionary<string, IArcadeGame>();
+        public IArcadeGame Active { get; private set; }
+        GameContext ctx;
+
+        public void Register(string machineId, IArcadeGame game) => games[machineId] = game;
+
+        public void Begin(GameContext context)
+        {
+            ctx = context;
+            if (!games.TryGetValue(context.machine.id, out var game))
+                game = new PlaceholderGame();
+            Active = game;
+            Active.Begin(ctx);
+        }
+
+        public void Tick() => Active?.Tick();
+        public void SetPaused(bool paused) => Active?.SetPaused(paused);
+
+        public void End()
+        {
+            Active?.End();
+            Active = null;
+            ctx = null;
+        }
+    }
+
+    /// <summary>Milestone 1 stand-in: shows the game's start screen and lets you go back.</summary>
+    public class PlaceholderGame : IArcadeGame
+    {
+        GameContext ctx;
+        bool paused;
+
+        public void Begin(GameContext c)
+        {
+            ctx = c;
+            paused = false;
+            Show();
+        }
+
+        void Show()
+        {
+            string when = ctx.machine.style == CabinetStyle.Dance ? "Milestone 2" : "Milestone 3";
+            ctx.ui.ShowGameScreen(ctx.machine.displayName,
+                $"Welcome to the {(ctx.machine.style == CabinetStyle.Dance ? "dance stage" : "prize room")}!\n" +
+                $"Gameplay arrives in {when}. Look around and enjoy the view.",
+                $"{ArcadeUIManager.Back}  Back to arcade");
+        }
+
+        public void Tick()
+        {
+            if (!paused && ctx.nav.BackPressed) ctx.requestExit?.Invoke();
+        }
+
+        public void SetPaused(bool p)
+        {
+            paused = p;
+            if (!p) Show();
+        }
+
+        public void End() => ctx.ui.HideAll();
+    }
+}

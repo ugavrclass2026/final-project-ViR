@@ -1,0 +1,115 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace ViR
+{
+    /// <summary>
+    /// Transitions between environments inside ONE persistent scene. Nothing is loaded or
+    /// destroyed: environments dissolve out/in through the ViR shaders (global _ArcadeDissolve),
+    /// the lighting mood blends, a particle burst and whoosh play, and fully hidden
+    /// environments are switched off so they cost nothing.
+    /// </summary>
+    public class EnvironmentManager : MonoBehaviour
+    {
+        public float transitionDuration = 2.2f;
+
+        public EnvironmentId Current { get; private set; } = EnvironmentId.Arcade;
+        public bool Transitioning { get; private set; }
+
+        readonly Dictionary<EnvironmentId, EnvironmentRoot> roots = new Dictionary<EnvironmentId, EnvironmentRoot>();
+        Vector4 dissolve = new Vector4(0, 1, 1, 0);
+        Color ambTop, ambBottom;
+
+        ParticleSystem burst;
+        AudioSource sfx;
+        AudioClip whoosh;
+
+        static readonly int DissolveId = Shader.PropertyToID("_ArcadeDissolve");
+        static readonly int AmbTopId = Shader.PropertyToID("_ArcadeAmbientTop");
+        static readonly int AmbBottomId = Shader.PropertyToID("_ArcadeAmbientBottom");
+
+        public void Init(ParticleSystem transitionBurst, AudioSource sfxSource)
+        {
+            burst = transitionBurst;
+            sfx = sfxSource;
+            whoosh = ProceduralAudio.Whoosh(transitionDuration);
+        }
+
+        public void Register(EnvironmentRoot root)
+        {
+            roots[root.id] = root;
+            root.CacheChildren();
+            if (root.id == Current) { ambTop = root.ambientTop; ambBottom = root.ambientBottom; }
+            Apply();
+        }
+
+        public EnvironmentRoot Get(EnvironmentId id) => roots.TryGetValue(id, out var r) ? r : null;
+
+        void OnDisable()
+        {
+            // Leave the editor scene view looking normal after Play mode.
+            Shader.SetGlobalVector(DissolveId, Vector4.zero);
+            Shader.SetGlobalColor(AmbTopId, Color.clear);
+        }
+
+        void Apply()
+        {
+            Shader.SetGlobalVector(DissolveId, dissolve);
+            Shader.SetGlobalColor(AmbTopId, new Color(ambTop.r, ambTop.g, ambTop.b, 1));
+            Shader.SetGlobalColor(AmbBottomId, ambBottom);
+            foreach (var kv in roots) kv.Value.ApplyDissolve(dissolve[(int)kv.Key]);
+        }
+
+        /// <summary>Instantly show one environment (used at startup and by debug tools).</summary>
+        public void SetImmediate(EnvironmentId target)
+        {
+            foreach (var kv in roots) dissolve[(int)kv.Key] = kv.Key == target ? 0f : 1f;
+            Current = target;
+            if (roots.TryGetValue(target, out var r)) { ambTop = r.ambientTop; ambBottom = r.ambientBottom; }
+            Apply();
+        }
+
+        public IEnumerator TransitionTo(EnvironmentId target, Vector3 playerFloorPos)
+        {
+            if (Transitioning || target == Current) yield break;
+            Transitioning = true;
+
+            var from = Current;
+            roots.TryGetValue(target, out var toRoot);
+            Color topA = ambTop, botA = ambBottom;
+            Color topB = toRoot != null ? toRoot.ambientTop : ambTop;
+            Color botB = toRoot != null ? toRoot.ambientBottom : ambBottom;
+
+            if (sfx != null && whoosh != null) sfx.PlayOneShot(whoosh, 0.8f);
+            if (burst != null)
+            {
+                burst.transform.position = playerFloorPos + Vector3.up * 0.05f;
+                burst.Play();
+            }
+
+            float T = transitionDuration;
+            for (float t = 0; t < T; t += Time.deltaTime)
+            {
+                float x = t / T;
+                float outT = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0f, 0.55f, x));
+                float inT = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.35f, 1f, x));
+                dissolve[(int)from] = outT;
+                dissolve[(int)target] = 1f - inT;
+                float mood = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.25f, 0.75f, x));
+                ambTop = Color.Lerp(topA, topB, mood);
+                ambBottom = Color.Lerp(botA, botB, mood);
+                Apply();
+                yield return null;
+            }
+
+            dissolve[(int)from] = 1f;
+            dissolve[(int)target] = 0f;
+            ambTop = topB;
+            ambBottom = botB;
+            Current = target;
+            Apply();
+            Transitioning = false;
+        }
+    }
+}

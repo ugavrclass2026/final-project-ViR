@@ -1,0 +1,71 @@
+using UnityEngine;
+
+namespace ViR
+{
+    /// <summary>
+    /// Owns the arcade's world-space screens: welcome, game confirmation, the in-game
+    /// placeholder/start screen, and return-to-arcade. Only one is visible at a time.
+    /// </summary>
+    public class ArcadeUIManager : MonoBehaviour
+    {
+        WorldPanel welcome, confirm, game, returnConfirm;
+        WorldPanel[] all;
+
+        const string SelectHint = "<color=#FFFFFF>A</color> · <color=#FFFFFF>E</color>";
+        const string BackHint = "<color=#FFFFFF>B</color> · <color=#FFFFFF>Esc</color>";
+
+        public void Build(VisualKit kit)
+        {
+            welcome = Make(kit, "WelcomePanel", Palette.Purple, 1.1f, 0.62f);
+            confirm = Make(kit, "ConfirmPanel", Palette.Pink, 1.0f, 0.56f);
+            game = Make(kit, "GamePanel", Palette.Cyan, 1.0f, 0.56f);
+            returnConfirm = Make(kit, "ReturnPanel", Palette.Warm, 0.9f, 0.42f);
+            all = new[] { welcome, confirm, game, returnConfirm };
+
+            welcome.Set("WELCOME TO THE ViR ARCADE",
+                "Look at a machine to light it up.\nWalk over to it, then press A to play.\n\n<size=85%><color=#9BE7FF>Your real room stays visible. Watch out for furniture!</color></size>",
+                $"{SelectHint}   Let's go!");
+            returnConfirm.Set("BACK TO THE ARCADE?", "Your current game will end.", $"{SelectHint}  Yes      {BackHint}  Keep playing");
+        }
+
+        WorldPanel Make(VisualKit kit, string name, Color accent, float w, float h)
+        {
+            var p = WorldPanel.Create(kit, transform, name, accent, w, h);
+            p.gameObject.AddComponent<HeadFollower>();
+            return p;
+        }
+
+        public void HideAll()
+        {
+            foreach (var p in all) p.Hide();
+        }
+
+        void Only(WorldPanel p)
+        {
+            foreach (var other in all) if (other != p) other.Hide();
+            p.Show();
+        }
+
+        public void ShowWelcome() => Only(welcome);
+
+        public void ShowConfirm(MachineConfig m)
+        {
+            string zone = m.environment == EnvironmentId.Dance ? "a dance stage" : "a prize arcade";
+            confirm.Set($"PLAY {m.displayName}?",
+                $"{m.tagline}\n\n<size=85%><color=#9BE7FF>Your room will transform into {zone}.\nMake sure the space around you is clear.</color></size>",
+                $"{SelectHint}  Start      {BackHint}  Not now");
+            Only(confirm);
+        }
+
+        public void ShowGameScreen(string title, string body, string hints)
+        {
+            game.Set(title, body, hints);
+            Only(game);
+        }
+
+        public void ShowReturnConfirm() => Only(returnConfirm);
+
+        public static string Select => SelectHint;
+        public static string Back => BackHint;
+    }
+}
