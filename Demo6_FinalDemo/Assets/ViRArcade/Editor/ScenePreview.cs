@@ -34,7 +34,7 @@ namespace ViR.Editor
         {
             ShaderUtil.allowAsyncCompilation = false;
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            if (Directory.Exists(OutputDir)) foreach (var f in Directory.GetFiles(OutputDir, "*.png")) File.Delete(f);
+            if (Directory.Exists(OutputDir)) foreach (var f in Directory.GetFiles(OutputDir, "??_*.png")) File.Delete(f); // only our numbered shots (keep prizes.png)
             index = 0;
 
             cam = MakeCamera(Eye, Quaternion.identity);
@@ -105,9 +105,57 @@ namespace ViR.Editor
                 env.SetImmediate(EnvironmentId.Arcade);
             }
 
+            AirHockeyShots(env);
+
             Object.DestroyImmediate(arcade.gameObject);
             Object.DestroyImmediate(cam.gameObject);
             return true;
+        }
+
+        /// <summary>A frozen moment of an air hockey match, from the player's eye, the side, and close up.</summary>
+        static void AirHockeyShots(EnvironmentManager env)
+        {
+            AirHockey.AirHockeyTableView view = null;
+            foreach (var v in Object.FindObjectsByType<AirHockey.AirHockeyTableView>(FindObjectsInactive.Include))
+                if (v.scoreBoards[0] != null) view = v;
+            if (view == null) return;
+            env.SetImmediate(EnvironmentId.AirHockey);
+            foreach (var ps in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include)) ps.Simulate(5f, true, true);
+
+            var spec = view.spec;
+            Vector2 puck = new Vector2(0.16f, -0.28f), malletA = new Vector2(0.05f, -0.62f), malletB = new Vector2(-0.12f, 0.55f);
+            view.ShowPuck(puck);
+            view.ShowMallet(0, malletA);
+            view.ShowMallet(1, malletB);
+            view.surface.SetVector("_Puck", new Vector4(puck.x, puck.y, 1f, 4f));
+            view.surface.SetVector("_MalletA", malletA);
+            view.surface.SetVector("_MalletB", malletB);
+            view.scoreBoards[0].text = "<color=#19EBFF>4</color> : <color=#FF40B8>3</color>";
+            view.scoreBoards[1].text = "<color=#FF40B8>3</color> : <color=#19EBFF>4</color>";
+            view.status[0].text = "";
+            foreach (var b in view.practiceButtons) b.Show(false);
+            view.exitButtons[0].Show(true);
+
+            Vector3 eyeA = view.ToWorld(new Vector2(0, -(spec.HalfLength + 0.45f)), 0.82f);
+            Place(eyeA, view.ToWorld(new Vector2(0, 0.1f)), 72f);
+            Shot("airhockey_player_view");
+
+            Place(view.ToWorld(new Vector2(1.9f, -0.4f), 1.0f), view.ToWorld(new Vector2(0, 0.05f)), 62f);
+            Shot("airhockey_side");
+
+            Place(view.ToWorld(new Vector2(0.45f, -0.95f), 0.45f), view.ToWorld(new Vector2(0.1f, -0.42f)), 50f);
+            Shot("airhockey_closeup");
+
+            // Goal moment: B's goal light on, the deck on B's half flashing
+            view.SetGoalLight(AirHockey.Side.B, true);
+            view.surface.SetVector("_GoalFlash", new Vector4(0, 1, 0, 0));
+            view.ShowPuck(new Vector2(0.02f, spec.HalfLength + 0.02f));
+            view.status[0].text = "<size=160%>GOAL!</size>";
+            view.scoreBoards[0].text = "<color=#19EBFF>5</color> : <color=#FF40B8>3</color>";
+            Place(eyeA, view.ToWorld(new Vector2(0, 0.5f)), 72f);
+            Shot("airhockey_goal");
+            view.SetGoalLight(AirHockey.Side.B, false);
+            view.surface.SetVector("_GoalFlash", Vector4.zero);
         }
 
         // ---------------------------------------------------------------- helpers

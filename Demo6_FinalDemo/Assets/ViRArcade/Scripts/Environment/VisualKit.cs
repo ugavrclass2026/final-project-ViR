@@ -11,7 +11,7 @@ namespace ViR
     /// </summary>
     public class VisualKit
     {
-        public readonly Shader surface, glass, grid, additive, screen;
+        public readonly Shader surface, glass, grid, additive, screen, airTable;
 
         readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
 
@@ -24,8 +24,9 @@ namespace ViR
         static readonly int Shape = Shader.PropertyToID("_Shape");
         static readonly int Intensity = Shader.PropertyToID("_Intensity");
 
-        public VisualKit(Shader surface, Shader glass, Shader grid, Shader additive, Shader screen)
+        public VisualKit(Shader surface, Shader glass, Shader grid, Shader additive, Shader screen, Shader airTable = null)
         {
+            this.airTable = airTable;
             this.surface = surface;
             this.glass = glass;
             this.grid = grid;
@@ -65,7 +66,7 @@ namespace ViR
             return materials[key] = m;
         }
 
-        public enum GlowShape { SoftCircle = 0, Strip = 1, Beam = 2 }
+        public enum GlowShape { SoftCircle = 0, Strip = 1, Beam = 2, Trail = 3 }
 
         public Material Additive(Color c, GlowShape shape, EnvironmentId env, float intensity = 1f)
         {
@@ -100,6 +101,56 @@ namespace ViR
             m.SetColor("_ColorB", Palette.Glow(b, 1.2f));
             m.SetFloat(EnvChannel, (float)env);
             return m;
+        }
+
+        // ---------------------------------------------------------------- carpet & prizes
+
+        /// <summary>Optional extras, set by ArcadeManager (older scenes may not have them).</summary>
+        public Shader carpet, prizeToy;
+        public PrizeLibrary prizeLibrary;
+
+        public Material Carpet(float radius, EnvironmentId env, float scale = 1f)
+        {
+            string key = $"c{radius}{env}{scale}";
+            if (materials.TryGetValue(key, out var m)) return m;
+            if (carpet == null) return null;
+            m = new Material(carpet) { name = "Carpet" };
+            m.SetFloat("_Radius", radius);
+            m.SetFloat("_Scale", scale);
+            m.SetFloat(EnvChannel, (float)env);
+            return materials[key] = m;
+        }
+
+        static readonly Color[] PrizeFallbackColors = { Palette.Pink, Palette.Cyan, Palette.Lemon, Palette.Mint, Palette.Purple, Palette.Warm };
+
+        /// <summary>
+        /// A prize toy (VelChat-generated, see PrizeLibrary) sitting with its base at <paramref name="pos"/>.
+        /// <paramref name="sizeScale"/> multiplies the toy's real-world size. Falls back to a simple
+        /// shape if no prizes have been baked.
+        /// </summary>
+        public GameObject Prize(Transform parent, string name, int index, Vector3 pos, Quaternion rot, float sizeScale, EnvironmentId env)
+        {
+            if (prizeLibrary != null && prizeLibrary.Count > 0 && prizeToy != null)
+            {
+                var p = prizeLibrary.prizes[Mathf.Abs(index) % prizeLibrary.Count];
+                if (p.mesh != null)
+                {
+                    string key = $"p{p.id}{env}";
+                    if (!materials.TryGetValue(key, out var m))
+                    {
+                        m = new Material(prizeToy) { name = "Prize_" + p.id, enableInstancing = true };
+                        if (p.texture != null) m.SetTexture("_BaseMap", p.texture);
+                        m.SetFloat(EnvChannel, (float)env);
+                        materials[key] = m;
+                    }
+                    return MeshObject(parent, name, p.mesh, m, pos, rot, Vector3.one * p.size * sizeScale);
+                }
+            }
+            var col = PrizeFallbackColors[Mathf.Abs(index) % PrizeFallbackColors.Length];
+            float s = 0.12f * sizeScale;
+            var type = index % 3 == 0 ? PrimitiveType.Cube : (index % 3 == 1 ? PrimitiveType.Sphere : PrimitiveType.Capsule);
+            return Primitive(type, parent, name, pos + Vector3.up * s * 0.5f, type == PrimitiveType.Capsule ? new Vector3(s, s * 0.6f, s) : Vector3.one * s,
+                Surface(col, col * 0.15f, env, 0.9f, Color.white), rot);
         }
 
         // ---------------------------------------------------------------- shapes

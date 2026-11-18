@@ -17,8 +17,16 @@ namespace ViR
             const EnvironmentId E = EnvironmentId.Arcade;
 
             // Floor grid
-            var floor = VisualKit.Primitive(PrimitiveType.Plane, root, "Floor", new Vector3(0, 0.002f, 1f), Vector3.one * 0.8f,
-                kit.Grid(Palette.Cyan, Palette.Pink, Palette.WithAlpha(Palette.Deep, 0.35f), 4f, 0.5f, E));
+            // Blacklight arcade carpet (falls back to the neon grid if the carpet shader is missing)
+            var carpet = kit.Carpet(4.4f, E);
+            VisualKit.Primitive(PrimitiveType.Plane, root, "Floor", new Vector3(0, 0.002f, 1.5f), Vector3.one * 0.95f,
+                carpet != null ? carpet : kit.Grid(Palette.Cyan, Palette.Pink, Palette.WithAlpha(Palette.Deep, 0.35f), 4f, 0.5f, E));
+
+            // A real arcade around you: more cabinets, tokens, prizes, high scores
+            ArcadeDecor.BackgroundCabinets(kit, root, E, new Vector3(0, 0, 1.2f), 3.35f, -64f, 64f, 7, 3);
+            ArcadeDecor.TokenMachine(kit, root, new Vector3(-2.75f, 0, 0.9f), Quaternion.LookRotation(new Vector3(1f, 0, -0.25f)), E);
+            ArcadeDecor.HighScores(kit, root, new Vector3(-2.85f, 1.55f, -0.25f), Quaternion.LookRotation(new Vector3(1f, 0, -0.1f)), E);
+            ArcadeDecor.PrizeCounter(kit, root, new Vector3(2.65f, 0, 0.9f), Quaternion.LookRotation(new Vector3(-1f, 0, -0.3f)), E);
 
             // Central emblem: where the player starts
             kit.Ring(root, "StartRingOuter", new Vector3(0, 0.01f, 0), 0.75f, Palette.Purple, E, 0.012f).AddComponent<Spinner>();
@@ -40,17 +48,18 @@ namespace ViR
             }
 
             // Big floating sign
-            var sign = VisualKit.Group(root, "Sign", new Vector3(0, 2.55f, 3.4f));
+            var sign = VisualKit.Group(root, "Sign", new Vector3(0, 2.75f, 4.3f));
             sign.gameObject.AddComponent<Bobber>().amplitude = 0.05f;
             // TMP text faces -Z by default, which is toward the player at the origin.
             VisualKit.Text(sign, "ViR ARCADE", Vector3.zero, 0.38f, Palette.White, 4f, true, Palette.Pink);
             VisualKit.Text(sign, "mixed reality · est. 2026", new Vector3(0, -0.36f, 0), 0.1f, Palette.Cyan, 3f, false);
             kit.NeonFrame(sign, Vector3.zero, 3.0f, 0.95f, Palette.Purple, E, 0.022f);
+            ArcadeDecor.MarqueeBulbs(kit, VisualKit.Group(sign, "Bulbs", new Vector3(0, 0, -0.02f)), Vector3.zero, 3.15f, 1.1f, Palette.Lemon, E, 0.09f);
             kit.Halo(sign, new Vector3(0, 0, 0.1f), 3.5f, Palette.Purple, E, 0.35f);
 
             // Neon pillars framing the space
             var pillarMat = kit.Surface(Palette.Plum, Color.black, E, 0.6f, Palette.Purple);
-            var pillarSpots = new[] { new Vector3(-2.6f, 0, 3.2f), new Vector3(2.6f, 0, 3.2f), new Vector3(-2.9f, 0, 0.2f), new Vector3(2.9f, 0, 0.2f) };
+            var pillarSpots = new[] { new Vector3(-3.1f, 0, 4.3f), new Vector3(3.1f, 0, 4.3f), new Vector3(-3.1f, 0, -0.9f), new Vector3(3.1f, 0, -0.9f) };
             for (int i = 0; i < pillarSpots.Length; i++)
             {
                 var pt = VisualKit.Group(root, "Pillar", pillarSpots[i]);
@@ -192,8 +201,9 @@ namespace ViR
             const EnvironmentId E = EnvironmentId.Claw;
             Color warm = Palette.Warm, lemon = Palette.Lemon, pink = Palette.Pink, mint = Palette.Mint, cyan = Palette.Cyan;
 
-            VisualKit.Primitive(PrimitiveType.Plane, root, "PrizeFloor", new Vector3(0, 0.003f, 0.6f), Vector3.one * 0.6f,
-                kit.Grid(lemon, pink, Palette.WithAlpha(new Color(0.18f, 0.06f, 0.08f), 0.4f), 3f, 0.35f, E));
+            var carpet = kit.Carpet(3.2f, E, 0.8f);
+            VisualKit.Primitive(PrimitiveType.Plane, root, "PrizeFloor", new Vector3(0, 0.003f, 0.6f), Vector3.one * 0.7f,
+                carpet != null ? carpet : kit.Grid(lemon, pink, Palette.WithAlpha(new Color(0.18f, 0.06f, 0.08f), 0.4f), 3f, 0.35f, E));
 
             // The star: a large polished claw machine at the station (playable in Milestone 3)
             var big = VisualKit.Group(root, "BigClawMachine", new Vector3(0, 0, -0.45f));
@@ -220,17 +230,13 @@ namespace ViR
             var rng = new System.Random(11);
             for (int i = 0; i < 26; i++)
             {
-                float s = 0.1f + (float)rng.NextDouble() * 0.09f;
-                var col = prizeCols[i % prizeCols.Length];
-                var type = i % 3 == 0 ? PrimitiveType.Cube : (i % 3 == 1 ? PrimitiveType.Sphere : PrimitiveType.Capsule);
-                VisualKit.Primitive(type, big, "Prize",
-                    new Vector3((float)rng.NextDouble() * 1.1f - 0.55f, 1.0f + s * 0.5f + (float)rng.NextDouble() * 0.08f, (float)rng.NextDouble() * 0.9f - 0.45f),
-                    Vector3.one * s, kit.Surface(col, col * 0.15f, E, 0.9f, Color.white),
-                    Quaternion.Euler((float)rng.NextDouble() * 50f, (float)rng.NextDouble() * 360f, 0));
+                var rot = Quaternion.Euler((float)rng.NextDouble() * 60f - 30f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 60f - 30f);
+                kit.Prize(big, "Prize", i, new Vector3((float)rng.NextDouble() * 1.1f - 0.55f, 1.0f + (float)rng.NextDouble() * 0.1f, (float)rng.NextDouble() * 0.9f - 0.45f),
+                    rot, 0.9f + (float)rng.NextDouble() * 0.3f, E);
             }
 
             // Prize shelves on both sides
-            var shelfMat = kit.Surface(new Color(0.55f, 0.32f, 0.22f), Color.black, E, 0.4f, warm);
+            var shelfMat = kit.Surface(new Color(0.12f, 0.06f, 0.2f), Color.black, E, 0.8f, pink);
             foreach (float side in new[] { -1f, 1f })
             {
                 var shelf = VisualKit.Group(root, "Shelf", new Vector3(side * 2.2f, 0, 0.2f), Quaternion.Euler(0, -side * 70f, 0));
@@ -242,12 +248,11 @@ namespace ViR
                     kit.NeonTube(shelf, new Vector3(-0.8f, y + 0.03f, 0.2f), new Vector3(0.8f, y + 0.03f, 0.2f), row % 2 == 0 ? lemon : pink, E, 0.01f, false);
                     for (int k = 0; k < 5; k++)
                     {
-                        var col = prizeCols[(row * 5 + k + (side > 0 ? 3 : 0)) % prizeCols.Length];
-                        var type = (row + k) % 2 == 0 ? PrimitiveType.Sphere : PrimitiveType.Cube;
-                        float s = 0.16f + 0.04f * ((k + row) % 3);
-                        var prize = VisualKit.Primitive(type, shelf, "ShelfPrize", new Vector3(-0.6f + k * 0.3f, y + 0.02f + s * 0.5f, 0),
-                            Vector3.one * s, kit.Surface(col, col * 0.12f, E, 0.9f, Color.white), Quaternion.Euler(0, k * 17f, 0));
-                        if ((row + k) % 4 == 0) prize.AddComponent<Bobber>().amplitude = 0.015f;
+                        var prize = kit.Prize(shelf, "ShelfPrize", row * 5 + k + (side > 0 ? 3 : 0), new Vector3(-0.6f + k * 0.3f, y + 0.02f, 0),
+                            Quaternion.Euler(0, (k - 2) * 12f, 0), 1.4f + 0.3f * ((k + row) % 2), E);
+                        if ((row + k) % 4 == 0) prize.AddComponent<Bobber>().amplitude = 0.012f;
+                        var tag = VisualKit.Text(shelf, $"{(row + 1) * 500 + k * 100}", new Vector3(-0.6f + k * 0.3f, y + 0.012f, 0.205f), 0.022f, Palette.Lemon, 0.2f);
+                        tag.transform.localRotation = Quaternion.Euler(0, 180, 0);
                     }
                 }
             }

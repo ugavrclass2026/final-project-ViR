@@ -3,7 +3,8 @@
     "rootNamespace": "ViR",
     "references": [
         "Unity.TextMeshPro",
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "Oculus.VR"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

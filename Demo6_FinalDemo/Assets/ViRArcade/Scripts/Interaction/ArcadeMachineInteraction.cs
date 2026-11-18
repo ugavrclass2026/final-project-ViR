@@ -43,7 +43,7 @@ namespace ViR
             proximity.radius = cfg.activationRadius;
 
             // Floating "press to play" prompt between the player and the machine
-            prompt = VisualKit.Group(transform, "Prompt", new Vector3(0, 1.0f, 0.55f));
+            prompt = VisualKit.Group(transform, "Prompt", p.promptPosition);
             prompt.gameObject.AddComponent<Billboard>().yawOnly = true;
             promptText = VisualKit.Text(prompt, "", Vector3.zero, 0.055f, Palette.White, 1.2f, true, cfg.secondaryColor);
             prompt.localScale = Vector3.zero;
@@ -99,7 +99,7 @@ namespace ViR
             // Prompt text depends on what the player still needs to do
             if (Focused && Selectable)
                 promptText.text = inRange
-                    ? "<size=130%>PLAY " + config.displayName + "</size>\nPress  A  ·  E  ·  Trigger"
+                    ? "<size=130%>PLAY " + config.displayName + "</size>\nPinch  ·  A  ·  E  ·  Trigger"
                     : "Walk closer to play";
             prompt.localScale = Vector3.one * promptScale;
             promptText.color = Color.Lerp(Palette.Cyan, Palette.White, readyAmount);

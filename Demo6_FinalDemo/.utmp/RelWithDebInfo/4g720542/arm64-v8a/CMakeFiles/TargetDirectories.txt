@@ -1,0 +1,5 @@
+/Users/reaganpastor/Developer/final-project-ViR/Demo6_FinalDemo/.utmp/RelWithDebInfo/4g720542/arm64-v8a/CMakeFiles/edit_cache.dir
+/Users/reaganpastor/Developer/final-project-ViR/Demo6_FinalDemo/.utmp/RelWithDebInfo/4g720542/arm64-v8a/CMakeFiles/rebuild_cache.dir
+/Users/reaganpastor/Developer/final-project-ViR/Demo6_FinalDemo/.utmp/RelWithDebInfo/4g720542/arm64-v8a/GameActivity/CMakeFiles/game.dir
+/Users/reaganpastor/Developer/final-project-ViR/Demo6_FinalDemo/.utmp/RelWithDebInfo/4g720542/arm64-v8a/GameActivity/CMakeFiles/edit_cache.dir
+/Users/reaganpastor/Developer/final-project-ViR/Demo6_FinalDemo/.utmp/RelWithDebInfo/4g720542/arm64-v8a/GameActivity/CMakeFiles/rebuild_cache.dir

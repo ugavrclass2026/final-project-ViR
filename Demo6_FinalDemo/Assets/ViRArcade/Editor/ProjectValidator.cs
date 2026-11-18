@@ -34,7 +34,7 @@ namespace ViR.Editor
                 if (!inBuild) problems.Add("Arcade scene is not in the build settings");
             }
             if (AssetDatabase.FindAssets("t:TMP_Settings").Length == 0) problems.Add("TMP Essential Resources not imported (run setup)");
-            foreach (var name in new[] { "ViR/NeonSurface", "ViR/NeonGlass", "ViR/NeonGrid", "ViR/NeonAdditive", "ViR/ArcadeScreen" })
+            foreach (var name in new[] { "ViR/NeonSurface", "ViR/NeonGlass", "ViR/NeonGrid", "ViR/NeonAdditive", "ViR/ArcadeScreen", "ViR/AirTableSurface", "ViR/ArcadeCarpet", "ViR/PrizeToy" })
             {
                 var s = Shader.Find(name);
                 if (s == null) problems.Add($"Shader {name} not found");

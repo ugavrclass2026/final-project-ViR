@@ -25,3 +25,6 @@
 # Python
 __pycache__/
 *.pyc
+
+# Local service credentials (VelChat host etc.)
+**/Secrets/

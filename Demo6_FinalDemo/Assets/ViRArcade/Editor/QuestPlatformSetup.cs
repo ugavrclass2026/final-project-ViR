@@ -66,11 +66,30 @@ namespace ViR.Editor
 
             var ovr = OVRProjectConfig.CachedProjectConfig;
             ovr.insightPassthroughSupport = OVRProjectConfig.FeatureSupport.Required;
+            // Air hockey: grab with bare hands, and share one table between two headsets in the same room.
+            ovr.handTrackingSupport = OVRProjectConfig.HandTrackingSupport.ControllersAndHands;
+            ovr.handTrackingFrequency = OVRProjectConfig.HandTrackingFrequency.HIGH;
+            ovr.anchorSupport = OVRProjectConfig.AnchorSupport.Enabled;
+            ovr.sharedAnchorSupport = OVRProjectConfig.FeatureSupport.Supported;
+            ovr.colocationSessionSupport = OVRProjectConfig.FeatureSupport.Supported;
             if (!ovr.targetDeviceTypes.Contains(OVRProjectConfig.DeviceType.Quest3)) ovr.targetDeviceTypes.Add(OVRProjectConfig.DeviceType.Quest3);
             if (!ovr.targetDeviceTypes.Contains(OVRProjectConfig.DeviceType.Quest3S)) ovr.targetDeviceTypes.Add(OVRProjectConfig.DeviceType.Quest3S);
             OVRProjectConfig.CommitProjectConfig(ovr);
 
-            CliUtil.Log("XR configured: OpenXR (Android) + Meta Quest Support + Meta XR Feature + Touch profiles; passthrough required.");
+            CliUtil.Log("XR configured: OpenXR (Android) + Meta Quest Support + Meta XR Feature + Touch profiles; passthrough required, hands, shared anchors, colocation.");
+            EnsureNetworking();
+        }
+
+        /// <summary>Two-headset air hockey talks over Wi-Fi, so the app must keep the INTERNET permission.</summary>
+        public static void EnsureNetworking()
+        {
+            PlayerSettings.Android.forceInternetPermission = true;
+            var quest = OpenXRSettings.GetSettingsForBuildTargetGroup(Android)?.GetFeature<MetaQuestFeature>();
+            if (quest != null && quest.ForceRemoveInternetPermission)
+            {
+                quest.ForceRemoveInternetPermission = false;
+                EditorUtility.SetDirty(quest);
+            }
         }
 
         /// <summary>
@@ -129,8 +148,14 @@ namespace ViR.Editor
                 if (openxr.GetFeature<Meta.XR.MetaXRFeature>()?.enabled != true) problems.Add("Meta XR Feature disabled");
                 if (openxr.GetFeature<OculusTouchControllerProfile>()?.enabled != true) problems.Add("Oculus Touch controller profile disabled");
             }
-            if (OVRProjectConfig.CachedProjectConfig.insightPassthroughSupport == OVRProjectConfig.FeatureSupport.None)
+            var ovrCfg = OVRProjectConfig.CachedProjectConfig;
+            if (ovrCfg.insightPassthroughSupport == OVRProjectConfig.FeatureSupport.None)
                 problems.Add("Passthrough support is off in the Meta project config");
+            if (ovrCfg.handTrackingSupport == OVRProjectConfig.HandTrackingSupport.ControllersOnly) problems.Add("Hand tracking is off (air hockey needs it)");
+            if (ovrCfg.anchorSupport != OVRProjectConfig.AnchorSupport.Enabled) problems.Add("Spatial anchors are off (shared table needs them)");
+            if (ovrCfg.colocationSessionSupport == OVRProjectConfig.FeatureSupport.None) problems.Add("Colocation sessions are off");
+            if (ovrCfg.sharedAnchorSupport == OVRProjectConfig.FeatureSupport.None) problems.Add("Shared anchors are off");
+            if (!PlayerSettings.Android.forceInternetPermission) problems.Add("INTERNET permission is not forced (two-headset play needs Wi-Fi)");
             return problems;
         }
     }

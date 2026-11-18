@@ -43,12 +43,28 @@ namespace ViR
         void OnDisable() { select.Disable(); back.Disable(); }
 
         bool queuedSelect, queuedBack;
+        readonly bool[] pinchHeld = new bool[2];
 
         void Update()
         {
-            SelectPressed = select.WasPressedThisFrame() || queuedSelect;
-            BackPressed = back.WasPressedThisFrame() || queuedBack;
+            // Hand tracking: pinch with the right hand = select, with the left hand = back.
+            bool pinchSelect = PinchEdge(HandSide.Right), pinchBack = PinchEdge(HandSide.Left);
+            SelectPressed = select.WasPressedThisFrame() || queuedSelect || pinchSelect;
+            BackPressed = back.WasPressedThisFrame() || queuedBack || pinchBack;
             queuedSelect = queuedBack = false;
+        }
+
+        bool PinchEdge(HandSide side)
+        {
+            var ht = HandTracking.Instance;
+            if (ht == null || !DesktopRig.XRActive) return false;
+            var h = ht.Get(side);
+            int i = (int)side;
+            bool usable = h.tracked && !h.isController && !HandTracking.suppressMenuPinch;
+            bool down = usable && (pinchHeld[i] ? h.pinch > 0.5f : h.pinch > 0.85f);
+            bool edge = down && !pinchHeld[i];
+            pinchHeld[i] = down;
+            return edge;
         }
 
         /// <summary>Lets debug UI or other code fire inputs (e.g. on-screen buttons). Takes effect next frame.</summary>

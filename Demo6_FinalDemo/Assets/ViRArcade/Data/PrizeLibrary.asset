@@ -1,0 +1,63 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aeebf4ef247bd45e6ac97a2036e99613, type: 3}
+  m_Name: PrizeLibrary
+  m_EditorClassIdentifier: ViRArcade.Runtime::ViR.PrizeLibrary
+  prizes:
+  - id: teddy_bear
+    mesh: {fileID: 4300000, guid: 5ccb2d359125a402ea60b42a64d2c2ef, type: 2}
+    texture: {fileID: 2800000, guid: 96f9f3020073f438da2cc1ff03ca0b98, type: 3}
+    size: 0.17
+  - id: alien
+    mesh: {fileID: 4300000, guid: 236295661846140fc84c669d92002719, type: 2}
+    texture: {fileID: 2800000, guid: 8944a5daf9cdc42a59885ce012487d81, type: 3}
+    size: 0.15
+  - id: rubber_duck
+    mesh: {fileID: 4300000, guid: 9eabb77f0e7324280bba295982aefc39, type: 2}
+    texture: {fileID: 2800000, guid: 2c4200848e71e44588e3640f93f375d2, type: 3}
+    size: 0.11
+  - id: dinosaur
+    mesh: {fileID: 4300000, guid: fb72762dc4f574584a2797238bd8cf36, type: 2}
+    texture: {fileID: 2800000, guid: c34f6eb68345045429a305afc3ad1788, type: 3}
+    size: 0.17
+  - id: bunny
+    mesh: {fileID: 4300000, guid: 3f51df923db17467fab4da80d32c42d1, type: 2}
+    texture: {fileID: 2800000, guid: 96a947b2fd2f84a1ea3f792234045600, type: 3}
+    size: 0.16
+  - id: robot
+    mesh: {fileID: 4300000, guid: 4e9927daae5b84343b11d97740affb3f, type: 2}
+    texture: {fileID: 2800000, guid: 0b782884f18c84fe9944b16e5faf8747, type: 3}
+    size: 0.14
+  - id: octopus
+    mesh: {fileID: 4300000, guid: e40e398bf609b42e183230fd38c9bcfc, type: 2}
+    texture: {fileID: 2800000, guid: 355e1c586978b46c5a251fae92eb8c9b, type: 3}
+    size: 0.15
+  - id: unicorn
+    mesh: {fileID: 4300000, guid: e80386deefc4742888659ee5cd578228, type: 2}
+    texture: {fileID: 2800000, guid: 218a0b5b61450440bbe84baf6fd623c6, type: 3}
+    size: 0.17
+  - id: capsule
+    mesh: {fileID: 4300000, guid: 1d4a26b9a3b3944a8b0876451bbadf1a, type: 2}
+    texture: {fileID: 2800000, guid: 064d390f1a0d34e3a9e7f54dd23afd0d, type: 3}
+    size: 0.09
+  - id: frog
+    mesh: {fileID: 4300000, guid: 46be6ecbefbdc4b13a1df3b0fdd0ac1a, type: 2}
+    texture: {fileID: 2800000, guid: 7e603bc49f5f44a6c9597056fe8497ab, type: 3}
+    size: 0.13
+  - id: cat
+    mesh: {fileID: 4300000, guid: a2b437b2c403c40c0a8bb361e147ccf1, type: 2}
+    texture: {fileID: 2800000, guid: 0829986ce575c4085a7604721ee308d7, type: 3}
+    size: 0.15
+  - id: penguin
+    mesh: {fileID: 4300000, guid: 09700a6fac62f40688147afc390f854e, type: 2}
+    texture: {fileID: 2800000, guid: d2ab537700b264abbb2d0de21c090abb, type: 3}
+    size: 0.14

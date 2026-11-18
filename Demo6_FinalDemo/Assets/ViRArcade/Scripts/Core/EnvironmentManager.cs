@@ -18,7 +18,7 @@ namespace ViR
         public bool Transitioning { get; private set; }
 
         readonly Dictionary<EnvironmentId, EnvironmentRoot> roots = new Dictionary<EnvironmentId, EnvironmentRoot>();
-        Vector4 dissolve = new Vector4(0, 1, 1, 0);
+        Vector4 dissolve = new Vector4(0, 1, 1, 1);
         Color ambTop, ambBottom;
 
         ParticleSystem burst;

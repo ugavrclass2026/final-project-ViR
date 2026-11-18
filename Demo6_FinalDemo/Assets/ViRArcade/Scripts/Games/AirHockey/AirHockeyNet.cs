@@ -1,0 +1,319 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using UnityEngine;
+
+namespace ViR.AirHockey
+{
+    /// <summary>
+    /// Small UDP link between two headsets on the same Wi-Fi. All positions are in table space, so the
+    /// two headsets never need to agree on world coordinates.
+    ///
+    /// Unreliable, every frame: <see cref="StateMsg"/> (your mallet, and the puck while you own it).
+    /// Reliable (resent until acknowledged): <see cref="EventMsg"/> (goals, serves, game over, rematch).
+    /// Also pings for round-trip time. LAN beacons let the client find the host when Meta's
+    /// colocation discovery isn't available (the editor).
+    /// </summary>
+    public class AirHockeyNet : IDisposable
+    {
+        public const int GamePort = 47777;
+        public const int BeaconPort = 47778;
+        const byte Protocol = 4;
+
+        public enum Kind : byte { Hello = 1, Welcome = 2, State = 3, Event = 4, Ack = 5, Ping = 6, Pong = 7, Bye = 8 }
+
+        public struct StateMsg
+        {
+            public float time;
+            public Vector2 malletPos, malletVel;
+            public bool malletOnTable;
+            public bool hasPuck;          // sender currently simulates the puck
+            public PuckState puck;
+            public bool puckHeld;
+            public ushort puckSeq;        // increases on every authority change / reset
+            // Latest puck contact on the sender's side, so the other headset hears every hit
+            public byte contactSeq;
+            public ContactKind contactKind;
+            public float contactSpeed;
+            public Vector2 contactPoint;
+        }
+
+        public enum EventKind : byte { Countdown = 1, Goal = 2, Serve = 3, GameOver = 4, Rematch = 5, Leave = 6 }
+
+        public struct EventMsg
+        {
+            public ushort id;
+            public EventKind kind;
+            public byte a, b, c;          // event-specific (side, scoreA, scoreB, ...)
+        }
+
+        public bool IsHost { get; }
+        public bool Connected => peer != null && Time.realtimeSinceStartup - lastHeard < 4f;
+        public float RoundTrip { get; private set; } = 0.03f;
+        public IPEndPoint Peer => peer;
+
+        public event Action<StateMsg> StateReceived;
+        public event Action<EventMsg> EventReceived;
+        public event Action PeerJoined;
+        public event Action PeerLeft;
+
+        readonly UdpClient socket;
+        readonly Thread receiver;
+        readonly ConcurrentQueue<(IPEndPoint from, byte[] data)> inbox = new ConcurrentQueue<(IPEndPoint, byte[])>();
+        volatile bool running = true;
+        IPEndPoint peer;
+        float lastHeard = -100f, lastPing, lastBeacon;
+        ushort nextEventId = 1;
+        readonly Dictionary<ushort, (EventMsg msg, float sentAt)> unacked = new Dictionary<ushort, (EventMsg, float)>();
+        readonly HashSet<ushort> seenEvents = new HashSet<ushort>();
+        UdpClient beacon;
+
+        public AirHockeyNet(bool host, int port = GamePort)
+        {
+            IsHost = host;
+            socket = new UdpClient(host ? port : 0);
+            receiver = new Thread(Receive) { IsBackground = true, Name = "AirHockeyNet" };
+            receiver.Start();
+        }
+
+        public int LocalPort => ((IPEndPoint)socket.Client.LocalEndPoint).Port;
+
+        /// <summary>Client: say hello to the host. Resent by <see cref="Update"/> until welcomed.</summary>
+        public void Connect(IPEndPoint host)
+        {
+            peer = host;
+            Send(w => { w.Write((byte)Kind.Hello); w.Write(Protocol); });
+        }
+
+        // ---------------------------------------------------------------- sending
+
+        public void SendState(StateMsg s)
+        {
+            if (peer == null) return;
+            Send(w =>
+            {
+                w.Write((byte)Kind.State);
+                w.Write(s.time);
+                Write(w, s.malletPos); Write(w, s.malletVel);
+                byte flags = (byte)((s.malletOnTable ? 1 : 0) | (s.hasPuck ? 2 : 0) | (s.puckHeld ? 4 : 0));
+                w.Write(flags);
+                if (s.hasPuck)
+                {
+                    Write(w, s.puck.position); Write(w, s.puck.velocity); w.Write(s.puck.spin);
+                    w.Write(s.puckSeq);
+                    w.Write(s.contactSeq); w.Write((byte)s.contactKind); w.Write(s.contactSpeed); Write(w, s.contactPoint);
+                }
+            });
+        }
+
+        public void SendEvent(EventKind kind, byte a = 0, byte b = 0, byte c = 0)
+        {
+            var e = new EventMsg { id = nextEventId++, kind = kind, a = a, b = b, c = c };
+            unacked[e.id] = (e, -1f);
+            SendEventNow(e);
+        }
+
+        void SendEventNow(EventMsg e)
+        {
+            if (peer == null) return;
+            unacked[e.id] = (e, Time.realtimeSinceStartup);
+            Send(w => { w.Write((byte)Kind.Event); w.Write(e.id); w.Write((byte)e.kind); w.Write(e.a); w.Write(e.b); w.Write(e.c); });
+        }
+
+        public void SendBye()
+        {
+            if (peer != null) Send(w => w.Write((byte)Kind.Bye));
+        }
+
+        void Send(Action<BinaryWriter> write)
+        {
+            try
+            {
+                using var ms = new MemoryStream(64);
+                using var w = new BinaryWriter(ms);
+                write(w);
+                socket.Send(ms.GetBuffer(), (int)ms.Length, peer);
+            }
+            catch (Exception e) { Debug.LogWarning("[AirHockeyNet] send failed: " + e.Message); }
+        }
+
+        static void Write(BinaryWriter w, Vector2 v) { w.Write(v.x); w.Write(v.y); }
+        static Vector2 ReadV2(BinaryReader r) => new Vector2(r.ReadSingle(), r.ReadSingle());
+
+        // ---------------------------------------------------------------- receiving
+
+        void Receive()
+        {
+            var any = new IPEndPoint(IPAddress.Any, 0);
+            while (running)
+            {
+                try
+                {
+                    byte[] data = socket.Receive(ref any);
+                    inbox.Enqueue((new IPEndPoint(any.Address, any.Port), data));
+                }
+                catch (SocketException) { if (!running) return; }
+                catch (ObjectDisposedException) { return; }
+            }
+        }
+
+        /// <summary>Call every frame on the main thread: dispatches messages, resends, pings.</summary>
+        public void Update()
+        {
+            float now = Time.realtimeSinceStartup;
+            while (inbox.TryDequeue(out var item)) Handle(item.from, item.data, now);
+
+            if (peer == null) return;
+            if (!IsHost && !Connected && now - lastPing > 0.5f)
+            {
+                lastPing = now;
+                Connect(peer); // keep knocking until the host welcomes us
+            }
+            else if (now - lastPing > 0.5f)
+            {
+                lastPing = now;
+                Send(w => { w.Write((byte)Kind.Ping); w.Write(now); });
+            }
+            foreach (var id in new List<ushort>(unacked.Keys))
+            {
+                var (msg, sentAt) = unacked[id];
+                if (now - sentAt > Mathf.Max(0.08f, RoundTrip * 2f)) SendEventNow(msg);
+            }
+        }
+
+        void Handle(IPEndPoint from, byte[] data, float now)
+        {
+            try
+            {
+                using var r = new BinaryReader(new MemoryStream(data));
+                var kind = (Kind)r.ReadByte();
+                if (kind == Kind.Hello)
+                {
+                    if (!IsHost || r.ReadByte() != Protocol) return;
+                    bool fresh = peer == null || !peer.Equals(from) || !Connected;
+                    peer = from;
+                    lastHeard = now;
+                    Send(w => w.Write((byte)Kind.Welcome));
+                    if (fresh) PeerJoined?.Invoke();
+                    return;
+                }
+                if (peer == null || !from.Address.Equals(peer.Address)) return;
+                bool wasConnected = Connected;
+                lastHeard = now;
+                switch (kind)
+                {
+                    case Kind.Welcome:
+                        if (!wasConnected) PeerJoined?.Invoke();
+                        break;
+                    case Kind.State:
+                        var s = new StateMsg { time = r.ReadSingle(), malletPos = ReadV2(r), malletVel = ReadV2(r) };
+                        byte flags = r.ReadByte();
+                        s.malletOnTable = (flags & 1) != 0;
+                        s.hasPuck = (flags & 2) != 0;
+                        s.puckHeld = (flags & 4) != 0;
+                        if (s.hasPuck)
+                        {
+                            s.puck = new PuckState { position = ReadV2(r), velocity = ReadV2(r), spin = r.ReadSingle() };
+                            s.puckSeq = r.ReadUInt16();
+                            s.contactSeq = r.ReadByte(); s.contactKind = (ContactKind)r.ReadByte(); s.contactSpeed = r.ReadSingle(); s.contactPoint = ReadV2(r);
+                        }
+                        StateReceived?.Invoke(s);
+                        break;
+                    case Kind.Event:
+                        var e = new EventMsg { id = r.ReadUInt16(), kind = (EventKind)r.ReadByte(), a = r.ReadByte(), b = r.ReadByte(), c = r.ReadByte() };
+                        Send(w => { w.Write((byte)Kind.Ack); w.Write(e.id); });
+                        if (seenEvents.Add(e.id)) EventReceived?.Invoke(e);
+                        break;
+                    case Kind.Ack:
+                        unacked.Remove(r.ReadUInt16());
+                        break;
+                    case Kind.Ping:
+                        float t = r.ReadSingle();
+                        Send(w => { w.Write((byte)Kind.Pong); w.Write(t); });
+                        break;
+                    case Kind.Pong:
+                        float rtt = now - r.ReadSingle();
+                        if (rtt >= 0 && rtt < 2f) RoundTrip = Mathf.Lerp(RoundTrip, rtt, 0.2f);
+                        break;
+                    case Kind.Bye:
+                        lastHeard = -100f;
+                        PeerLeft?.Invoke();
+                        break;
+                }
+            }
+            catch (EndOfStreamException) { /* truncated packet: ignore */ }
+        }
+
+        // ---------------------------------------------------------------- LAN beacon (fallback discovery)
+
+        /// <summary>Host: announce this game on the LAN once a second (call every frame).</summary>
+        public void BroadcastBeacon()
+        {
+            float now = Time.realtimeSinceStartup;
+            if (now - lastBeacon < 1f || peer != null) return;
+            lastBeacon = now;
+            try
+            {
+                beacon ??= new UdpClient { EnableBroadcast = true };
+                byte[] msg = { (byte)'V', (byte)'I', (byte)'R', Protocol, (byte)(LocalPort >> 8), (byte)LocalPort };
+                beacon.Send(msg, msg.Length, new IPEndPoint(IPAddress.Broadcast, BeaconPort));
+            }
+            catch (Exception e) { Debug.LogWarning("[AirHockeyNet] beacon failed: " + e.Message); }
+        }
+
+        /// <summary>Client: listens for a host's beacon in the background.</summary>
+        public sealed class BeaconListener : IDisposable
+        {
+            readonly UdpClient udp;
+            volatile IPEndPoint found;
+            public IPEndPoint Found => found;
+
+            public BeaconListener()
+            {
+                udp = new UdpClient();
+                udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                udp.Client.Bind(new IPEndPoint(IPAddress.Any, BeaconPort));
+                new Thread(() =>
+                {
+                    var any = new IPEndPoint(IPAddress.Any, 0);
+                    try
+                    {
+                        while (found == null)
+                        {
+                            byte[] d = udp.Receive(ref any);
+                            if (d.Length >= 6 && d[0] == 'V' && d[1] == 'I' && d[2] == 'R' && d[3] == Protocol)
+                                found = new IPEndPoint(any.Address, (d[4] << 8) | d[5]);
+                        }
+                    }
+                    catch (Exception) { /* closed */ }
+                }) { IsBackground = true, Name = "AirHockeyBeacon" }.Start();
+            }
+
+            public void Dispose() => udp.Close();
+        }
+
+        /// <summary>This device's LAN address (no packets are sent: connecting a UDP socket just picks a route).</summary>
+        public static string LocalAddress()
+        {
+            try
+            {
+                using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                s.Connect("10.255.255.255", 1);
+                return ((IPEndPoint)s.LocalEndPoint).Address.ToString();
+            }
+            catch (Exception) { return "127.0.0.1"; }
+        }
+
+        public void Dispose()
+        {
+            running = false;
+            try { SendBye(); } catch (Exception) { }
+            socket.Close();
+            beacon?.Close();
+        }
+    }
+}

@@ -19,6 +19,7 @@ namespace ViR
         public GameObject focusBeam;          // spotlight shown while focused
         public GameObject focusHalo;          // soft glow behind the cabinet while focused
         public List<Transform> idleMovers = new List<Transform>();
+        public Vector3 promptPosition = new Vector3(0, 1.0f, 0.55f);
     }
 
     /// <summary>Builds the two arcade cabinets out of primitives + ViR materials.</summary>
@@ -30,9 +31,22 @@ namespace ViR
         public static CabinetParts Build(VisualKit kit, Transform root, MachineConfig cfg)
         {
             var parts = new CabinetParts { root = root };
+            var anchors = (stand: new Vector3(0, 0, 0.75f), focus: new Vector3(0, 1.35f, 0), label: new Vector3(0, 2.6f, 0.1f), halo: new Vector3(0, 1.3f, -0.7f));
             if (cfg.style == CabinetStyle.Dance) BuildDance(kit, root, cfg, parts);
-            else BuildClaw(kit, root, cfg, parts);
-            BuildCommon(kit, root, cfg, parts);
+            else if (cfg.style == CabinetStyle.Claw) BuildClaw(kit, root, cfg, parts);
+            else
+            {
+                // Air hockey: a display table (attract mode). You stand at side A's end (+Z).
+                var spec = new ViR.AirHockey.TableSpec();
+                var tableRoot = VisualKit.Group(root, "Table");
+                var view = ViR.AirHockey.AirHockeyTableBuilder.Build(kit, tableRoot, spec, Env, interactive: false);
+                tableRoot.gameObject.AddComponent<ViR.AirHockey.AirHockeyAttract>().view = view;
+                float endZ = spec.HalfLength + 0.45f;
+                anchors = (new Vector3(0, 0, endZ), new Vector3(0, 0.95f, 0.3f), new Vector3(0, 1.9f, 0f), new Vector3(0, 0.9f, 0f));
+                parts.promptPosition = new Vector3(0, 1.15f, spec.HalfLength + 0.15f);
+                parts.controllerAnchor = tableRoot;
+            }
+            BuildCommon(kit, root, cfg, parts, anchors.stand, anchors.focus, anchors.label, anchors.halo);
             return parts;
         }
 
@@ -40,27 +54,27 @@ namespace ViR
 
         // ---------------------------------------------------------------- shared
 
-        static void BuildCommon(VisualKit kit, Transform root, MachineConfig cfg, CabinetParts p)
+        static void BuildCommon(VisualKit kit, Transform root, MachineConfig cfg, CabinetParts p, Vector3 stand, Vector3 focus, Vector3 label, Vector3 halo)
         {
             Color a = cfg.primaryColor, b = cfg.secondaryColor;
 
             // Floating name + tagline
-            p.labelGroup = VisualKit.Group(root, "Label", new Vector3(0, 2.6f, 0.1f));
+            p.labelGroup = VisualKit.Group(root, "Label", label);
             p.labelGroup.gameObject.AddComponent<Billboard>().yawOnly = true;
             p.labelGroup.gameObject.AddComponent<Bobber>().amplitude = 0.03f;
             p.nameLabel = VisualKit.Text(p.labelGroup, cfg.displayName, Vector3.zero, 0.16f, Palette.White, 2.2f, true, a);
             p.taglineLabel = VisualKit.Text(p.labelGroup, cfg.tagline, new Vector3(0, -0.17f, 0), 0.06f, b, 1.6f, false);
 
             // Where to stand
-            p.interactionPoint = VisualKit.Group(root, "InteractionPoint", new Vector3(0, 0, 0.75f));
+            p.interactionPoint = VisualKit.Group(root, "InteractionPoint", stand);
             p.standRing = kit.Ring(p.interactionPoint, "StandRing", new Vector3(0, 0.01f, 0), 0.45f, b, Env, 0.012f);
             p.standRing.AddComponent<Pulse>().amount = 0.04f;
 
-            p.focusPoint = VisualKit.Group(root, "FocusPoint", new Vector3(0, 1.35f, 0));
+            p.focusPoint = VisualKit.Group(root, "FocusPoint", focus);
 
             // Focus feedback (hidden until focused)
-            p.focusBeam = kit.Beam(root, new Vector3(0, 3.1f, 0.4f), Vector3.down, 3.1f, 0.9f, a, Env);
-            p.focusHalo = kit.Halo(root, new Vector3(0, 1.3f, -0.7f), 3.2f, a, Env, 0.5f);
+            p.focusBeam = kit.Beam(root, new Vector3(0, 3.1f, focus.z + 0.4f), Vector3.down, 3.1f, 0.9f, a, Env);
+            p.focusHalo = kit.Halo(root, halo, 3.2f, a, Env, 0.5f);
             p.focusBeam.SetActive(false);
             p.focusHalo.SetActive(false);
         }
@@ -89,6 +103,8 @@ namespace ViR
             VisualKit.Box(root, "MarqueeFace", new Vector3(0, 2.05f, 0.005f), new Vector3(0.92f, 0.24f, 0.01f), kit.Neon(a, Env, 0.9f));
             var mq = VisualKit.Text(root, "DANCE!", new Vector3(0, 2.05f, 0.02f), 0.13f, Palette.White, 0.9f, true, b);
             mq.transform.localRotation = FaceFront;
+            ArcadeDecor.MarqueeBulbs(kit, VisualKit.Group(root, "MarqueeBulbs", new Vector3(0, 2.05f, 0.03f), FaceFront), Vector3.zero, 0.98f, 0.3f, Palette.Lemon, Env, 0.065f);
+            ArcadeDecor.CoinDoor(kit, root, new Vector3(0, 0.25f, 0.006f), Env);
 
             // Side neon strips
             foreach (float x in new[] { -0.46f, 0.46f })
@@ -164,20 +180,24 @@ namespace ViR
             // Prize pile
             var prizes = VisualKit.Group(root, "Prizes", new Vector3(0, 0.9f, zc));
             var rng = new System.Random(42);
-            Color[] prizeColors = { Palette.Pink, Palette.Cyan, Palette.Lemon, Palette.Mint, Palette.Purple, Palette.Warm };
             for (int i = 0; i < 18; i++)
             {
                 float px = (float)(rng.NextDouble() * 0.7 - 0.35);
                 float pz = (float)(rng.NextDouble() * 0.6 - 0.25);
                 if (px < -0.2f && pz > 0.1f) continue; // keep the chute corner clear
-                float s = 0.09f + (float)rng.NextDouble() * 0.07f;
-                var col = prizeColors[i % prizeColors.Length];
-                var type = i % 3 == 0 ? PrimitiveType.Cube : (i % 3 == 1 ? PrimitiveType.Sphere : PrimitiveType.Capsule);
-                var prize = VisualKit.Primitive(type, prizes, "Prize", new Vector3(px, s * 0.5f + (float)rng.NextDouble() * 0.06f, pz),
-                    type == PrimitiveType.Capsule ? new Vector3(s, s * 0.6f, s) : Vector3.one * s,
-                    kit.Surface(col, col * 0.15f, Env, 0.9f, Color.white),
-                    Quaternion.Euler((float)rng.NextDouble() * 40f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 40f));
+                // Toys heaped in a pile: some lying on their side, some upright
+                var rot = Quaternion.Euler((float)rng.NextDouble() * 60f - 30f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 60f - 30f);
+                kit.Prize(prizes, "Prize", i, new Vector3(px, (float)rng.NextDouble() * 0.07f, pz), rot, 0.7f + (float)rng.NextDouble() * 0.25f, Env);
             }
+
+            // Marquee chaser bulbs + coin door with a blinking INSERT COIN
+            ArcadeDecor.MarqueeBulbs(kit, VisualKit.Group(root, "MarqueeBulbs", new Vector3(0, 2.07f, zc + 0.49f), FaceFront), Vector3.zero, 0.98f, 0.26f, Palette.Lemon, Env, 0.065f);
+            ArcadeDecor.CoinDoor(kit, root, new Vector3(0.3f, 0.25f, 0.006f), Env);
+            var insert = VisualKit.Text(root, "INSERT COIN", new Vector3(0, 0.78f, 0.01f), 0.04f, Palette.Lemon, 0.5f, true, Palette.Warm);
+            insert.transform.localRotation = FaceFront;
+            var blink = VisualKit.Group(root, "InsertCoinBlink");
+            insert.transform.SetParent(blink, true);
+            root.gameObject.AddComponent<Blinker>().target = insert.gameObject;
 
             // Prize chute (front-left)
             VisualKit.Box(root, "Chute", new Vector3(-0.32f, 0.95f, zc + 0.3f), new Vector3(0.26f, 0.12f, 0.24f),

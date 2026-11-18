@@ -2,7 +2,8 @@
 #define VIR_COMMON_INCLUDED
 
 // Set every frame by EnvironmentManager.
-// Dissolve amount per environment channel: x = Arcade, y = Dance, z = Claw, w = UI/always (0..1, 1 = fully gone).
+// Dissolve amount per environment channel: x = Arcade, y = Dance, z = Claw, w = Air Hockey (0..1, 1 = fully gone).
+// Channel 4 (UI) is never dissolved.
 float4 _ArcadeDissolve;
 // Hemisphere "ambient" tint for the active environment. a > 0 means it has been set.
 float4 _ArcadeAmbientTop;
@@ -37,7 +38,7 @@ float ViR_ValueNoise(float3 p)
 
 float ViR_EnvDissolve(float channel)
 {
-    float4 mask = float4(channel < 0.5, abs(channel - 1.0) < 0.5, abs(channel - 2.0) < 0.5, channel > 2.5);
+    float4 mask = float4(channel < 0.5, abs(channel - 1.0) < 0.5, abs(channel - 2.0) < 0.5, abs(channel - 3.0) < 0.5);
     return saturate(dot(_ArcadeDissolve, mask));
 }
 

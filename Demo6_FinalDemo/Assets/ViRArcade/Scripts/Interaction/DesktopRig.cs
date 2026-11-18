@@ -35,6 +35,16 @@ namespace ViR
             cam.rotation = Quaternion.Euler(pitch, yaw, 0);
         }
 
+        /// <summary>Move the desktop camera (games use this to put you at your end of a table).</summary>
+        public void Teleport(Vector3 position, Quaternion rotation)
+        {
+            if (cam == null) return;
+            cam.SetPositionAndRotation(position, rotation);
+            var e = rotation.eulerAngles;
+            yaw = e.y;
+            pitch = e.x > 180f ? e.x - 360f : e.x;
+        }
+
         void Update()
         {
             var kb = Keyboard.current;

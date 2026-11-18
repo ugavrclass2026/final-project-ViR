@@ -23,6 +23,12 @@ namespace ViR
         public Shader neonGrid;
         public Shader neonAdditive;
         public Shader arcadeScreen;
+        public Shader airTable;
+        public Shader carpet;
+        public Shader prizeToy;
+
+        [Header("Prizes (generated with VelChat: Tools/arcade.sh prizes)")]
+        public PrizeLibrary prizes;
 
         [Header("Look")]
         [Tooltip("Background colour when running in the editor without passthrough")]
@@ -54,6 +60,9 @@ namespace ViR
             if (neonGrid == null) neonGrid = Shader.Find("ViR/NeonGrid");
             if (neonAdditive == null) neonAdditive = Shader.Find("ViR/NeonAdditive");
             if (arcadeScreen == null) arcadeScreen = Shader.Find("ViR/ArcadeScreen");
+            if (airTable == null) airTable = Shader.Find("ViR/AirTableSurface");
+            if (carpet == null) carpet = Shader.Find("ViR/ArcadeCarpet");
+            if (prizeToy == null) prizeToy = Shader.Find("ViR/PrizeToy");
         }
 #endif
 
@@ -92,7 +101,7 @@ namespace ViR
 #if UNITY_EDITOR
             OnValidate();
 #endif
-            if (neonSurface && neonGlass && neonGrid && neonAdditive && arcadeScreen) return true;
+            if (neonSurface && neonGlass && neonGrid && neonAdditive && arcadeScreen && airTable) return true;
             Debug.LogError("ViR: A ViR shader is missing. Check Assets/Shaders compiled without errors, then re-add ArcadeManager.");
             return false;
         }
@@ -111,7 +120,12 @@ namespace ViR
 
         void Build()
         {
-            kit = new VisualKit(neonSurface, neonGlass, neonGrid, neonAdditive, arcadeScreen);
+            kit = new VisualKit(neonSurface, neonGlass, neonGrid, neonAdditive, arcadeScreen, airTable)
+            {
+                carpet = carpet,
+                prizeToy = prizeToy,
+                prizeLibrary = prizes,
+            };
             if (machines.Count == 0) machines = DefaultMachines();
 
             // Origin = the player's starting spot on the floor, facing where they look.
@@ -122,6 +136,7 @@ namespace ViR
             origin.SetParent(transform, false);
             origin.SetPositionAndRotation(new Vector3(head.x, 0, head.z), Quaternion.LookRotation(fwd.normalized));
 
+            if (GetComponent<HandTracking>() == null) gameObject.AddComponent<HandTracking>();
             Nav = gameObject.AddComponent<ArcadeNavigationInput>();
             gaze = gameObject.AddComponent<GazeSelector>();
             games = gameObject.AddComponent<GameManager>();
@@ -140,7 +155,13 @@ namespace ViR
             var arcade = MakeEnvRoot(EnvironmentId.Arcade, origin, ProceduralAudio.ArcadeAmbience(), 0.3f,
                 new Color(1.0f, 0.92f, 1.1f), new Color(0.35f, 0.22f, 0.6f));
             var spots = new List<Vector3>();
-            foreach (var m in machines) spots.Add(Stations.Get(m).localPosition);
+            foreach (var m in machines)
+            {
+                // Breadcrumbs lead to where you stand to play, not into the machine.
+                var st = Stations.Get(m);
+                float standZ = m.style == CabinetStyle.AirHockey ? new AirHockey.TableSpec().HalfLength + 0.45f : 0.75f;
+                spots.Add(st.localPosition + st.Rotation * new Vector3(0, 0, standZ));
+            }
             EnvironmentBuilders.BuildArcade(kit, arcade.transform, spots);
 
             var machineGroup = VisualKit.Group(arcade.transform, "Machines");
@@ -175,6 +196,16 @@ namespace ViR
                     EnvironmentBuilders.BuildClaw(kit, env.transform);
                     gameStations[cfg.id] = env.transform;
                 }
+                else if (cfg.environment == EnvironmentId.AirHockey)
+                {
+                    env = MakeEnvRoot(EnvironmentId.AirHockey, origin, null, 0f,
+                        new Color(0.95f, 1.0f, 1.15f), new Color(0.2f, 0.25f, 0.55f));
+                    var table = AirHockey.AirHockeyArena.Build(kit, env.transform, new AirHockey.TableSpec());
+                    var game = env.gameObject.AddComponent<AirHockey.AirHockeyGame>();
+                    game.view = table;
+                    games.Register(cfg.id, game);
+                    gameStations[cfg.id] = env.transform;
+                }
                 else continue;
                 Stations.Attach(cfg, env.transform);
             }
@@ -202,6 +233,7 @@ namespace ViR
             r.ambientTop = top;
             r.ambientBottom = bottom;
             r.ambienceVolume = volume;
+            if (ambience == null) return r;
             var src = go.AddComponent<AudioSource>();
             src.clip = ambience;
             src.loop = true;
@@ -215,9 +247,11 @@ namespace ViR
         static List<MachineConfig> DefaultMachines() => new List<MachineConfig>
         {
             MachineConfig.CreateDefault("dance", "DANCE REVOLUTION", "Step to the beat on the glowing pad!",
-                CabinetStyle.Dance, EnvironmentId.Dance, Palette.Pink, Palette.Cyan, new Vector3(-1.2f, 0, 2.3f), 152f),
+                CabinetStyle.Dance, EnvironmentId.Dance, Palette.Pink, Palette.Cyan, new Vector3(-1.7f, 0, 2.0f), 140f),
+            MachineConfig.CreateDefault("airhockey", "AIR HOCKEY", "Two players, one table. Grab a mallet!",
+                CabinetStyle.AirHockey, EnvironmentId.AirHockey, Palette.Cyan, Palette.Pink, new Vector3(0f, 0, 2.6f), 180f),
             MachineConfig.CreateDefault("claw", "CLAW MACHINE", "Steer the claw. Grab a prize. Glory awaits.",
-                CabinetStyle.Claw, EnvironmentId.Claw, Palette.Cyan, Palette.Lemon, new Vector3(1.2f, 0, 2.3f), 208f),
+                CabinetStyle.Claw, EnvironmentId.Claw, Palette.Cyan, Palette.Lemon, new Vector3(1.7f, 0, 2.0f), 220f),
         };
 
         // ---------------------------------------------------------------- flow

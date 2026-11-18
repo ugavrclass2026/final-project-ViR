@@ -5,7 +5,7 @@ Shader "ViR/NeonAdditive"
     Properties
     {
         [HDR] _Color ("Color", Color) = (1, 0.4, 1, 1)
-        [Enum(Soft Circle,0,Strip,1,Beam,2)] _Shape ("Shape", Float) = 0
+        [Enum(Soft Circle,0,Strip,1,Beam,2,Trail,3)] _Shape ("Shape", Float) = 0
         _Intensity ("Intensity", Range(0, 4)) = 1
         _EnvChannel ("Environment Channel", Float) = 0
     }
@@ -81,6 +81,11 @@ Shader "ViR/NeonAdditive"
                 {
                     float d = abs(i.uv.x - 0.5) * 2.0; // strip runs along V, falls off across U
                     a = pow(saturate(1.0 - d), 2.5);
+                }
+                else if (_Shape > 2.5)
+                {
+                    // Trail (TrailRenderer: v runs across the ribbon; fade along it comes from vertex colour)
+                    a = pow(saturate(1.0 - abs(i.uv.y - 0.5) * 2.0), 2.0);
                 }
                 else
                 {
