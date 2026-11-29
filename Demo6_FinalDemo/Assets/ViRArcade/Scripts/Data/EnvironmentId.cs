@@ -10,8 +10,9 @@ namespace ViR
         Dance = 1,
         Claw = 2,
         AirHockey = 3,
+        ZapAZorb = 4,
         /// <summary>Always visible (UI, prompts). Never dissolved.</summary>
-        UI = 4,
+        UI = 15,
     }
 
     public enum CabinetStyle
@@ -19,5 +20,6 @@ namespace ViR
         Dance = 0,
         Claw = 1,
         AirHockey = 2,
+        ZapAZorb = 3,
     }
 }

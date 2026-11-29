@@ -1,0 +1,250 @@
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Text;
+using System.Threading.Tasks;
+using UnityEngine;
+using ViR.AirHockey;
+
+namespace ViR
+{
+    /// <summary>
+    /// Two headsets in the same room share ONE arcade.
+    ///
+    ///  • When the arcade starts, look for a friend for a few seconds (Meta colocation over Bluetooth,
+    ///    plus a Wi-Fi beacon as a fallback). Nobody there → host; found one → join.
+    ///  • The host shares a spatial anchor at the arcade's origin (its play spot). The joiner loads it
+    ///    and locks its whole arcade to it, so both see the track, machines and games in the same
+    ///    real place.
+    ///  • Track selection, PLAY and exit go over the link, so you browse and enter games together.
+    ///    Games use the same link (air hockey state, ZAP-A-ZORB versus).
+    /// Without a friend, everything works solo.
+    /// </summary>
+    public class ArcadeSession : IDisposable
+    {
+        public static ArcadeSession Instance { get; private set; }
+
+        public enum Role { Searching, Host, Client }
+
+        public Role role = Role.Searching;
+        public AirHockeyNet Net { get; private set; }
+        public bool Connected => Net != null && Net.Connected;
+        public bool IsHost => role == Role.Host;
+        /// <summary>The arcade is locked to the host's anchor (both see it in the same real place).</summary>
+        public bool Aligned { get; private set; }
+        public string Status { get; private set; } = "Looking for a friend nearby…";
+
+        public event Action PeerJoined;
+        public event Action PeerLeft;
+        public event Action<AirHockeyNet.EventMsg> EventReceived;
+
+        readonly Transform origin;
+        float searchUntil;
+        AirHockeyNet.BeaconListener beacon;
+        IPEndPoint discovered;
+        Guid group = Guid.Empty;
+        OVRSpatialAnchor anchor;
+        bool colocationRunning, advertising, disposed;
+        readonly bool onDevice;
+        string myAddress;
+        const string Magic = "VIR-ARCADE";
+
+        public ArcadeSession(Transform arcadeOrigin)
+        {
+            Instance = this;
+            origin = arcadeOrigin;
+            onDevice = DesktopRig.XRActive && Application.platform == RuntimePlatform.Android;
+            myAddress = AirHockeyNet.LocalAddress();
+            // A random wait so two headsets started together don't both become hosts.
+            searchUntil = Time.realtimeSinceStartup + UnityEngine.Random.Range(3f, 5.5f);
+            try { beacon = new AirHockeyNet.BeaconListener(myAddress); }
+            catch (Exception e) { Debug.LogWarning("[ArcadeSession] Wi-Fi discovery unavailable: " + e.Message); }
+            if (onDevice) StartDiscovery();
+        }
+
+        public void Update()
+        {
+            if (disposed) return;
+            Net?.Update();
+
+            if (role == Role.Searching)
+            {
+                if (discovered == null && beacon?.Found != null) discovered = beacon.Found;
+                if (discovered != null) BecomeClient(discovered);
+                else if (Time.realtimeSinceStartup > searchUntil) BecomeHost();
+            }
+            else if (role == Role.Host && !Connected)
+            {
+                Net.BroadcastBeacon();
+                // Two hosts? The one with the higher address joins the other.
+                var other = beacon?.Found;
+                if (other != null && !other.Address.ToString().Equals(myAddress) &&
+                    string.CompareOrdinal(myAddress, other.Address.ToString()) > 0)
+                    SwitchToClient(other);
+            }
+
+            if (role == Role.Client && Aligned && anchor != null && anchor.Localized)
+                origin.SetPositionAndRotation(anchor.transform.position, anchor.transform.rotation);
+        }
+
+        public void Send(AirHockeyNet.EventKind kind, byte a = 0, byte b = 0, byte c = 0)
+        {
+            if (Connected) Net.SendEvent(kind, a, b, c);
+        }
+
+        // ---------------------------------------------------------------- discovery
+
+        async void StartDiscovery()
+        {
+            try
+            {
+                OVRColocationSession.ColocationSessionDiscovered += OnSessionDiscovered;
+                var r = await OVRColocationSession.StartDiscoveryAsync();
+                colocationRunning = r.Success;
+            }
+            catch (Exception e) { Debug.LogWarning("[ArcadeSession] Colocation discovery unavailable: " + e.Message); }
+        }
+
+        void OnSessionDiscovered(OVRColocationSession.Data data)
+        {
+            if (data.Metadata == null) return;
+            var parts = Encoding.UTF8.GetString(data.Metadata).Split('|');
+            if (parts.Length < 3 || parts[0] != Magic) return;
+            if (!IPAddress.TryParse(parts[1], out var ip) || !int.TryParse(parts[2], out int port)) return;
+            if (role == Role.Host && (Connected || string.CompareOrdinal(myAddress, parts[1]) <= 0)) return;
+            group = data.AdvertisementUuid;
+            discovered = new IPEndPoint(ip, port);
+            if (role == Role.Host) SwitchToClient(discovered);
+        }
+
+        // ---------------------------------------------------------------- host
+
+        void BecomeHost()
+        {
+            role = Role.Host;
+            Net = new AirHockeyNet(host: true);
+            Hook();
+            Status = "Solo. A friend in this room can open the arcade to join you.";
+            if (onDevice) AdvertiseAndShareOrigin();
+        }
+
+        async void AdvertiseAndShareOrigin()
+        {
+            try
+            {
+                string meta = $"{Magic}|{myAddress}|{Net.LocalPort}";
+                var adv = await OVRColocationSession.StartAdvertisementAsync(Encoding.UTF8.GetBytes(meta));
+                if (!adv.Success) { Debug.LogWarning("[ArcadeSession] Advertising failed: " + adv.Status); return; }
+                advertising = true;
+                group = adv.Value;
+                var go = new GameObject("ArcadeOriginAnchor");
+                go.transform.SetPositionAndRotation(origin.position, origin.rotation);
+                anchor = go.AddComponent<OVRSpatialAnchor>();
+                if (!await anchor.WhenCreatedAsync()) return;
+                await anchor.SaveAnchorAsync();
+                var share = await OVRSpatialAnchor.ShareAsync(new[] { anchor }, group);
+                Aligned = share.Success;
+                if (!share.Success) Debug.LogWarning("[ArcadeSession] Anchor share failed: " + share.Status + " (Enhanced Spatial Services on? Internet?)");
+            }
+            catch (Exception e) { Debug.LogWarning("[ArcadeSession] Advertise/share failed: " + e.Message); }
+        }
+
+        // ---------------------------------------------------------------- client
+
+        void SwitchToClient(IPEndPoint host)
+        {
+            Unhook();
+            Net?.Dispose();
+            Net = null;
+            if (advertising) { advertising = false; _ = StopAdvertising(); }
+            BecomeClient(host);
+        }
+
+        static async Task StopAdvertising()
+        {
+            try { await OVRColocationSession.StopAdvertisementAsync(); } catch (Exception) { }
+        }
+
+        void BecomeClient(IPEndPoint host)
+        {
+            role = Role.Client;
+            Net = new AirHockeyNet(host: false);
+            Hook();
+            Net.Connect(host);
+            Status = "Joining your friend…";
+            if (group != Guid.Empty) LoadSharedOrigin();
+        }
+
+        async void LoadSharedOrigin()
+        {
+            Status = "Lining up the arcade with your friend…";
+            for (int attempt = 0; attempt < 10 && !disposed; attempt++)
+            {
+                try
+                {
+                    var unbound = new List<OVRSpatialAnchor.UnboundAnchor>();
+                    var r = await OVRSpatialAnchor.LoadUnboundSharedAnchorsAsync(group, unbound);
+                    if (r.Success && unbound.Count > 0 && await unbound[0].LocalizeAsync())
+                    {
+                        anchor = new GameObject("ArcadeOriginAnchor").AddComponent<OVRSpatialAnchor>();
+                        unbound[0].BindTo(anchor);
+                        Aligned = true;
+                        return;
+                    }
+                }
+                catch (Exception e) { Debug.LogWarning("[ArcadeSession] Anchor load failed: " + e.Message); }
+                await Task.Delay(2000);
+            }
+            Debug.LogWarning("[ArcadeSession] No shared anchor; each player keeps their own arcade position.");
+        }
+
+        // ---------------------------------------------------------------- events
+
+        void Hook()
+        {
+            Net.PeerJoined += OnJoined;
+            Net.PeerLeft += OnLeft;
+            Net.EventReceived += OnEvent;
+        }
+
+        void Unhook()
+        {
+            if (Net == null) return;
+            Net.PeerJoined -= OnJoined;
+            Net.PeerLeft -= OnLeft;
+            Net.EventReceived -= OnEvent;
+        }
+
+        void OnJoined()
+        {
+            Status = IsHost ? "Playing together! Your friend joined." : "Playing together!";
+            beacon?.Dispose();
+            beacon = null;
+            PeerJoined?.Invoke();
+        }
+
+        void OnLeft()
+        {
+            Status = "Your friend left. Playing solo.";
+            PeerLeft?.Invoke();
+        }
+
+        void OnEvent(AirHockeyNet.EventMsg e) => EventReceived?.Invoke(e);
+
+        public async void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            Unhook();
+            Net?.Dispose();
+            beacon?.Dispose();
+            if (colocationRunning)
+            {
+                OVRColocationSession.ColocationSessionDiscovered -= OnSessionDiscovered;
+                try { await OVRColocationSession.StopDiscoveryAsync(); } catch (Exception) { }
+            }
+            if (advertising) await StopAdvertising();
+            if (Instance == this) Instance = null;
+        }
+    }
+}

@@ -17,6 +17,10 @@ namespace ViR
         public float grip;
         /// <summary>0..1 thumb-index pinch (hands) or the trigger (controllers).</summary>
         public float pinch;
+        /// <summary>Across the knuckles, little finger → index finger (a held handle lies along this).</summary>
+        public Vector3 knuckleAxis;
+        /// <summary>Wrist → middle knuckle (where the fingers point).</summary>
+        public Vector3 fingerAxis;
         public float GrabStrength => Mathf.Max(grip, pinch);
     }
 
@@ -45,6 +49,17 @@ namespace ViR
         Camera cam;
 
         public HandSample Get(HandSide side) => samples[(int)side];
+
+        /// <summary>Controller pointing ray (Touch controllers only).</summary>
+        public bool TryGetPointer(HandSide side, out Ray ray)
+        {
+            ray = default;
+            var s = samples[(int)side];
+            var a = anchors[(int)side];
+            if (!s.tracked || !s.isController || a == null) return false;
+            ray = new Ray(a.position, a.forward);
+            return true;
+        }
 
         void Awake()
         {
@@ -90,6 +105,9 @@ namespace ViR
                 {
                     tracked = true, isController = true, palm = gripPos, pinchPoint = a.position + a.forward * 0.04f,
                     indexTip = a.position + a.forward * 0.06f,
+                    // Holding a controller like a hammer grip: the "handle" runs up through the fist.
+                    knuckleAxis = (a.rotation * new Vector3(0f, 1f, 0.35f)).normalized,
+                    fingerAxis = a.forward,
                     grip = OVRInput.Get(OVRInput.Axis1D.PrimaryHandTrigger, controller),
                     pinch = OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger, controller),
                 };
@@ -100,6 +118,7 @@ namespace ViR
             if (hand == null || !hand.IsTracked || sk == null || !sk.IsDataValid || sk.Bones == null) return default;
 
             Transform palm = null, thumb = null, index = null, middle = null, ring = null, little = null;
+            Transform wrist = null, indexKnuckle = null, middleKnuckle = null, littleKnuckle = null;
             foreach (var b in sk.Bones)
             {
                 switch (b.Id)
@@ -110,6 +129,10 @@ namespace ViR
                     case OVRSkeleton.BoneId.XRHand_MiddleTip: middle = b.Transform; break;
                     case OVRSkeleton.BoneId.XRHand_RingTip: ring = b.Transform; break;
                     case OVRSkeleton.BoneId.XRHand_LittleTip: little = b.Transform; break;
+                    case OVRSkeleton.BoneId.XRHand_Wrist: wrist = b.Transform; break;
+                    case OVRSkeleton.BoneId.XRHand_IndexProximal: indexKnuckle = b.Transform; break;
+                    case OVRSkeleton.BoneId.XRHand_MiddleProximal: middleKnuckle = b.Transform; break;
+                    case OVRSkeleton.BoneId.XRHand_LittleProximal: littleKnuckle = b.Transform; break;
                 }
             }
             if (palm == null || index == null || thumb == null) return default;
@@ -121,6 +144,8 @@ namespace ViR
             return new HandSample
             {
                 tracked = true, palm = palm.position, indexTip = index.position,
+                knuckleAxis = indexKnuckle != null && littleKnuckle != null ? (indexKnuckle.position - littleKnuckle.position).normalized : palm.right,
+                fingerAxis = wrist != null && middleKnuckle != null ? (middleKnuckle.position - wrist.position).normalized : palm.forward,
                 pinchPoint = (thumb.position + index.position) * 0.5f,
                 grip = grip,
                 pinch = hand.GetFingerPinchStrength(OVRHand.HandFinger.Index),
@@ -137,7 +162,8 @@ namespace ViR
             if (!plane.Raycast(ray, out float d)) { samples[1] = default; return; }
             Vector3 p = ray.GetPoint(d) + plane.normal * 0.03f;
             bool down = mouse.leftButton.isPressed;
-            samples[1] = new HandSample { tracked = true, palm = p, pinchPoint = p, indexTip = p, grip = down ? 1f : 0f, pinch = down ? 1f : 0f };
+            samples[1] = new HandSample { tracked = true, palm = p, pinchPoint = p, indexTip = p, grip = down ? 1f : 0f, pinch = down ? 1f : 0f,
+                knuckleAxis = Vector3.up, fingerAxis = cam.transform.forward };
         }
     }
 }

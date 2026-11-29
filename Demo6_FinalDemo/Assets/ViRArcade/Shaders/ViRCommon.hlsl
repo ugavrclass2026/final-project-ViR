@@ -5,6 +5,8 @@
 // Dissolve amount per environment channel: x = Arcade, y = Dance, z = Claw, w = Air Hockey (0..1, 1 = fully gone).
 // Channel 4 (UI) is never dissolved.
 float4 _ArcadeDissolve;
+// Channels 4..7 (x = Zap-a-Zorb). Channel 15 (UI) is never dissolved.
+float4 _ArcadeDissolve2;
 // Hemisphere "ambient" tint for the active environment. a > 0 means it has been set.
 float4 _ArcadeAmbientTop;
 float4 _ArcadeAmbientBottom;
@@ -39,7 +41,8 @@ float ViR_ValueNoise(float3 p)
 float ViR_EnvDissolve(float channel)
 {
     float4 mask = float4(channel < 0.5, abs(channel - 1.0) < 0.5, abs(channel - 2.0) < 0.5, abs(channel - 3.0) < 0.5);
-    return saturate(dot(_ArcadeDissolve, mask));
+    float4 mask2 = float4(abs(channel - 4.0) < 0.5, abs(channel - 5.0) < 0.5, abs(channel - 6.0) < 0.5, abs(channel - 7.0) < 0.5);
+    return saturate(dot(_ArcadeDissolve, mask) + dot(_ArcadeDissolve2, mask2));
 }
 
 // Clips dissolved pixels and returns 0..1 edge glow for pixels right at the dissolve front.

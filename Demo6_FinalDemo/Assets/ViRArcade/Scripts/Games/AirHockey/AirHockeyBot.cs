@@ -12,9 +12,11 @@ namespace ViR.AirHockey
         public float maxSpeed = 2.2f;      // m/s; a human flick is 3-6, so a good shot beats it
         public float reaction = 0.12f;     // s of "thinking" lag
         Vector2 aimLagged;
+        float clock; // its own clock, so a game is repeatable (tests)
 
         public Vector2 NextTarget(AirHockeySim sim, Side side, float dt)
         {
+            clock += dt;
             var spec = sim.spec;
             float s = side == Side.B ? 1f : -1f;        // +1: own goal is at +y
             float hy = spec.HalfLength, hx = spec.HalfWidth;
@@ -29,7 +31,7 @@ namespace ViR.AirHockey
             if (onMyHalf && !(comingAtMe && v.magnitude > 2.5f))
             {
                 // Attack: get behind the puck (relative to the far goal) then drive through it.
-                Vector2 target = new Vector2(Mathf.Sin(Time.time * 0.7f) * spec.goalWidth * 0.3f, -s * hy);
+                Vector2 target = new Vector2(Mathf.Sin(clock * 0.7f) * spec.goalWidth * 0.3f, -s * hy);
                 Vector2 dir = (target - p).normalized;
                 Vector2 behind = p - dir * (spec.puckRadius + spec.malletRadius + 0.03f);
                 bool lined = Vector2.Dot((p - me).normalized, dir) > 0.8f && (me - behind).magnitude < 0.06f;

@@ -28,7 +28,9 @@ namespace ViR.AirHockey
         GameContext ctx;
         AirHockeySim sim;
         AirHockeyAudio sfx;
-        AirHockeyLobby lobby;
+        static ArcadeSession Session => ArcadeSession.Instance;
+        static AirHockeyNet Net => Session?.Net;
+        bool hooked, remoteReady;
         AirHockeyBot bot;
         bool versus;                              // a real opponent is connected
         Side mySide = Side.A;
@@ -102,10 +104,19 @@ namespace ViR.AirHockey
             HandTracking.desktopPlane = view.SurfacePlane;
             if (!DesktopRig.XRActive) PutDesktopCameraAtEnd(Side.A);
 
-            knownRole = AirHockeyLobby.Role.Searching;
-            // Move the whole arena (table + decor) when lining up with the other headset.
-            lobby = new AirHockeyLobby(transform, Camera.main != null ? Camera.main.transform : null);
-            SetStatus(mySide, lobby.Status);
+            remoteReady = false;
+            HookSession();
+            if (Session != null && Session.Connected)
+            {
+                // Playing together: the host takes the cyan end (where you both started), the friend the pink end.
+                if (!Session.IsHost) BecomeSideB();
+                OnPeerJoined();
+            }
+            else
+            {
+                SetStatus(mySide, "Solo: touch PRACTICE to play the bot.\nA friend in the room can join from the arcade.");
+                view.practiceButtons[Me].Show(true);
+            }
             view.exitButtons[Me].Show(true);
         }
 
@@ -118,8 +129,7 @@ namespace ViR.AirHockey
         public void End()
         {
             StopAllCoroutines();
-            lobby?.Dispose();
-            lobby = null;
+            UnhookSession();
             HandTracking.desktopPlane = null;
             HandTracking.suppressMenuPinch = false;
             if (sfx != null) sfx.SetAir(false);
@@ -133,8 +143,7 @@ namespace ViR.AirHockey
         public void Tick()
         {
             float dt = Time.deltaTime;
-            HandTracking.desktopPlane = view.SurfacePlane; // the table may have moved to line up with the other player
-            if (lobby != null) TickLobby();
+            HandTracking.desktopPlane = view.SurfacePlane; // the arcade may have moved to line up with the other player
             if (paused) return;
 
             UpdateHandsAndMallet(dt);
@@ -153,39 +162,44 @@ namespace ViR.AirHockey
             KeyboardShortcuts();
         }
 
-        // ---------------------------------------------------------------- lobby / roles
+        // ---------------------------------------------------------------- session / roles
 
-        AirHockeyLobby.Role knownRole = AirHockeyLobby.Role.Searching;
-
-        void TickLobby()
+        void HookSession()
         {
-            lobby.Update();
-            if (lobby.role != knownRole)
-            {
-                knownRole = lobby.role;
-                if (knownRole == AirHockeyLobby.Role.Client)
-                {
-                    mySide = Side.B;
-                    isLocal[0] = false; isLocal[1] = true;
-                    authority = false;
-                    if (!DesktopRig.XRActive) PutDesktopCameraAtEnd(Side.B);
-                    view.exitButtons[0].Show(false);
-                    view.exitButtons[1].Show(true);
-                }
-                else if (knownRole == AirHockeyLobby.Role.Host)
-                {
-                    view.practiceButtons[Me].Show(true);
-                }
-                var net = lobby.Net;
-                if (net != null)
-                {
-                    net.StateReceived += OnRemoteState;
-                    net.EventReceived += OnRemoteEvent;
-                    net.PeerJoined += OnPeerJoined;
-                    net.PeerLeft += OnPeerLeft;
-                }
-            }
-            if (phase == Phase.Lobby && !versus) SetStatus(mySide, lobby.Status);
+            if (hooked || Session == null) return;
+            Session.PeerJoined += OnSessionJoined;
+            Session.PeerLeft += OnPeerLeft;
+            Session.EventReceived += OnRemoteEvent;
+            if (Net != null) Net.StateReceived += OnRemoteState;
+            hooked = true;
+        }
+
+        void UnhookSession()
+        {
+            if (!hooked || Session == null) return;
+            Session.PeerJoined -= OnSessionJoined;
+            Session.PeerLeft -= OnPeerLeft;
+            Session.EventReceived -= OnRemoteEvent;
+            if (Net != null) Net.StateReceived -= OnRemoteState;
+            hooked = false;
+        }
+
+        void OnSessionJoined()
+        {
+            if (Net != null) { Net.StateReceived -= OnRemoteState; Net.StateReceived += OnRemoteState; }
+            if (!Session.IsHost) BecomeSideB();
+            OnPeerJoined();
+        }
+
+        void BecomeSideB()
+        {
+            mySide = Side.B;
+            isLocal[0] = false; isLocal[1] = true;
+            authority = false;
+            if (!DesktopRig.XRActive) PutDesktopCameraAtEnd(Side.B);
+            view.exitButtons[0].Show(false);
+            view.practiceButtons[0].Show(false);
+            view.exitButtons[1].Show(true);
         }
 
         void OnPeerJoined()
@@ -195,8 +209,10 @@ namespace ViR.AirHockey
             isLocal[0] = mySide == Side.A;
             isLocal[1] = mySide == Side.B;
             view.practiceButtons[Me].Show(false);
-            SetStatus(mySide, lobby.SharedTable || mySide == Side.A ? "Player 2 is here!" : "Connected (table not shared: lined up in front of you)");
-            if (mySide == Side.A) StartMatch(sendEvent: true);
+            SetStatus(mySide, mySide == Side.A ? "Your friend is here! You're cyan." : "Walk to the far (pink) end of the table!");
+            // Ready handshake: both headsets take a few seconds to transform; start once both are at the table.
+            Net?.SendEvent(AirHockeyNet.EventKind.Countdown, 1);
+            if (mySide == Side.A && remoteReady) StartMatch(sendEvent: true);
         }
 
         void OnPeerLeft()
@@ -223,7 +239,7 @@ namespace ViR.AirHockey
         void RequestRematch()
         {
             if (phase != Phase.Over) return;
-            if (versus) lobby.Net.SendEvent(AirHockeyNet.EventKind.Rematch);
+            if (versus) Net.SendEvent(AirHockeyNet.EventKind.Rematch);
             StartMatch(sendEvent: false);
         }
 
@@ -233,7 +249,7 @@ namespace ViR.AirHockey
             UpdateScoreboards();
             view.rematchButtons[0].Show(false);
             view.rematchButtons[1].Show(false);
-            if (sendEvent) lobby.Net.SendEvent(AirHockeyNet.EventKind.Countdown);
+            if (sendEvent) Net.SendEvent(AirHockeyNet.EventKind.Countdown);
             StopAllCoroutines();
             StartCoroutine(Countdown());
         }
@@ -274,6 +290,7 @@ namespace ViR.AirHockey
                         continue;
                     }
                     handLostAt[h] = Time.time;
+                    HintReach(h, s);
                     float strength = s.GrabStrength;
                     bool closed = handClosed[h] ? strength > 0.35f : strength > 0.7f;
                     if (closed && !handClosed[h]) TryGrab(h, s);
@@ -282,7 +299,7 @@ namespace ViR.AirHockey
 
                     if (malletHand == h)
                     {
-                        if (view.HeightAboveSurface(s.palm) > 0.35f) { ReleaseHand(h, s); continue; } // lifted off the table
+                        if (!s.isController && view.HeightAboveSurface(s.palm) > 0.35f) { ReleaseHand(h, s); continue; } // lifted off the table (hands only)
                         Vector2 raw = view.ToTable(s.palm);
                         malletTarget = Vector2.Lerp(sim.mallets[Me].position, raw, 1f - Mathf.Exp(-60f * dt)); // tame tracking jitter
                     }
@@ -290,6 +307,19 @@ namespace ViR.AirHockey
                 }
             }
             sim.SetMalletTarget(Me, malletTarget);
+        }
+
+        /// <summary>Turns the hand outline yellow when the mallet knob, the puck or a button is within reach.</summary>
+        void HintReach(int h, HandSample s)
+        {
+            if (malletHand == h || puckHand == h) return;
+            Vector3 knob = view.mallets[Me].position + view.transform.up * 0.08f;
+            bool reach = malletHand < 0 && (s.isController || Vector3.Distance(s.palm, knob) < grabRadius);
+            reach |= puckHand < 0 && authority && sim.HalfOf(sim.puck.position) == mySide
+                     && Vector3.Distance(s.pinchPoint, view.puck.position) < grabRadius * 0.8f;
+            foreach (var b in new[] { view.practiceButtons[Me], view.rematchButtons[Me], view.exitButtons[Me] })
+                reach |= b.isActiveAndEnabled && Vector3.Distance(s.indexTip, b.transform.position) < b.radius * 2.5f;
+            if (reach) HandOutline.Hint((HandSide)h, HandOutline.State.CanGrab);
         }
 
         void TryGrab(int h, HandSample s)
@@ -301,6 +331,9 @@ namespace ViR.AirHockey
                                  && sim.HalfOf(sim.puck.position) == mySide;
             float dMallet = Vector3.Distance(s.palm, knob);
             float dPuck = Mathf.Min(Vector3.Distance(s.pinchPoint, puckWorld), Vector3.Distance(s.palm, puckWorld));
+            if (s.isController && ControllerPointer.OnButton[h]) return; // aiming at a button, not grabbing
+            // With a controller you're holding something real: squeeze grip anywhere and the mallet comes to your hand.
+            if (malletFree && s.isController && s.grip > 0.5f && !(puckGrabbable && dPuck < grabRadius * 0.8f)) { malletHand = h; sfx.Grab(knob, true); return; }
             if (malletFree && dMallet < grabRadius && (!puckGrabbable || dMallet <= dPuck))
             {
                 malletHand = h;
@@ -364,7 +397,7 @@ namespace ViR.AirHockey
             }
             if (!versus) { sim.SetMalletTarget(Them, sim.mallets[Them].position); return; }
             // Network mallet: dead-reckon from the last packet (at most 100 ms ahead).
-            float age = Mathf.Min(Time.realtimeSinceStartup - remoteAt + lobby.Net.RoundTrip * 0.5f, 0.1f);
+            float age = Mathf.Min(Time.realtimeSinceStartup - remoteAt + Net.RoundTrip * 0.5f, 0.1f);
             sim.SetMalletTarget(Them, remoteMallet + remoteMalletVel * age);
         }
 
@@ -384,7 +417,7 @@ namespace ViR.AirHockey
         void ShowRemotePuck(float dt)
         {
             if (!haveRemotePuck) return;
-            float age = Time.realtimeSinceStartup - remoteAt + lobby.Net.RoundTrip * 0.5f;
+            float age = Time.realtimeSinceStartup - remoteAt + Net.RoundTrip * 0.5f;
             var target = Extrapolate(remote.puck, Mathf.Min(age, 0.15f));
             if ((target - shownPuck).sqrMagnitude > 0.04f) shownPuck = target;
             else shownPuck = Vector2.Lerp(shownPuck, target, 1f - Mathf.Exp(-30f * dt));
@@ -436,7 +469,7 @@ namespace ViR.AirHockey
             if (phase == Phase.Playing && !s.puckHeld && s.puck.position.y * (mySide == Side.A ? -1f : 1f) > 0.03f)
             {
                 // The puck is now on my half: I simulate it from here.
-                float lead = Mathf.Min(lobby.Net.RoundTrip * 0.5f, 0.1f);
+                float lead = Mathf.Min(Net.RoundTrip * 0.5f, 0.1f);
                 sim.puck = new PuckState { position = Extrapolate(s.puck, lead), velocity = s.puck.velocity, spin = s.puck.spin };
                 puckSeq = (ushort)(s.puckSeq + 1);
                 authority = true;
@@ -446,9 +479,9 @@ namespace ViR.AirHockey
 
         void SendState()
         {
-            if (!versus || lobby?.Net == null) return;
+            if (!versus || Net == null) return;
             var m = sim.mallets[Me];
-            lobby.Net.SendState(new AirHockeyNet.StateMsg
+            Net.SendState(new AirHockeyNet.StateMsg
             {
                 time = Time.realtimeSinceStartup,
                 malletPos = m.position, malletVel = m.velocity, malletOnTable = m.onTable,
@@ -469,6 +502,7 @@ namespace ViR.AirHockey
 
         void PlayContact(Contact c)
         {
+            if (c.kind == ContactKind.Mallet && c.mallet == Me && malletHand >= 0) Rumble(Mathf.Clamp01(c.impactSpeed / 5f));
             Vector3 world = view.ToWorld(c.point, 0.01f);
             sfx.Contact(c, world);
             if (c.impactSpeed > 1.2f && view.sparks != null)
@@ -483,7 +517,7 @@ namespace ViR.AirHockey
             if (phase != Phase.Playing) return;
             int scorer = 1 - (int)conceded;
             score[scorer]++;
-            if (versus) lobby.Net.SendEvent(AirHockeyNet.EventKind.Goal, (byte)conceded, (byte)score[0], (byte)score[1]);
+            if (versus) Net.SendEvent(AirHockeyNet.EventKind.Goal, (byte)conceded, (byte)score[0], (byte)score[1]);
             StartCoroutine(GoalSequence(conceded));
         }
 
@@ -491,6 +525,12 @@ namespace ViR.AirHockey
         {
             switch (e.kind)
             {
+                case AirHockeyNet.EventKind.Countdown when e.a == 1: // "I'm at the table"
+                    remoteReady = true;
+                    if (!versus) break;
+                    if (mySide == Side.A) { if (phase == Phase.Lobby) StartMatch(sendEvent: true); }
+                    else if (phase == Phase.Lobby) Net?.SendEvent(AirHockeyNet.EventKind.Countdown, 1);
+                    break;
                 case AirHockeyNet.EventKind.Countdown:
                     StartMatch(sendEvent: false);
                     break;
@@ -579,6 +619,22 @@ namespace ViR.AirHockey
             mat.SetVector(MalletBId, sim.mallets[1].position);
             mat.SetFloat(AirId, sim.airOn ? 1f : 0f);
             mat.SetVector(FlashId, new Vector4(goalFlashA, goalFlashB, 0, 0));
+        }
+
+        void Rumble(float strength)
+        {
+            var ht = HandTracking.Instance;
+            if (ht == null || malletHand < 0 || !ht.Get((HandSide)malletHand).isController) return;
+            var c = malletHand == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch;
+            OVRInput.SetControllerVibration(0.6f, 0.3f + 0.7f * strength, c);
+            CancelInvoke(nameof(StopRumble));
+            Invoke(nameof(StopRumble), 0.06f + 0.06f * strength);
+        }
+
+        void StopRumble()
+        {
+            OVRInput.SetControllerVibration(0, 0, OVRInput.Controller.LTouch);
+            OVRInput.SetControllerVibration(0, 0, OVRInput.Controller.RTouch);
         }
 
         void UpdateScoreboards()

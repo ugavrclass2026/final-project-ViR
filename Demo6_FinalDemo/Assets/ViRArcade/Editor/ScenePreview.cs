@@ -49,56 +49,55 @@ namespace ViR.Editor
             ShowPanels(() => ui.ShowWelcome());
             Shot("welcome");
             HidePanels();
-            Shot("arcade_start_view");
-            Place(Eye + new Vector3(0, 0.15f, -1.4f), Eye + new Vector3(0, -0.35f, 2.6f), 72f);
-            Shot("arcade_overview");
-            Place(Eye + new Vector3(0, 2.5f, -3.3f), new Vector3(0, 0.2f, 1.6f), 62f);
+            var settings = Object.FindAnyObjectByType<SettingsMenu>();
+            if (settings != null)
+            {
+                ShowPanels(() => settings.Open());
+                // It floats at arm's length; step back so the whole panel is in frame.
+                Place(Eye + new Vector3(0, 0.05f, -0.45f), Eye + new Vector3(0, -0.3f, 0.5f), 70f);
+                Shot("settings");
+                Place(Eye, Eye + Vector3.forward, 70f);
+                HidePanels();
+            }
+            var track = arcade.Track;
+            var console = GameObject.Find("TrackConsole").transform;
+
+            // The track from your play spot, each game glided into the play zone in turn
+            for (int i = 0; i < arcade.Machines.Count; i++)
+            {
+                track.PreviewSelect(i);
+                Place(Eye, Eye + new Vector3(-0.05f, -0.35f, 1f), 76f);
+                Shot($"track_{arcade.Machines[i].config.id}");
+            }
+            track.PreviewSelect(0);
+            Place(Eye + new Vector3(0, 0.1f, -0.2f), Eye + new Vector3(-0.35f, -0.45f, 0.6f), 60f);
+            Shot("track_console");
+            track.PreviewGlide(0, 1, 0.5f);
+            Place(Eye, Eye + new Vector3(0, -0.3f, 1f), 76f);
+            Shot("track_gliding");
+            track.PreviewSelect(0);
+            Place(Eye + new Vector3(0, 2.8f, -3.4f), HoverTrack.Center + Vector3.up * 0.3f, 66f);
             Shot("arcade_aerial");
+            Place(Eye + new Vector3(2.6f, 0.9f, -1.4f), HoverTrack.Center + Vector3.up * 0.6f, 74f);
+            Shot("arcade_side");
 
             foreach (var m in arcade.Machines)
             {
                 string id = m.config.id;
+                track.PreviewSelect(IndexOf(arcade, m));
                 var root = m.transform;
-                Vector3 stand = m.parts.interactionPoint.position;
 
-                // Looking at it from the start spot: highlighted, "walk closer"
-                Place(Eye, m.FocusPosition, 70f);
-                m.PreviewHighlight(true, false);
-                Shot($"{id}_focused_far");
-
-                // Standing on its ring: ready to play
-                Place(new Vector3(stand.x, Eye.y, stand.z) + root.forward * 0.3f, m.FocusPosition - Vector3.up * 0.1f, 70f);
-                m.PreviewHighlight(true, true);
-                Shot($"{id}_ready");
-
-                // Three-quarter view of the cabinet, idle
-                m.PreviewHighlight(false, false);
-                Place(root.position + root.forward * 1.7f + root.right * 1.1f + Vector3.up * 1.55f, m.FocusPosition - Vector3.up * 0.35f, 58f);
-                Shot($"{id}_cabinet");
-
-                // Confirmation
-                Place(new Vector3(stand.x, Eye.y, stand.z) + root.forward * 0.3f, m.FocusPosition - Vector3.up * 0.1f, 70f);
-                m.PreviewHighlight(true, true);
-                ShowPanels(() => ui.ShowConfirm(m.config));
-                Shot($"{id}_confirm");
-                HidePanels();
-                m.PreviewHighlight(false, false);
-
-                // Mid-transition dissolve, then the game environment
-                env.SetBlend(EnvironmentId.Arcade, m.config.environment, 0.42f);
-                Shot($"{id}_transition_a");
-                env.SetBlend(EnvironmentId.Arcade, m.config.environment, 0.62f);
-                Shot($"{id}_transition_b");
+                // Mid-transition dissolve, then the game environment, from your play spot
+                Place(Eye, Eye + new Vector3(0, -0.3f, 1f), 74f);
+                env.SetBlend(EnvironmentId.Arcade, m.config.environment, 0.5f);
+                Shot($"{id}_transition");
                 env.SetImmediate(m.config.environment);
                 foreach (var ps in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include)) ps.Simulate(5f, true, true);
                 Shot($"{id}_environment");
-                Place(stand + root.forward * 2.5f + Vector3.up * 1.9f, stand - root.forward * 0.9f + Vector3.up * 1.0f, 76f);
+                Place(Eye + new Vector3(1.6f, 0.6f, -1.6f), Eye + new Vector3(0, -0.6f, 1.6f), 76f);
                 Shot($"{id}_environment_wide");
-                Place(stand + root.right * 2.3f + root.forward * 1.3f + Vector3.up * 1.7f, stand - root.forward * 0.6f + Vector3.up * 1.2f, 76f);
-                Shot($"{id}_environment_side");
 
-                // Return-to-arcade prompt inside the game environment
-                Place(new Vector3(stand.x, Eye.y, stand.z) + root.forward * 0.3f, m.FocusPosition, 70f);
+                Place(Eye, Eye + new Vector3(0, -0.2f, 1f), 70f);
                 ShowPanels(() => ui.ShowReturnConfirm());
                 Shot($"{id}_return_prompt");
                 HidePanels();
@@ -106,10 +105,95 @@ namespace ViR.Editor
             }
 
             AirHockeyShots(env);
+            ZorbShots(env);
 
             Object.DestroyImmediate(arcade.gameObject);
             Object.DestroyImmediate(cam.gameObject);
             return true;
+        }
+
+        static int IndexOf(ArcadeManager a, ArcadeMachineInteraction m)
+        {
+            for (int i = 0; i < a.Machines.Count; i++) if (a.Machines[i] == m) return i;
+            return 0;
+        }
+
+        /// <summary>A frozen moment of a ZAP-A-ZORB round: every creature type up, the mallet mid-bonk.</summary>
+        static void ZorbShots(EnvironmentManager env)
+        {
+            Zorb.ZorbTableView view = null;
+            foreach (var v in Object.FindObjectsByType<Zorb.ZorbTableView>(FindObjectsInactive.Include))
+                if (v.scoreText != null && v.name == "Saucer") view = v;
+            if (view == null) return;
+            env.SetImmediate(EnvironmentId.ZapAZorb);
+            foreach (var ps in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include)) ps.Simulate(5f, true, true);
+
+            view.ShowCreature(0, Zorb.CreatureKind.Golden, 1f, 0f, 0.3f, true);
+            view.ShowCreature(1, Zorb.CreatureKind.Zorb, 1f, 1f, 0f, true);   // being bonked
+            view.ShowCreature(2, Zorb.CreatureKind.Bomb, 1f, 0f, 0.1f, true);
+            view.ShowCreature(3, Zorb.CreatureKind.Zip, 0.8f, 0f, 0.2f, true);
+            view.ShowCreature(5, Zorb.CreatureKind.Bubble, 1f, 0f, 0.4f, true);
+            view.ShowCreature(6, Zorb.CreatureKind.Zorb, 1f, 0f, 0.7f, true);
+            view.portalRings[1].sharedMaterial = view.portalFlash;
+            view.scoreText.text = "4,250";
+            view.timeText.text = "23";
+            view.comboText.text = "x3 COMBO";
+            view.boardText.text = "";
+            view.startButton.Show(false);
+
+            // Mallet mid-swing, head just landing on portal 1's Zorb
+            var p1 = view.slots[1].position;
+            Vector3 away = -view.transform.forward;
+            Vector3 head = p1 + view.transform.up * 0.06f;
+            view.mallet.rotation = Quaternion.LookRotation(-view.transform.up + away * 0.2f, away - view.transform.up * 0.3f + view.transform.right * 0.4f);
+            view.mallet.position = head - view.mallet.up * view.headOffset;
+            view.popups[0].gameObject.SetActive(true);
+            view.popups[0].text = "+300\n<size=70%>x3 COMBO</size>";
+            view.popups[0].transform.position = p1 + view.transform.up * 0.2f;
+            view.goo.transform.position = p1 + view.transform.up * 0.07f;
+            view.goo.Emit(24);
+            view.goo.Simulate(0.12f, true, false);
+
+            Vector3 eye = view.ToWorld(new Vector3(0, 0.78f, -0.7f));
+            Place(eye, view.ToWorld(new Vector3(0, 0.05f, 0.05f)), 70f);
+            Shot("zorb_player_view");
+
+            Place(view.ToWorld(new Vector3(0.35f, 0.25f, -0.5f)), view.ToWorld(new Vector3(-0.02f, 0.05f, 0.08f)), 52f);
+            Shot("zorb_closeup");
+
+            Place(view.ToWorld(new Vector3(1.8f, 1.0f, -1.6f)), view.ToWorld(new Vector3(-0.3f, 0.2f, 0.6f)), 72f);
+            Shot("zorb_arena_wide");
+
+            Place(view.ToWorld(new Vector3(0, 0.9f, -1.3f)), view.ToWorld(new Vector3(0, 0.45f, 0.4f)), 72f);
+            view.boardText.text = "NEW HIGH SCORE!  Accuracy 87% · best combo 9\n<size=80%>1. 6,900   2. 4,250   3. 3,100</size>";
+            view.scoreText.text = "6,900";
+            view.timeText.text = "0";
+            view.comboText.text = "";
+            Shot("zorb_round_over");
+
+            // Versus: the friend's saucer next to yours, mirrored live
+            Zorb.ZorbTableView rival = null;
+            foreach (var v in Object.FindObjectsByType<Zorb.ZorbTableView>(FindObjectsInactive.Include))
+                if (v.scoreText != null && v.name == "RivalSaucer") rival = v;
+            if (rival != null)
+            {
+                rival.gameObject.SetActive(true);
+                foreach (var ps in rival.GetComponentsInChildren<ParticleSystem>(true)) ps.Simulate(1f, true, true);
+                rival.ShowCreature(2, Zorb.CreatureKind.Zorb, 1f, 0f, 0.2f, true);
+                rival.ShowCreature(4, Zorb.CreatureKind.Bubble, 1f, 0f, 0.5f, true);
+                rival.ShowCreature(6, Zorb.CreatureKind.Bomb, 0.9f, 0f, 0.1f, true);
+                rival.scoreText.text = "3,900";
+                rival.timeText.text = "23";
+                rival.boardText.text = "YOUR FRIEND";
+                rival.startButton.Show(false);
+                view.boardText.text = "VERSUS";
+                view.scoreText.text = "4,250";
+                view.timeText.text = "23";
+                Vector3 mid = (view.transform.position + rival.transform.position) * 0.5f;
+                Place(mid + view.transform.forward * 2.1f + Vector3.up * 1.7f, mid + Vector3.up * 0.9f, 70f);
+                Shot("zorb_versus");
+                rival.gameObject.SetActive(false);
+            }
         }
 
         /// <summary>A frozen moment of an air hockey match, from the player's eye, the side, and close up.</summary>

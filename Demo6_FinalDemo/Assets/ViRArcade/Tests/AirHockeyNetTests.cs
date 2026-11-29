@@ -67,6 +67,15 @@ namespace ViR.Tests
             Assert.AreEqual((byte)Side.B, goal.a);
             Assert.AreEqual(3, goal.b);
             Assert.AreEqual(2, goal.c);
+
+            // Unreliable data channel (ZAP-A-ZORB versus board)
+            byte gotChannel = 0;
+            byte[] gotData = null;
+            host.DataReceived += (ch, d) => { gotChannel = ch; gotData = d; };
+            client.SendData(1, new byte[] { 9, 8, 7, 6, 5 });
+            Assert.IsTrue(Pump(() => gotData != null, host, client), "data arrives");
+            Assert.AreEqual(1, gotChannel);
+            CollectionAssert.AreEqual(new byte[] { 9, 8, 7, 6, 5 }, gotData);
         }
     }
 }

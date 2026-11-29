@@ -147,7 +147,7 @@ namespace ViR.Tests
         public void TwoBotsPlayAFullMinuteWithGoalsAndNoGlitches()
         {
             var sim = new AirHockeySim(new TableSpec());
-            var botA = new AirHockeyBot { maxSpeed = 3f };
+            var botA = new AirHockeyBot { maxSpeed = 3f, reaction = 0.08f };
             var botB = new AirHockeyBot { maxSpeed = 1.2f, reaction = 0.25f }; // a slower defender, so goals happen
             int goals = 0, malletHits = 0;
             sim.GoalScored += s => { goals++; sim.ResetPuck(new Vector2(0, (s == Side.A ? -1 : 1) * 0.4f)); };

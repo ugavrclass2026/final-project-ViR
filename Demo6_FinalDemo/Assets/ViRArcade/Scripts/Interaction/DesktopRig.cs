@@ -19,7 +19,11 @@ namespace ViR
         Transform cam;
         float yaw, pitch;
 
-        public static bool XRActive => XRSettings.isDeviceActive;
+        /// <summary>
+        /// On the Quest it is always a headset. (XRSettings.isDeviceActive can still be false during the
+        /// first frames with OpenXR, which used to switch this desktop rig on and lift the player 1.6 m.)
+        /// </summary>
+        public static bool XRActive => Application.platform == RuntimePlatform.Android || XRSettings.isDeviceActive;
 
         void Start()
         {
@@ -61,10 +65,10 @@ namespace ViR
 
             if (kb == null) return;
             Vector2 move = Vector2.zero;
-            if (kb.wKey.isPressed || kb.upArrowKey.isPressed) move.y += 1;
-            if (kb.sKey.isPressed || kb.downArrowKey.isPressed) move.y -= 1;
-            if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) move.x += 1;
-            if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) move.x -= 1;
+            if (kb.wKey.isPressed) move.y += 1;   // arrow keys belong to the hover-track
+            if (kb.sKey.isPressed) move.y -= 1;
+            if (kb.dKey.isPressed) move.x += 1;
+            if (kb.aKey.isPressed) move.x -= 1;
             if (move.sqrMagnitude > 1) move.Normalize();
 
             float speed = walkSpeed * (kb.leftShiftKey.isPressed ? 2f : 1f);

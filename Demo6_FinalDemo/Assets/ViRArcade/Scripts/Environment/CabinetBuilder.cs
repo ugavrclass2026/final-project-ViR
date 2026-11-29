@@ -34,6 +34,17 @@ namespace ViR
             var anchors = (stand: new Vector3(0, 0, 0.75f), focus: new Vector3(0, 1.35f, 0), label: new Vector3(0, 2.6f, 0.1f), halo: new Vector3(0, 1.3f, -0.7f));
             if (cfg.style == CabinetStyle.Dance) BuildDance(kit, root, cfg, parts);
             else if (cfg.style == CabinetStyle.Claw) BuildClaw(kit, root, cfg, parts);
+            else if (cfg.style == CabinetStyle.ZapAZorb)
+            {
+                // ZAP-A-ZORB: the display saucer with Zorbs popping up on their own.
+                var spec = new ViR.Zorb.ZorbSpec();
+                var tableRoot = VisualKit.Group(root, "Saucer");
+                var view = ViR.Zorb.ZorbTableBuilder.Build(kit, tableRoot, spec, Env, interactive: false);
+                tableRoot.gameObject.AddComponent<ViR.Zorb.ZorbAttract>().view = view;
+                anchors = (new Vector3(0, 0, 0.85f), new Vector3(0, 1.0f, 0f), new Vector3(0, 1.75f, 0f), new Vector3(0, 0.9f, -0.7f));
+                parts.promptPosition = new Vector3(0, 1.2f, 0.6f);
+                parts.controllerAnchor = tableRoot;
+            }
             else
             {
                 // Air hockey: a display table (attract mode). You stand at side A's end (+Z).
@@ -42,7 +53,7 @@ namespace ViR
                 var view = ViR.AirHockey.AirHockeyTableBuilder.Build(kit, tableRoot, spec, Env, interactive: false);
                 tableRoot.gameObject.AddComponent<ViR.AirHockey.AirHockeyAttract>().view = view;
                 float endZ = spec.HalfLength + 0.45f;
-                anchors = (new Vector3(0, 0, endZ), new Vector3(0, 0.95f, 0.3f), new Vector3(0, 1.9f, 0f), new Vector3(0, 0.9f, 0f));
+                anchors = (new Vector3(0, 0, endZ), new Vector3(0, 0.95f, 0.3f), new Vector3(0, 1.9f, 0f), new Vector3(0, 0.9f, -spec.HalfLength - 0.5f)); // glow behind the far end, not over the table
                 parts.promptPosition = new Vector3(0, 1.15f, spec.HalfLength + 0.15f);
                 parts.controllerAnchor = tableRoot;
             }

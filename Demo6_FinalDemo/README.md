@@ -1,15 +1,16 @@
 # ViR Arcade
 
 A mixed-reality arcade for the Meta Quest 3. A neon arcade appears around you in your real room: blacklight carpet,
-rows of cabinets, a token machine, a prize counter. Three machines are playable stations: **Air Hockey**,
-**Dance Revolution** and a **Claw Machine**. Look at a machine to light it up, walk up to it, and confirm to play.
-Your room then dissolves into that game's world.
+rows of cabinets, a token machine, a prize counter, and a neon hover-track that brings each game to you:
+**Air Hockey**, **ZAP-A-ZORB**, **Dance Revolution** and a **Claw Machine**. Press PLAY and your room
+dissolves into that game's world.
 
 **Status**
 
 | Game | State |
 |---|---|
 | **Air Hockey** | Playable: two players on two Quest 3s in the same room, or you vs a practice bot |
+| **ZAP-A-ZORB** | Playable: whack-a-Zorb solo or versus (two saucers side by side) |
 | Dance Revolution | Environment and selection; gameplay is Milestone 2 |
 | Claw Machine | Environment and selection; gameplay is Milestone 3 |
 
@@ -42,15 +43,33 @@ other headset takes over when it crosses the centre line. Mallets stream every f
 the puck dropping into the slot and rattling down the return, the blower motor spinning up and down, air hiss that
 rises with puck speed, and an arena horn.
 
-## Controls
+## How it works
 
-| | Quest (hands) | Quest (controllers) | Editor (desktop) |
+**Use your Quest controllers.** Squeeze **grip** to hold things (mallets jump into your hand), pull the
+**trigger** to press any button you point at (a laser shows what you're aiming at), and feel a rumble on every
+hit. Hand tracking still works for touching buttons.
+
+**The hover-track.** The machines float on a neon monorail loop around you. Press **<** / **>** on the console
+at your left hand (or flick a thumbstick left/right) and the track glides the next game onto your **play
+spot**; press **PLAY** and the room transforms into that game. You never have to walk to a machine.
+
+**Teleport (solo).** Push a thumbstick forward to aim a glowing arc, release to jump. Landing near the play
+spot snaps you onto it. Teleport switches off while two headsets share the room, so your virtual position
+always matches your real body.
+
+**Playing together.** Two Quests in the same room find each other when the arcade starts and line their
+arcades up through a shared spatial anchor. The track, PLAY and exiting are shared: you browse and enter
+games together.
+- **Air hockey:** the host plays the cyan end (where you both start), the friend walks to the pink end.
+- **ZAP-A-ZORB versus:** two saucers side by side with the same creatures popping on both; highest score wins.
+
+| | Controllers | Hands | Editor |
 |---|---|---|---|
-| Select a machine | Look at it, walk onto its ring, **pinch** (right hand) | **A** or trigger | WASD + hold right mouse to look, E / click |
-| Back / cancel | Pinch with the left hand | **B** | Esc |
-| Air hockey: grab mallet / puck | Close your hand on it | Grip button | Hold left mouse on it |
-| Air hockey buttons | Touch PRACTICE / REMATCH / EXIT | | Click them, or P (practice), R (rematch) |
-| Debug panel | | | F1 |
+| Browse games | < > on the console, or flick a thumbstick | Touch < > | Arrow keys |
+| Play | Point at PLAY + trigger | Touch PLAY | Enter |
+| Grab mallet | Grip | Close your hand on it | Hold left mouse |
+| Teleport | Thumbstick forward, release | | WASD + right mouse to look |
+| Back / settings | B / menu button | | Esc / F2 |
 
 ## Project
 

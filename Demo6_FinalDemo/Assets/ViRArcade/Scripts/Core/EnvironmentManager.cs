@@ -18,7 +18,7 @@ namespace ViR
         public bool Transitioning { get; private set; }
 
         readonly Dictionary<EnvironmentId, EnvironmentRoot> roots = new Dictionary<EnvironmentId, EnvironmentRoot>();
-        Vector4 dissolve = new Vector4(0, 1, 1, 1);
+        readonly float[] dissolve = { 0, 1, 1, 1, 1, 1, 1, 1 }; // per EnvironmentId (0..7)
         Color ambTop, ambBottom;
 
         ParticleSystem burst;
@@ -26,6 +26,7 @@ namespace ViR
         AudioClip whoosh;
 
         static readonly int DissolveId = Shader.PropertyToID("_ArcadeDissolve");
+        static readonly int Dissolve2Id = Shader.PropertyToID("_ArcadeDissolve2");
         static readonly int AmbTopId = Shader.PropertyToID("_ArcadeAmbientTop");
         static readonly int AmbBottomId = Shader.PropertyToID("_ArcadeAmbientBottom");
 
@@ -50,12 +51,14 @@ namespace ViR
         {
             // Leave the editor scene view looking normal after Play mode.
             Shader.SetGlobalVector(DissolveId, Vector4.zero);
+            Shader.SetGlobalVector(Dissolve2Id, Vector4.zero);
             Shader.SetGlobalColor(AmbTopId, Color.clear);
         }
 
         void Apply()
         {
-            Shader.SetGlobalVector(DissolveId, dissolve);
+            Shader.SetGlobalVector(DissolveId, new Vector4(dissolve[0], dissolve[1], dissolve[2], dissolve[3]));
+            Shader.SetGlobalVector(Dissolve2Id, new Vector4(dissolve[4], dissolve[5], dissolve[6], dissolve[7]));
             Shader.SetGlobalColor(AmbTopId, new Color(ambTop.r, ambTop.g, ambTop.b, 1));
             Shader.SetGlobalColor(AmbBottomId, ambBottom);
             foreach (var kv in roots) kv.Value.ApplyDissolve(dissolve[(int)kv.Key]);

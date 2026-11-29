@@ -23,7 +23,7 @@ namespace ViR
             all = new[] { welcome, confirm, game, returnConfirm };
 
             welcome.Set("WELCOME TO THE ViR ARCADE",
-                "Look at a machine to light it up.\nWalk over to it, then pinch (or press A) to play.\n\n<size=85%><color=#9BE7FF>Your real room stays visible. Watch out for furniture!</color></size>",
+                "Games ride the hover-track to you.\nPress < and > on the console to browse, then PLAY.\nPoint a controller and pull the trigger, or touch.\n\n<size=85%><color=#9BE7FF>Use your controllers: grip holds things.\nFloor wrong? Menu button > SETTINGS.</color></size>",
                 $"{SelectHint}   Let's go!");
             returnConfirm.Set("BACK TO THE ARCADE?", "Your current game will end.", $"{SelectHint}  Yes      {BackHint}  Keep playing");
         }
@@ -50,7 +50,7 @@ namespace ViR
 
         public void ShowConfirm(MachineConfig m)
         {
-            string zone = m.environment == EnvironmentId.Dance ? "a dance stage" : m.environment == EnvironmentId.AirHockey ? "a neon air hockey arena" : "a prize arcade";
+            string zone = m.environment == EnvironmentId.Dance ? "a dance stage" : m.environment == EnvironmentId.AirHockey ? "a neon air hockey arena" : m.environment == EnvironmentId.ZapAZorb ? "an alien crash site" : "a prize arcade";
             confirm.Set($"PLAY {m.displayName}?",
                 $"{m.tagline}\n\n<size=85%><color=#9BE7FF>Your room will transform into {zone}.\nMake sure the space around you is clear.</color></size>",
                 $"{SelectHint}  Start      {BackHint}  Not now");

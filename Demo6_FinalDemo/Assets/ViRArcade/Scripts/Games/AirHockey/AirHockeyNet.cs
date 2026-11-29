@@ -22,9 +22,9 @@ namespace ViR.AirHockey
     {
         public const int GamePort = 47777;
         public const int BeaconPort = 47778;
-        const byte Protocol = 4;
+        const byte Protocol = 5;
 
-        public enum Kind : byte { Hello = 1, Welcome = 2, State = 3, Event = 4, Ack = 5, Ping = 6, Pong = 7, Bye = 8 }
+        public enum Kind : byte { Hello = 1, Welcome = 2, State = 3, Event = 4, Ack = 5, Ping = 6, Pong = 7, Bye = 8, Data = 9 }
 
         public struct StateMsg
         {
@@ -42,7 +42,9 @@ namespace ViR.AirHockey
             public Vector2 contactPoint;
         }
 
-        public enum EventKind : byte { Countdown = 1, Goal = 2, Serve = 3, GameOver = 4, Rematch = 5, Leave = 6 }
+        public enum EventKind : byte { Countdown = 1, Goal = 2, Serve = 3, GameOver = 4, Rematch = 5, Leave = 6,
+            // arcade-level
+            TrackSelect = 10, Play = 11, ExitToArcade = 12, ZorbStart = 13 }
 
         public struct EventMsg
         {
@@ -58,6 +60,8 @@ namespace ViR.AirHockey
 
         public event Action<StateMsg> StateReceived;
         public event Action<EventMsg> EventReceived;
+        /// <summary>Unreliable game-specific payload (channel, bytes).</summary>
+        public event Action<byte, byte[]> DataReceived;
         public event Action PeerJoined;
         public event Action PeerLeft;
 
@@ -122,6 +126,13 @@ namespace ViR.AirHockey
             if (peer == null) return;
             unacked[e.id] = (e, Time.realtimeSinceStartup);
             Send(w => { w.Write((byte)Kind.Event); w.Write(e.id); w.Write((byte)e.kind); w.Write(e.a); w.Write(e.b); w.Write(e.c); });
+        }
+
+        /// <summary>Unreliable game-specific payload (e.g. the rival's ZAP-A-ZORB board), at most ~1 KB.</summary>
+        public void SendData(byte channel, byte[] payload)
+        {
+            if (peer == null) return;
+            Send(w => { w.Write((byte)Kind.Data); w.Write(channel); w.Write((ushort)payload.Length); w.Write(payload); });
         }
 
         public void SendBye()
@@ -239,6 +250,11 @@ namespace ViR.AirHockey
                         float rtt = now - r.ReadSingle();
                         if (rtt >= 0 && rtt < 2f) RoundTrip = Mathf.Lerp(RoundTrip, rtt, 0.2f);
                         break;
+                    case Kind.Data:
+                        byte ch = r.ReadByte();
+                        int len = r.ReadUInt16();
+                        DataReceived?.Invoke(ch, r.ReadBytes(len));
+                        break;
                     case Kind.Bye:
                         lastHeard = -100f;
                         PeerLeft?.Invoke();
@@ -272,7 +288,8 @@ namespace ViR.AirHockey
             volatile IPEndPoint found;
             public IPEndPoint Found => found;
 
-            public BeaconListener()
+            /// <param name="ignoreAddress">This headset's own address, so it doesn't find its own beacon.</param>
+            public BeaconListener(string ignoreAddress = null)
             {
                 udp = new UdpClient();
                 udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
@@ -285,7 +302,7 @@ namespace ViR.AirHockey
                         while (found == null)
                         {
                             byte[] d = udp.Receive(ref any);
-                            if (d.Length >= 6 && d[0] == 'V' && d[1] == 'I' && d[2] == 'R' && d[3] == Protocol)
+                            if (d.Length >= 6 && d[0] == 'V' && d[1] == 'I' && d[2] == 'R' && d[3] == Protocol && any.Address.ToString() != ignoreAddress)
                                 found = new IPEndPoint(any.Address, (d[4] << 8) | d[5]);
                         }
                     }

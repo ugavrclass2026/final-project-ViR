@@ -47,38 +47,6 @@ namespace ViR.AirHockey
         public void SetGoalLight(Side side, bool on) => goalLights[(int)side].sharedMaterial = on ? goalLightOn[(int)side] : goalLightOff[(int)side];
     }
 
-    /// <summary>A glowing pad you press by touching it with a fingertip (or clicking it in the editor).</summary>
-    public class PokeButton : MonoBehaviour
-    {
-        public TextMeshPro label;
-        public float radius = 0.055f;
-        public event Action Pressed;
-        float cooldownUntil;
-        Vector3 restScale;
-
-        void Awake() => restScale = transform.localScale;
-
-        public void Show(bool on)
-        {
-            gameObject.SetActive(on);
-            if (label != null) label.gameObject.SetActive(on);
-        }
-
-        /// <summary>Returns true (once) when a fingertip comes within reach.</summary>
-        public bool Check(Vector3 fingertip)
-        {
-            if (!isActiveAndEnabled || Time.time < cooldownUntil) return false;
-            if (Vector3.Distance(fingertip, transform.position) > radius) return false;
-            cooldownUntil = Time.time + 0.8f;
-            transform.localScale = restScale * 0.85f;
-            Invoke(nameof(Restore), 0.15f);
-            Pressed?.Invoke();
-            return true;
-        }
-
-        void Restore() => transform.localScale = restScale;
-    }
-
     /// <summary>Builds a futuristic arcade air hockey table from primitives and ViR materials.</summary>
     public static class AirHockeyTableBuilder
     {
