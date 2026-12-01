@@ -91,6 +91,27 @@ namespace ViR
             Apply();
         }
 
+        /// <summary>
+        /// Fade one game's world in or out on its own, leaving the arcade (and any other game) as it is.
+        /// Games play in place now: several can be lit up at once (yours and your friend's).
+        /// </summary>
+        public IEnumerator Fade(EnvironmentId id, bool visible, float seconds = 0.8f, Vector3? burstAt = null)
+        {
+            if (burstAt.HasValue && burst != null) { burst.transform.position = burstAt.Value + Vector3.up * 0.05f; burst.Play(); }
+            if (visible && sfx != null && whoosh != null) sfx.PlayOneShot(whoosh, 0.5f);
+            float from = dissolve[(int)id], to = visible ? 0f : 1f;
+            for (float t = 0; t < seconds; t += Time.deltaTime)
+            {
+                dissolve[(int)id] = Mathf.Lerp(from, to, Mathf.SmoothStep(0, 1, t / seconds));
+                Apply();
+                yield return null;
+            }
+            dissolve[(int)id] = to;
+            Apply();
+        }
+
+        public bool IsShown(EnvironmentId id) => dissolve[(int)id] < 0.999f;
+
         public IEnumerator TransitionTo(EnvironmentId target, Vector3 playerFloorPos)
         {
             if (Transitioning || target == Current) yield break;

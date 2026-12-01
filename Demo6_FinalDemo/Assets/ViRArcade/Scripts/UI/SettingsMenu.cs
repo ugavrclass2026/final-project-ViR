@@ -9,7 +9,7 @@ namespace ViR
     public static class GameSettings
     {
         const string VolumeKey = "ViR.Volume", FloorKey = "ViR.FloorOffset", MuteKey = "ViR.Muted";
-        const string MoveKey = "ViR.MoveMode", SpeedKey = "ViR.MoveSpeed", FadeKey = "ViR.ComfortFade";
+        const string MoveKey = "ViR.MoveMode", FadeKey = "ViR.ComfortFade";
 
         public static float Volume { get; private set; } = 0.8f;
         public static bool Muted { get; private set; }
@@ -17,8 +17,6 @@ namespace ViR
         public static float FloorOffset { get; private set; }
         /// <summary>How you get around: 0 glide + hop, 1 hop only, 2 off (see Locomotion.Mode).</summary>
         public static int MoveMode { get; private set; }
-        /// <summary>Glide speed: 0 slow, 1 normal, 2 fast.</summary>
-        public static int MoveSpeed { get; private set; } = 1;
         /// <summary>Darken the edge of your view while moving (helps with motion sickness).</summary>
         public static bool ComfortFade { get; private set; } = true;
 
@@ -27,8 +25,7 @@ namespace ViR
             Volume = PlayerPrefs.GetFloat(VolumeKey, 0.8f);
             Muted = PlayerPrefs.GetInt(MuteKey, 0) == 1;
             FloorOffset = PlayerPrefs.GetFloat(FloorKey, 0f);
-            MoveMode = Mathf.Clamp(PlayerPrefs.GetInt(MoveKey, 0), 0, 2);
-            MoveSpeed = Mathf.Clamp(PlayerPrefs.GetInt(SpeedKey, 1), 0, 2);
+            MoveMode = Mathf.Clamp(PlayerPrefs.GetInt(MoveKey, 0), 0, 2); // 0 hop, 1 walk + hop, 2 off
             ComfortFade = PlayerPrefs.GetInt(FadeKey, 1) == 1;
             ApplyAudio();
         }
@@ -37,9 +34,8 @@ namespace ViR
         public static void SetMuted(bool m) { Muted = m; Save(); ApplyAudio(); }
         public static void SetFloor(float y) { FloorOffset = Mathf.Clamp(y, -0.6f, 0.6f); Save(); }
         public static void SetMoveMode(int m) { MoveMode = (m % 3 + 3) % 3; Save(); }
-        public static void SetMoveSpeed(int v) { MoveSpeed = Mathf.Clamp(v, 0, 2); Save(); }
         public static void SetComfortFade(bool on) { ComfortFade = on; Save(); }
-        public static void ResetMovement() { MoveMode = 0; MoveSpeed = 1; ComfortFade = true; Save(); }
+        public static void ResetMovement() { MoveMode = 0; ComfortFade = true; Save(); }
 
         static void ApplyAudio() => AudioListener.volume = Muted ? 0f : Volume;
 
@@ -49,7 +45,6 @@ namespace ViR
             PlayerPrefs.SetInt(MuteKey, Muted ? 1 : 0);
             PlayerPrefs.SetFloat(FloorKey, FloorOffset);
             PlayerPrefs.SetInt(MoveKey, MoveMode);
-            PlayerPrefs.SetInt(SpeedKey, MoveSpeed);
             PlayerPrefs.SetInt(FadeKey, ComfortFade ? 1 : 0);
             PlayerPrefs.Save();
         }
@@ -58,7 +53,7 @@ namespace ViR
     /// <summary>
     /// Settings panel you poke with a fingertip (or aim + pinch / trigger): volume, mute, world height,
     /// "set floor" (touch the real floor and hold still), and how you move (glide + hop / hop only / off,
-    /// glide speed, comfort fade). Opens from the gear by your left hip (hold your finger on it for half a
+    /// comfort fade), and LINE UP: both players touch the same two real spots so their arcades line up. Opens from the gear by your left hip (hold your finger on it for half a
     /// second), the palm-up SETTINGS button, the controller's menu button, or F2.
     /// </summary>
     public class SettingsMenu : MonoBehaviour
@@ -67,8 +62,16 @@ namespace ViR
         public Transform worldRoot;
 
         WorldPanel panel;
-        TextMeshPro volumeText, heightText, statusText, moveText, speedText, fadeText;
-        PokeButton volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, movePrev, moveNext, speedDown, speedUp, fadeOff, fadeOn;
+        TextMeshPro volumeText, heightText, statusText, moveText, fadeText;
+        PokeButton volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn;
+
+        /// <summary>LINE UP finished: the first and second real spots you touched (world space).</summary>
+        public event System.Action<Vector3, Vector3> LinedUp;
+        int lineStep;              // 0 off, 1 waiting for spot A, 2 waiting for spot B
+        Vector3 spotA;
+        float lineUntil;
+        Transform spotMarker;
+        readonly bool[] triggerHeld = new bool[2];
         PokeButton[] all;
         static SettingsMenu instance;
 
@@ -111,14 +114,14 @@ namespace ViR
             heightUp = Button(kit, p, "UP", new Vector2(0.24f, 0.18f), Palette.Pink);
 
             Label(kit, p, "MOVE", new Vector2(-0.2f, 0.08f));
-            movePrev = Button(kit, p, "<", new Vector2(0.02f, 0.08f), Palette.Lemon);
+            moveOff = Button(kit, p, "<", new Vector2(0.02f, 0.08f), Palette.Lemon);
             moveText = Value(kit, p, new Vector2(0.13f, 0.08f));
-            moveNext = Button(kit, p, ">", new Vector2(0.24f, 0.08f), Palette.Lemon);
+            moveOn = Button(kit, p, ">", new Vector2(0.24f, 0.08f), Palette.Lemon);
 
-            Label(kit, p, "SPEED", new Vector2(-0.2f, -0.02f));
-            speedDown = Button(kit, p, "-", new Vector2(0.02f, -0.02f), Palette.Cyan);
-            speedText = Value(kit, p, new Vector2(0.13f, -0.02f));
-            speedUp = Button(kit, p, "+", new Vector2(0.24f, -0.02f), Palette.Cyan);
+            Label(kit, p, "PLAYING\nTOGETHER", new Vector2(-0.2f, -0.02f));
+            lineUp = Button(kit, p, "LINE UP", new Vector2(0.13f, -0.02f), Palette.Cyan);
+            spotMarker = kit.Ring(transform, "LineUpSpot", Vector3.zero, 0.04f, Palette.Cyan, E, 0.008f).transform;
+            spotMarker.gameObject.SetActive(false);
 
             Label(kit, p, "COMFORT\nFADE", new Vector2(-0.2f, -0.12f));
             fadeOff = Button(kit, p, "OFF", new Vector2(0.02f, -0.12f), Palette.Purple);
@@ -130,7 +133,7 @@ namespace ViR
             reset = Button(kit, p, "RESET", new Vector2(0.2f, -0.23f), Palette.Warm);
             close = Button(kit, p, "CLOSE", new Vector2(0f, -0.33f), Palette.Mint);
             statusText = VisualKit.Text(p, "", new Vector3(0, -0.395f, -0.006f), 0.022f, Palette.Cream, 0.58f, false);
-            all = new[] { volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, movePrev, moveNext, speedDown, speedUp, fadeOff, fadeOn };
+            all = new[] { volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn };
 
             volDown.Pressed += () => GameSettings.SetVolume(GameSettings.Volume - 0.1f);
             volUp.Pressed += () => GameSettings.SetVolume(GameSettings.Volume + 0.1f);
@@ -138,14 +141,13 @@ namespace ViR
             heightDown.Pressed += () => { GameSettings.SetFloor(GameSettings.FloorOffset - 0.02f); ApplyFloor(); };
             heightUp.Pressed += () => { GameSettings.SetFloor(GameSettings.FloorOffset + 0.02f); ApplyFloor(); };
             reset.Pressed += () => { GameSettings.SetFloor(0f); GameSettings.SetVolume(0.8f); GameSettings.ResetMovement(); ApplyFloor(); };
-            movePrev.Pressed += () => GameSettings.SetMoveMode(GameSettings.MoveMode - 1);
-            moveNext.Pressed += () => GameSettings.SetMoveMode(GameSettings.MoveMode + 1);
-            speedDown.Pressed += () => GameSettings.SetMoveSpeed(GameSettings.MoveSpeed - 1);
-            speedUp.Pressed += () => GameSettings.SetMoveSpeed(GameSettings.MoveSpeed + 1);
+            moveOff.Pressed += () => GameSettings.SetMoveMode(GameSettings.MoveMode - 1);
+            moveOn.Pressed += () => GameSettings.SetMoveMode(GameSettings.MoveMode + 1);
+            lineUp.Pressed += StartLineUp;
             fadeOff.Pressed += () => GameSettings.SetComfortFade(false);
             fadeOn.Pressed += () => GameSettings.SetComfortFade(true);
             foreach (var b in all) b.Pressed += Refresh; // pointer presses update the values too
-            setFloor.Pressed += StartFloorCalibration;
+            setFloor.Pressed += () => { lineStep = 0; StartFloorCalibration(); };
             close.Pressed += Close;
 
             // Gear by the left hip
@@ -200,6 +202,8 @@ namespace ViR
         public void Close()
         {
             calibrating = false;
+            lineStep = 0;
+            if (spotMarker != null) spotMarker.gameObject.SetActive(false);
             panel.Hide();
         }
 
@@ -217,10 +221,9 @@ namespace ViR
             volumeText.text = GameSettings.Muted ? "MUTED" : $"{Mathf.RoundToInt(GameSettings.Volume * 100)}%";
             float cm = GameSettings.FloorOffset * 100f;
             heightText.text = $"{(cm >= 0 ? "+" : "")}{cm:0} cm";
-            moveText.text = Locomotion.ModeNames[GameSettings.MoveMode];
-            speedText.text = Locomotion.SpeedNames[GameSettings.MoveSpeed];
+            moveText.text = GameSettings.MoveMode == 2 ? "OFF" : GameSettings.MoveMode == 1 ? "WALK + HOP" : "HOP";
             fadeText.text = GameSettings.ComfortFade ? "ON" : "OFF";
-            if (!calibrating) statusText.text = "Floor wrong? Touch SET FLOOR, then touch the floor.";
+            if (!calibrating && lineStep == 0) statusText.text = "Floor wrong? Touch SET FLOOR, then touch the floor.";
         }
 
         void Update()
@@ -254,8 +257,60 @@ namespace ViR
                 foreach (var b in all) b.Check(tip);
 
                 if (calibrating) Calibrate(tip);
+                if (lineStep > 0) LineUpStep(h, s, tip);
             }
             if (!IsOpen) gearDwell = Mathf.MoveTowards(gearDwell, 0, Time.deltaTime);
+        }
+
+        // ---------------------------------------------------------------- LINE UP
+
+        void StartLineUp()
+        {
+            calibrating = false;
+            lineStep = 1;
+            lineUntil = Time.time + 45f;
+            stillSince = Time.time;
+            statusText.text = "<color=#5CF2FF>LINE UP 1/2:</color> touch a spot you can both find (a table corner) and hold still. Controller: tip on it + trigger.";
+        }
+
+        /// <summary>Spot = a fingertip held still for a second (hands), or the controller tip + trigger.</summary>
+        void LineUpStep(int h, HandSample s, Vector3 tip)
+        {
+            if (Time.time > lineUntil) { lineStep = 0; spotMarker.gameObject.SetActive(false); statusText.text = "LINE UP timed out. Touch LINE UP to try again."; return; }
+            if (Vector3.Distance(tip, panel.transform.position) < 0.35f) { if (h == 1) stillSince = Time.time; return; } // pressing the panel, not a spot
+            bool marked;
+            if (s.isController)
+            {
+                bool down = s.pinch > 0.75f;
+                marked = down && !triggerHeld[h];
+                triggerHeld[h] = down;
+            }
+            else
+            {
+                if (h != 1) return; // right index finger
+                if ((tip - lastTip).magnitude > 0.012f) { stillSince = Time.time; lastTip = tip; return; }
+                marked = Time.time - stillSince > 1f;
+            }
+            if (!marked) return;
+            stillSince = Time.time + 0.8f; // don't mark the same spot twice
+
+            if (lineStep == 1)
+            {
+                spotA = tip;
+                spotMarker.position = tip;
+                spotMarker.gameObject.SetActive(true);
+                lineStep = 2;
+                statusText.text = "<color=#5CF2FF>LINE UP 2/2:</color> now a second spot at least 50 cm away (another corner).";
+            }
+            else
+            {
+                Vector3 d = tip - spotA; d.y = 0;
+                if (d.magnitude < 0.5f) { statusText.text = "<color=#FF6080>Too close.</color> Pick a second spot at least 50 cm from the first."; return; }
+                lineStep = 0;
+                spotMarker.gameObject.SetActive(false);
+                LinedUp?.Invoke(spotA, tip);
+                statusText.text = "<color=#7DFFB0>Lined up!</color> Your friend touches the SAME two spots, in the same order.";
+            }
         }
 
         /// <summary>The fingertip resting low and still for 1 s is the real floor.</summary>

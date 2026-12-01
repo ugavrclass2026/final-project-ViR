@@ -23,6 +23,12 @@ namespace ViR
         public Vector3 fingerAxis;
         /// <summary>Out of the palm (hand tracking only; zero for controllers).</summary>
         public Vector3 palmNormal;
+        /// <summary>Hand tracking: index finger curl (0 straight … 1 curled) and the other three fingers' curl.</summary>
+        public float indexCurl, othersCurl;
+        /// <summary>Hand tracking: where the index finger points (knuckle → tip).</summary>
+        public Vector3 indexDir;
+        /// <summary>"Pointing" pose: index straight, the other fingers curled in.</summary>
+        public bool Pointing => tracked && !isController && indexCurl < 0.35f && othersCurl > 0.6f;
         public float GrabStrength => Mathf.Max(grip, pinch);
     }
 
@@ -179,6 +185,9 @@ namespace ViR
                 knuckleAxis = knuckles,
                 fingerAxis = fingers,
                 palmNormal = palmOut,
+                indexCurl = Curl(index),
+                othersCurl = (Curl(middle) + Curl(ring) + Curl(little)) / 3f,
+                indexDir = indexKnuckle != null ? (index.position - indexKnuckle.position).normalized : fingers,
                 pinchPoint = (thumb.position + index.position) * 0.5f,
                 grip = grip,
                 pinch = hand.GetFingerPinchStrength(OVRHand.HandFinger.Index),

@@ -60,7 +60,7 @@ namespace ViR
             // Big sign high above the far side of the first game (straight ahead when you start)
             var sign = VisualKit.Group(root, "Sign", At(0f, r + 2.4f) + Vector3.up * 3.3f);
             sign.gameObject.AddComponent<Bobber>().amplitude = 0.05f;
-            VisualKit.Text(sign, "ViR ARCADE", Vector3.zero, 0.5f, Palette.White, 5f, true, Palette.Pink);
+            VisualKit.Text(sign, "ARCADIUM", Vector3.zero, 0.5f, Palette.White, 5f, true, Palette.Pink);
             VisualKit.Text(sign, "mixed reality · est. 2026", new Vector3(0, -0.45f, 0), 0.12f, Palette.Cyan, 3f, false);
             kit.NeonFrame(sign, Vector3.zero, 3.8f, 1.2f, Palette.Purple, E, 0.025f);
             ArcadeDecor.MarqueeBulbs(kit, VisualKit.Group(sign, "Bulbs", new Vector3(0, 0, -0.02f)), Vector3.zero, 3.95f, 1.35f, Palette.Lemon, E, 0.1f);

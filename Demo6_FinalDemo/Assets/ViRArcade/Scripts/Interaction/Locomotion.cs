@@ -5,33 +5,32 @@ using UnityEngine;
 namespace ViR
 {
     /// <summary>
-    /// Getting around the arcade. You never move: the arcade world moves around you, so it works the same
-    /// in any room and with two headsets (both shift by the same amount, see ArcadeManager's world sync).
+    /// Getting around the arcade, comfortably: you only ever HOP (a quick blink to a spot), never glide.
+    /// You don't move: the arcade world moves around you, so it works in any room.
     ///
-    ///   Aim:   hold a hand out in front (or point a controller) at the floor; a glowing arc shows where.
-    ///   Hop:   quick pinch (or trigger tap) = jump to the arc's ring. Near a game's play spot you land
-    ///          right on it, facing the game.
-    ///   Glide: pinch and hold (or hold the trigger) = glide where you point; reach further to go faster.
-    ///   Stick: push a thumbstick forward, aim, release = hop.
-    ///   Ride:  the bay consoles' ◀ ▶ fly you along the track to the next game (<see cref="RideTo"/>).
-    /// A soft dark tunnel at the edge of your view while moving helps with motion sickness (Settings).
-    /// Only on in the arcade (not in games, where your hands are busy).
+    ///   Controllers: push a thumbstick forward, aim the arc at the floor, release = hop.
+    ///   Hands:       left palm up → tap HOP → point your right hand at the floor → pinch once = hop.
+    ///                (Pinching does nothing otherwise, so it never moves you by accident.)
+    ///   Ride:        the bay consoles' ◀ ▶ fly you to the next game (<see cref="RideTo"/>).
+    /// Near a game's play spot you land right on it, facing the game. Each player moves on their own;
+    /// starting a game lines both players up at it (ArcadeManager). Only on in the arcade, not in games.
     /// </summary>
     public class Locomotion : MonoBehaviour
     {
-        public enum Mode { GlideAndHop = 0, HopOnly = 1, Off = 2 }
-        public static readonly string[] ModeNames = { "GLIDE + HOP", "HOP ONLY", "OFF" };
-        public static readonly string[] SpeedNames = { "SLOW", "NORMAL", "FAST" };
-        static readonly float[] Speeds = { 0.9f, 1.5f, 2.2f };
+        /// <summary>Hop = hop only; Walk = hop, plus point your index finger to walk; Off = neither.</summary>
+        public enum Mode { Hop = 0, Walk = 1, Off = 2 }
+        public const float WalkSpeed = 1.0f;
 
         public float maxHop = 6f;
-        public float tapSeconds = 0.28f;
 
         /// <summary>Movement input is on (the arcade lobby).</summary>
         public bool InputEnabled { get; set; }
         /// <summary>The world moved because of this player (to share with a friend).</summary>
         public event Action<Pose> WorldMoved;
-        public bool Moving => gliding || animating;
+        public bool Moving => animating || walkVel.sqrMagnitude > 0.01f;
+        readonly float[] pointSince = { -1f, -1f };
+        Vector3 walkVel;
+        int walkHand = -1;
 
         Transform origin, world;
         Func<Pose[]> spots;
@@ -46,15 +45,12 @@ namespace ViR
         AudioClip hopClip, rideClip;
         Vignette vignette;
 
-        // Per hand
-        readonly float[] pressStart = { -1f, -1f };
-        readonly bool[] pressed = new bool[2];
         readonly bool[] stickAiming = new bool[2];
-        int aimHand = -1;
+        int handHop = -1;          // hand aiming a palm-menu HOP, or -1
+        float handHopUntil;
+        bool armed;
         Vector3 target;
         bool targetValid;
-        bool gliding;
-        Vector3 glideVel;
         bool animating;
         Coroutine anim;
         Camera cam;
@@ -119,17 +115,6 @@ namespace ViR
         /// <summary>Instantly (editor previews, joining a friend).</summary>
         public void SetWorldImmediate(Pose p) { StopAnim(); SetWorld(p, false); }
 
-        /// <summary>A friend moved the shared arcade: follow smoothly.</summary>
-        public void FollowPeer(Pose p)
-        {
-            if (animating) return; // our own ride wins; theirs will be re-sent
-            peerTarget = p;
-            hasPeerTarget = true;
-        }
-
-        Pose peerTarget;
-        bool hasPeerTarget;
-
         Vector3 HeadFloor
         {
             get
@@ -146,6 +131,14 @@ namespace ViR
                 Vector3 f = origin.InverseTransformDirection(cam.transform.forward); f.y = 0;
                 return f.sqrMagnitude < 1e-4f ? 0f : Quaternion.LookRotation(f).eulerAngles.y;
             }
+        }
+
+        /// <summary>Instantly stand on a spot (world space), facing its forward (e.g. a joining player's pad).</summary>
+        public void PlaceOn(Pose spot)
+        {
+            if (cam == null) cam = Camera.main;
+            if (cam == null) return;
+            SetWorldImmediate(Align(spot, HeadFloor, HeadYaw));
         }
 
         /// <summary>Fly to a game's play spot (world space), ending up facing it.</summary>
@@ -166,8 +159,6 @@ namespace ViR
         IEnumerator Animate(Pose to, float seconds)
         {
             animating = true;
-            gliding = false;
-            hasPeerTarget = false;
             var from = WorldPose;
             float fromYaw = from.rotation.eulerAngles.y, toYaw = to.rotation.eulerAngles.y;
             // Turn about the player's head (not the world's origin) so the view doesn't swing sideways mid-ride.
@@ -206,114 +197,113 @@ namespace ViR
             vignette.Follow(cam.transform);
             vignette.Target = 0f;
 
-            if (hasPeerTarget && !animating)
-            {
-                var cur = WorldPose;
-                float k = 1f - Mathf.Exp(-10f * Time.deltaTime);
-                SetWorld(new Pose(Vector3.Lerp(cur.position, peerTarget.position, k), Quaternion.Slerp(cur.rotation, peerTarget.rotation, k)), false);
-                if ((cur.position - peerTarget.position).sqrMagnitude < 1e-6f) hasPeerTarget = false;
-                vignette.Target = 0.6f;
-            }
-
-            var mode = (Mode)GameSettings.MoveMode;
             var ht = HandTracking.Instance;
-            if (!InputEnabled || mode == Mode.Off || ht == null || animating || SettingsMenu.AnyOpen)
+            if (!InputEnabled || GameSettings.MoveMode == (int)Mode.Off || ht == null || animating || SettingsMenu.AnyOpen)
             {
                 ResetInput();
                 if (animating) vignette.Target = 1f;
                 return;
             }
+            if (!DesktopRig.XRActive) return;
 
-            if (DesktopRig.XRActive) HandleHands(ht, mode);
-            if (gliding) Glide(ht);
-            if (gliding) vignette.Target = Mathf.Clamp01(glideVel.magnitude / 1.2f);
+            bool aiming = false;
+            // Controllers: thumbstick forward = aim, release = hop
+            for (int h = 0; h < 2; h++)
+            {
+                var s = ht.Get((HandSide)h);
+                if (!s.isController || !ht.TryGetPointer((HandSide)h, out var ray)) { stickAiming[h] = false; continue; }
+                float stickY = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch).y;
+                if (stickY > 0.65f) stickAiming[h] = true;
+                if (!stickAiming[h]) continue;
+                aiming = true;
+                Aim(ray);
+                if (stickY < 0.25f) { stickAiming[h] = false; if (targetValid) Hop(); else HideArc(); }
+                break;
+            }
+
+            // Hands: only after tapping HOP on the palm menu. Point, then one pinch lands you.
+            if (!aiming && handHop >= 0)
+            {
+                var s = ht.Get((HandSide)handHop);
+                if (Time.time > handHopUntil || !s.tracked || s.isController) { EndHandHop(); return; }
+                if (!armed) { armed = s.pinch < 0.4f; }               // let go of the pinch that pressed HOP first
+                if (ht.TryGetAimRay((HandSide)handHop, out var ray))
+                {
+                    aiming = true;
+                    Aim(ray);
+                    if (armed && s.pinch > 0.85f && !ControllerPointer.OnButton[handHop])
+                    {
+                        if (targetValid) Hop();
+                        EndHandHop();
+                        return;
+                    }
+                }
+            }
+            if (!aiming) HideArc();
+            if (!aiming && handHop < 0 && GameSettings.MoveMode == (int)Mode.Walk) Walk(ht);
+            else walkVel = Vector3.zero;
+        }
+
+        /// <summary>
+        /// Point to walk: hold your index finger out (other fingers curled) for a moment and you walk the way
+        /// it points, along the floor, at a calm pace. Relax your hand and you ease to a stop. Never near a
+        /// button (that's a poke), and never with the hand the palm menu floats over.
+        /// </summary>
+        void Walk(HandTracking ht)
+        {
+            Vector3 want = Vector3.zero;
+            for (int h = 0; h < 2; h++)
+            {
+                var s = ht.Get((HandSide)h);
+                bool ok = s.Pointing && !PalmMenu.ShowingOn(h) && !NearButton(s.indexTip);
+                Vector3 dir = s.indexDir; dir.y = 0;
+                if (!ok || dir.sqrMagnitude < 0.25f) { pointSince[h] = -1f; if (walkHand == h) walkHand = -1; continue; }
+                if (pointSince[h] < 0) pointSince[h] = Time.time;
+                if (Time.time - pointSince[h] < 0.25f) continue;                 // a quick point isn't a walk
+                if (walkHand < 0) walkHand = h;
+                if (walkHand != h) continue;
+                Vector3 local = origin.InverseTransformDirection(dir.normalized); local.y = 0;
+                want = local.normalized * WalkSpeed;
+            }
+            walkVel = Vector3.MoveTowards(walkVel, want, (want == Vector3.zero ? 3f : 2f) * Time.deltaTime); // gentle start / stop
+            if (walkVel.sqrMagnitude < 1e-5f) return;
+            var w = WorldPose;
+            SetWorld(new Pose(KeepInsideHall(w.position - walkVel * Time.deltaTime, w.rotation), w.rotation), share: false);
+            vignette.Target = Mathf.Clamp01(walkVel.magnitude / WalkSpeed);
+        }
+
+        static bool NearButton(Vector3 tip)
+        {
+            foreach (var b in PokeButton.Active)
+                if (b != null && (b.transform.position - tip).sqrMagnitude < 0.35f * 0.35f) return true;
+            return false;
+        }
+
+        /// <summary>Palm menu → HOP: the next pinch (for a few seconds) hops you where your right hand points.</summary>
+        public void StartHandHop()
+        {
+            var ht = HandTracking.Instance;
+            if (ht == null || GameSettings.MoveMode == (int)Mode.Off) return;
+            handHop = ht.Get(HandSide.Right).tracked ? 1 : 0;
+            handHopUntil = Time.time + 8f;
+            armed = false;
+        }
+
+        public bool HandHopActive => handHop >= 0;
+
+        void EndHandHop()
+        {
+            handHop = -1;
+            HideArc();
         }
 
         void ResetInput()
         {
-            for (int h = 0; h < 2; h++) { pressed[h] = false; pressStart[h] = -1f; stickAiming[h] = false; }
-            aimHand = -1;
-            gliding = false;
-            glideVel = Vector3.zero;
+            for (int h = 0; h < 2; h++) { stickAiming[h] = false; pointSince[h] = -1f; }
+            handHop = -1;
+            walkHand = -1;
+            walkVel = Vector3.zero;
             HideArc();
-        }
-
-        void HandleHands(HandTracking ht, Mode mode)
-        {
-            // Keep aiming with the hand that started; otherwise pick whichever is pressing / aiming.
-            int showArc = -1;
-            for (int h = 0; h < 2; h++)
-            {
-                var s = ht.Get((HandSide)h);
-                bool hasRay = ht.TryGetAimRay((HandSide)h, out var ray);
-                bool onUi = ControllerPointer.OnButton[h] || PalmMenu.ShowingOn(h);
-                float press = s.pinch;
-                bool down = pressed[h] ? press > 0.5f : press > 0.85f;
-
-                // Thumbstick forward: aim, release to hop
-                float stickY = s.isController ? OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch).y : 0f;
-                if (s.isController && hasRay)
-                {
-                    if (stickY > 0.65f) stickAiming[h] = true;
-                    if (stickAiming[h])
-                    {
-                        showArc = h;
-                        Aim(ray);
-                        if (stickY < 0.25f) { stickAiming[h] = false; if (targetValid) Hop(); }
-                        continue;
-                    }
-                }
-
-                if (!pressed[h] && down && hasRay && !onUi && (aimHand < 0 || aimHand == h))
-                {
-                    pressed[h] = true;
-                    pressStart[h] = Time.time;
-                    aimHand = h;
-                }
-                else if (pressed[h] && !down)
-                {
-                    pressed[h] = false;
-                    bool tap = Time.time - pressStart[h] < tapSeconds;
-                    if ((tap || mode == Mode.HopOnly) && !gliding && targetValid) Hop();
-                    gliding = false;
-                    if (aimHand == h) aimHand = -1;
-                }
-
-                if (pressed[h] && hasRay)
-                {
-                    bool holding = Time.time - pressStart[h] >= tapSeconds;
-                    if (holding && mode == Mode.GlideAndHop) gliding = true;
-                    if (!gliding) { showArc = h; Aim(ray); }
-                }
-                // Hint: the arc starts to show as your fingers come together (hands) or the trigger is touched
-                else if (!pressed[h] && hasRay && !onUi && aimHand < 0 && press > (s.isController ? 0.1f : 0.45f) && ray.direction.y < -0.05f)
-                {
-                    showArc = h;
-                    Aim(ray);
-                }
-            }
-            if (showArc < 0) HideArc();
-        }
-
-        void Glide(HandTracking ht)
-        {
-            if (aimHand < 0 || !ht.TryGetAimRay((HandSide)aimHand, out var ray)) { gliding = false; return; }
-            var s = ht.Get((HandSide)aimHand);
-            Vector3 dir = origin.InverseTransformDirection(ray.direction); dir.y = 0;
-            if (dir.sqrMagnitude < 0.05f) { glideVel = Vector3.MoveTowards(glideVel, Vector3.zero, 4f * Time.deltaTime); }
-            else
-            {
-                // Reach further = faster
-                Vector3 head = cam.transform.position;
-                Vector3 hand = s.palm;
-                float reach = new Vector2(hand.x - head.x, hand.z - head.z).magnitude;
-                float speed = Speeds[Mathf.Clamp(GameSettings.MoveSpeed, 0, Speeds.Length - 1)] * Mathf.Lerp(0.35f, 1f, Mathf.InverseLerp(0.2f, 0.55f, reach));
-                glideVel = Vector3.MoveTowards(glideVel, dir.normalized * speed, 3f * Time.deltaTime); // ease in, no jolts
-            }
-            var w = WorldPose;
-            Vector3 pos = w.position - glideVel * Time.deltaTime;
-            pos = KeepInsideHall(pos, w.rotation);
-            SetWorld(new Pose(pos, w.rotation), share: true);
         }
 
         /// <summary>Stay inside the arcade (a circle a bit bigger than the track).</summary>

@@ -33,6 +33,8 @@ namespace ViR
         public bool IsHost => role == Role.Host;
         /// <summary>The arcade is locked to the host's anchor (both see it in the same real place).</summary>
         public bool Aligned { get; private set; }
+        /// <summary>Set by Settings → LINE UP: the players lined up by hand, so don't follow the shared anchor.</summary>
+        public bool ManuallyLinedUp { get; set; }
         public string Status { get; private set; } = "Looking for a friend nearby…";
 
         public event Action PeerJoined;
@@ -87,7 +89,7 @@ namespace ViR
                     SwitchToClient(other);
             }
 
-            if (role == Role.Client && Aligned && anchor != null && anchor.Localized)
+            if (role == Role.Client && Aligned && !ManuallyLinedUp && anchor != null && anchor.Localized)
                 origin.SetPositionAndRotation(anchor.transform.position, anchor.transform.rotation);
         }
 

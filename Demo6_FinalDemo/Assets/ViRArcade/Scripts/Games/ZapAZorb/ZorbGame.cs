@@ -11,14 +11,14 @@ namespace ViR.Zorb
     /// knuckles, head over your thumb) and its head can't pass through the saucer. Let go and it floats
     /// back to the nearest holster. Rules live in <see cref="ZorbSim"/>.
     /// </summary>
-    public class ZorbGame : MonoBehaviour, IArcadeGame
+    public class ZorbGame : MonoBehaviour, IArcadeGame, ISharedGame
     {
         public ZorbTableView view;            // the saucer you play (set per round)
         public ZorbTableView hostView, friendView;
         public float grabRadius = 0.12f;
 
         static ArcadeSession Session => ArcadeSession.Instance;
-        bool Versus => Session != null && Session.Connected;
+        bool Versus => Session != null && Session.Connected && ctx != null && ctx.friendHere();
         ZorbTableView other;                  // the friend's saucer (versus)
         int rivalScore = -1;
         bool hooked;
@@ -40,15 +40,32 @@ namespace ViR.Zorb
         float desktopHeight = 0.13f;
         const string HighScoresKey = "ViR.Zorb.HighScores";
 
+        // ---------------------------------------------------------------- friend comes / goes
+
+        public void FriendJoined()
+        {
+            other.transform.gameObject.SetActive(true);
+            other.HideAll(); other.startButton.Show(false); other.exitButton.Show(false);
+            other.boardText.text = "YOUR FRIEND";
+            SetBoard("VERSUS! Your friend is here. Either of you can touch START");
+        }
+
+        public void FriendLeft()
+        {
+            rivalScore = -1;
+            if (other != null) { other.HideAll(); other.boardText.text = ""; }
+            if (other == friendView) friendView.transform.gameObject.SetActive(false);
+        }
+
         // ---------------------------------------------------------------- IArcadeGame
 
         public void Begin(GameContext context)
         {
             ctx = context;
-            bool friend = Versus && !Session.IsHost;
+            bool friend = ctx.secondPlayer;           // your friend was here first: you take the rival saucer
             view = friend ? friendView : hostView;
             other = friend ? hostView : friendView;
-            friendView.transform.gameObject.SetActive(Versus);
+            friendView.transform.gameObject.SetActive(Versus || friend);
             rivalScore = -1;
             sim = new ZorbSim(view.spec);
             sim.Event += OnEvent;

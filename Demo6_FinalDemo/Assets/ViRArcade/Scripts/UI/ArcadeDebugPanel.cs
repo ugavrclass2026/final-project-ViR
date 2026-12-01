@@ -20,7 +20,7 @@ namespace ViR
         {
             if (!visible || arcade == null || arcade.Track == null || DesktopRig.XRActive) return;
             GUILayout.BeginArea(new Rect(10, 10, 280, 220), GUI.skin.box);
-            GUILayout.Label($"ViR Arcade   state: {arcade.Current}");
+            GUILayout.Label($"Arcadium   state: {arcade.Current}");
             var s = arcade.Session;
             GUILayout.Label(s == null ? "Session: none" : $"Session: {s.role}{(s.Connected ? " (connected)" : "")}");
             int at = arcade.Track.Current;

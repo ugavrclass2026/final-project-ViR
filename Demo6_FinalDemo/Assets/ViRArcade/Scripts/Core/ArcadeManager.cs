@@ -58,6 +58,12 @@ namespace ViR
             return new Pose(HoverTrack.CenterFor(configs) + outward * radius, Quaternion.LookRotation(outward));
         }
 
+        /// <summary>
+        /// Where a joining friend appears: their own pad beside the first game's play spot (the host starts
+        /// on that spot), facing the same game, so you don't start inside each other.
+        /// </summary>
+        public static readonly Pose JoinPad = new Pose(new Vector3(1.3f, 0, 0.1f), Quaternion.Euler(0, -12f, 0));
+
         /// <summary>Which scenery gap the booth takes (the last one, just left of game 0).</summary>
         public static int BoothGap(int games) => Mathf.Max(1, games) - 1;
 
@@ -69,7 +75,7 @@ namespace ViR
         Transform world;
         ushort worldSeq, peerWorldSeq;
         float lastWorldSend;
-        bool worldDirty;
+        int shownMoveMode = -1;
         const byte WorldChannel = 4; // 1 ZAP-A-ZORB, 2-3 avatars
         GameManager games;
         AudioSource sfx;
@@ -202,18 +208,24 @@ namespace ViR
             // Your avatar (and your friend's), and the photo booth where you style it.
             // Avatars live in origin space (your real body), the booth in the arcade world (it moves with it).
             Avatars = gameObject.AddComponent<PlayerAvatars>();
-            Avatars.Build(kit, origin, cam);
+            Avatars.Build(kit, world, cam); // in arcade-world space: your friend's avatar is where they are in the arcade
             var boothPose = BoothPoseFor(machines);
             Booth = Photobooth.Build(kit, arcade.transform, boothPose, Avatars);
+
+            // PLAYER 2 pad: where a friend who joins appears
+            var pad = kit.Ring(arcade.transform, "JoinPad", JoinPad.position + Vector3.up * 0.012f, 0.32f, Palette.Cyan, EnvironmentId.Arcade, 0.012f);
+            pad.AddComponent<Pulse>().amount = 0.05f;
+            var padLabel = VisualKit.Text(arcade.transform, "PLAYER 2", JoinPad.position + JoinPad.rotation * new Vector3(0, 0.02f, -0.45f), 0.06f, Palette.Cyan, 0.6f, true, Palette.Purple);
+            padLabel.transform.localRotation = JoinPad.rotation * Quaternion.Euler(90, 0, 0);
 
             move = gameObject.AddComponent<Locomotion>();
             // Hops snap onto every game's play spot, and onto the booth's stand spot (facing the mirror).
             var spotList = new List<Pose>(HoverTrack.Spots(machines))
             {
                 new Pose(boothPose.position + boothPose.rotation * Photobooth.StandSpot, boothPose.rotation), // facing the mirror
+                JoinPad,
             }.ToArray();
             move.Build(kit, origin, world, () => spotList, Track.Center, HoverTrack.Radius + 2.0f);
-            move.WorldMoved += _ => worldDirty = true;
 
             // One game environment per machine, built around where that machine hovers
             for (int mi = 0; mi < machines.Count; mi++)
@@ -274,11 +286,13 @@ namespace ViR
             settings.Build(kit, origin); // volume, floor height, movement; saved
             palm = uiRoot.gameObject.AddComponent<PalmMenu>();
             palm.Build(kit);
-            palm.Pressed += () =>
+            palm.Pressed += label =>
             {
-                if (Current == State.InGame) OnGameRequestsExit();
-                else if (Current == State.Lobby || Current == State.Welcome) { if (settings.IsOpen) settings.Close(); else settings.Open(); }
+                if (label == "EXIT" && Current == State.InGame) OnGameRequestsExit();
+                else if (label == "HOP" && Current == State.Lobby) move.StartHandHop();
+                else if (label == "SETTINGS" && (Current == State.Lobby || Current == State.Welcome)) { if (settings.IsOpen) settings.Close(); else settings.Open(); }
             };
+            settings.LinedUp += ApplyLineUp;
             var burst = kit.Burst(transform, "TransitionBurst", Palette.Pink, Palette.Cyan);
             Environments.Init(burst, sfx);
 
@@ -293,10 +307,19 @@ namespace ViR
                 Session.EventReceived += OnSessionEvent;
                 Session.DataReceived += OnSessionData;
                 Avatars.Attach(Session);
+                Session.PeerLeft += () =>
+                {
+                    int left = friendBay;
+                    friendBay = -1;
+                    if (left >= 0) StartCoroutine(LightUp(left, false));
+                };
                 Session.PeerJoined += () =>
                 {
-                    // The host's arcade wins: the joiner jumps to where the host has moved it.
-                    if (Session.IsHost) { worldDirty = true; lastWorldSend = -1f; }
+                    if (myBay >= 0) Session.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)myBay); // show them what you're playing
+                    // A friend joining an arcade that isn't lined up in the room starts on the PLAYER 2 pad,
+                    // beside the host's spot. (When lined up, real positions decide: they just walk over.)
+                    if (!Session.IsHost && (Current == State.Welcome || Current == State.Lobby) && !Session.Aligned && !Session.ManuallyLinedUp)
+                        move.PlaceOn(JoinPad);
                 };
             }
         }
@@ -343,7 +366,13 @@ namespace ViR
             if (Track != null) Track.SetControlsEnabled(s == State.Lobby);
             if (move != null) move.InputEnabled = s == State.Lobby;
             ControllerPointer.HandRays = s != State.InGame;   // in games, pinch grabs things
-            if (palm != null) palm.SetLabel(s == State.InGame ? "EXIT" : s == State.Lobby || s == State.Welcome ? "SETTINGS" : "");
+            if (palm != null)
+            {
+                if (s == State.InGame) palm.SetButtons("EXIT");
+                else if (s == State.Lobby && GameSettings.MoveMode != (int)Locomotion.Mode.Off) palm.SetButtons("HOP", "SETTINGS");
+                else if (s == State.Lobby || s == State.Welcome) palm.SetButtons("SETTINGS");
+                else palm.SetButtons();
+            }
         }
 
         /// <summary>Games give the host (first headset in the arcade) the main spot, so the host lines up on it.</summary>
@@ -368,9 +397,7 @@ namespace ViR
         void OnPlayPressed(int bay)
         {
             if (Current != State.Lobby || bay < 0 || bay >= machineViews.Count) return;
-            SendWorldNow(); // the friend lines up with you before the game forms
-            Session?.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)bay);
-            StartCoroutine(EnterGame(bay, snap: HostOrSolo));
+            StartCoroutine(EnterGame(bay, snap: true));
         }
 
         /// <summary>The other headset browsed, pressed PLAY, or left a game: do the same here.</summary>
@@ -378,31 +405,42 @@ namespace ViR
         {
             switch (e.kind)
             {
+                // Games play in place: your friend's game lights up at its machine for you too (you see
+                // them play it); it never pulls you in. Press PLAY at the same machine to join them.
                 case AirHockey.AirHockeyNet.EventKind.Play:
-                    if (Current == State.Welcome) { ui.HideAll(); SetState(State.Lobby); }
-                    if (Current != State.Lobby || e.a >= machineViews.Count) break;
-                    StartCoroutine(EnterGame(e.a, snap: HostOrSolo)); // the host lines up on the spot; the friend follows
+                    if (e.a >= machineViews.Count) break;
+                    int old = friendBay;
+                    friendBay = e.a;
+                    if (old >= 0 && old != e.a) StartCoroutine(LightUp(old, false));
+                    StartCoroutine(LightUp(e.a, true));
+                    if (Current == State.InGame && myBay == e.a) games.FriendJoined(); // they came to play with you
                     break;
                 case AirHockey.AirHockeyNet.EventKind.ExitToArcade:
-                    if (Current == State.InGame || Current == State.ConfirmReturn) StartCoroutine(ReturnToArcade(share: false));
+                    int left = friendBay;
+                    friendBay = -1;
+                    if (left >= 0 && left == myBay) games.FriendLeft();
+                    if (left >= 0) StartCoroutine(LightUp(left, false));
                     break;
             }
         }
 
         // ---------------------------------------------------------------- shared world (channel 2)
 
+        // In the arcade each player moves on their own (nobody drags anybody). Starting a game lines both
+        // up: the host stands on the play spot and sends where its arcade is; the friend's arcade snaps there
+        // too and stays there (a heartbeat a second) until they're back in the arcade.
+
+        bool InGameStates => Current == State.Transitioning || Current == State.InGame || Current == State.ConfirmReturn;
+
         void SendWorld()
         {
-            if (Session == null || !Session.Connected || move == null) return;
-            bool heartbeat = Time.unscaledTime - lastWorldSend > 1f;
-            if (!(worldDirty && Time.unscaledTime - lastWorldSend > 0.05f) && !heartbeat) return;
+            if (!InGameStates || Time.unscaledTime - lastWorldSend < 1f) return;
             SendWorldNow();
         }
 
         void SendWorldNow()
         {
-            if (Session == null || !Session.Connected || move == null) return;
-            worldDirty = false;
+            if (Session == null || !Session.Connected || !Session.IsHost || move == null) return;
             lastWorldSend = Time.unscaledTime;
             var p = move.WorldPose;
             using var ms = new System.IO.MemoryStream(16);
@@ -421,19 +459,19 @@ namespace ViR
             ushort seq = r.ReadUInt16();
             if ((short)(seq - peerWorldSeq) <= 0 && peerWorldSeq != 0) return; // old or repeated packet
             peerWorldSeq = seq;
-            if (worldDirty && Time.unscaledTime - lastWorldSend < 0.3f) return; // we're moving right now: ours wins
             var pose = new Pose(new Vector3(r.ReadSingle(), 0, r.ReadSingle()), Quaternion.Euler(0, r.ReadSingle(), 0));
-            if (Current == State.Lobby || Current == State.Welcome) move.FollowPeer(pose);
-            else move.SetWorldImmediate(pose);
+            if (InGameStates && !(Session?.IsHost ?? true)) move.SetWorldImmediate(pose); // only line up for games
         }
 
         void UpdateLobbyStatus()
         {
             bool together = Session != null && Session.Connected;
+            if (shownMoveMode != GameSettings.MoveMode) { shownMoveMode = GameSettings.MoveMode; SetState(Current); } // palm buttons
             string hint = !DesktopRig.XRActive ? "Arrow keys ride, Enter plays, WASD walks."
-                : GameSettings.MoveMode == (int)Locomotion.Mode.Off ? "Moving is off (Settings). < > still ride."
-                : together ? "Move and you both move. Walk to your side of the game."
-                : "Aim at the floor: quick pinch hops, hold glides.";
+                : GameSettings.MoveMode == (int)Locomotion.Mode.Off ? "Hopping is off (Settings). < > still ride."
+                : GameSettings.MoveMode == (int)Locomotion.Mode.Walk ? "Point a finger to walk. Hop: thumbstick forward or palm > HOP."
+                : "Hop: thumbstick forward, or left palm up > HOP, point, pinch.";
+            if (together && !(Session.Aligned || Session.ManuallyLinedUp)) hint += "\n<color=#5CF2FF>Not lined up: Settings > LINE UP.</color>";
             Track.SetStatus((Session != null ? Session.Status : "") + "\n" + hint);
         }
 
@@ -471,17 +509,50 @@ namespace ViR
         public static float StandDistance(MachineConfig m) =>
             m.style == CabinetStyle.AirHockey ? new AirHockey.TableSpec().HalfLength + 0.45f : m.style == CabinetStyle.ZapAZorb ? 0.85f : 0.75f;
 
+        int myBay = -1, friendBay = -1;
+
+        /// <summary>
+        /// Light a game up at its machine (its table / saucer / stage appear where the cabinet stood), or put
+        /// the cabinet back. Stays lit while either of you is playing it.
+        /// </summary>
+        IEnumerator LightUp(int bay, bool on)
+        {
+            if (!on && (bay == myBay || bay == friendBay)) yield break;
+            var m = machineViews[bay];
+            if (on) m.gameObject.SetActive(false);
+            yield return Environments.Fade(m.config.environment, on, 0.8f, on ? world.TransformPoint(Track.SpotOf(bay).position) : (Vector3?)null);
+            if (!on) m.gameObject.SetActive(true);
+        }
+
+        /// <summary>Where the second player stands at a two-player game (the far end of the air hockey table,
+        /// in front of the rival saucer), or beside the play spot.</summary>
+        Pose PlayerTwoSpot(int bay)
+        {
+            var cfg = machines[bay];
+            var mp = Track.MachinePoseOf(bay);
+            var spot = Track.SpotOf(bay);
+            if (cfg.style == CabinetStyle.AirHockey)
+                return new Pose(mp.position - mp.rotation * Vector3.forward * StandDistance(cfg), mp.rotation);
+            if (cfg.style == CabinetStyle.ZapAZorb)
+                return new Pose(spot.position + mp.rotation * new Vector3(-1.5f, 0, 0), spot.rotation);
+            return new Pose(spot.position + spot.rotation * new Vector3(0.8f, 0, 0), spot.rotation);
+        }
+
         IEnumerator EnterGame(int bay, bool snap)
         {
             var machine = machineViews[bay];
             SetState(State.Transitioning);
             sfx.PlayOneShot(confirmClip, 0.7f);
             ui.HideAll();
-            // Line up exactly on the play spot, facing the game (shared, so a friend lines up too).
-            if (snap && DesktopRig.XRActive) yield return move.RideTo(Track.SpotOf(bay), 0.35f);
-            SendWorldNow();
+            // Stand on the play spot, facing the game. If your friend is already playing it, you take the
+            // second player's place (the far end of the air hockey table, the rival saucer).
+            bool secondPlayer = Session != null && Session.Connected && friendBay == bay;
+            Pose stand = secondPlayer ? PlayerTwoSpot(bay) : Track.SpotOf(bay);
+            if (snap && DesktopRig.XRActive) yield return move.RideTo(stand, 0.35f);
+            myBay = bay;
+            Session?.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)bay);
             yield return machine.PowerUp();
-            yield return Environments.TransitionTo(machine.config.environment, PlayerFloor);
+            yield return LightUp(bay, true);
 
             SetState(State.InGame);
             games.Begin(new GameContext
@@ -492,6 +563,8 @@ namespace ViR
                 ui = ui,
                 nav = Nav,
                 requestExit = OnGameRequestsExit,
+                secondPlayer = secondPlayer,
+                friendHere = () => Session != null && Session.Connected && friendBay == myBay,
             });
         }
 
@@ -505,12 +578,14 @@ namespace ViR
 
         IEnumerator ReturnToArcade(bool share)
         {
-            if (share) Session?.Send(AirHockey.AirHockeyNet.EventKind.ExitToArcade);
+            if (share) Session?.Send(AirHockey.AirHockeyNet.EventKind.ExitToArcade, (byte)Mathf.Max(0, myBay));
             SetState(State.Transitioning);
             sfx.PlayOneShot(backClip, 0.6f);
             games.End();
             ui.HideAll();
-            yield return Environments.TransitionTo(EnvironmentId.Arcade, PlayerFloor);
+            int was = myBay;
+            myBay = -1;
+            if (was >= 0) yield return LightUp(was, false); // stays lit if your friend is still playing it
             SetState(State.Lobby);
         }
 
@@ -521,6 +596,21 @@ namespace ViR
         {
             if (Current == State.Welcome) { ui.HideAll(); SetState(State.Lobby); }
             OnPlayPressed(Track.Current >= 0 ? Track.Current : Track.Nearest);
+        }
+
+        /// <summary>
+        /// Manual LINE UP (Settings): you touched two real spots, A then B. Put the arcade's origin on A,
+        /// facing along A→B. Your friend touches the same two spots, so both arcades sit in the same real
+        /// place, no internet or shared anchor needed. The arcade starts over from its first game.
+        /// </summary>
+        void ApplyLineUp(Vector3 a, Vector3 b)
+        {
+            Vector3 dir = b - a; dir.y = 0;
+            if (dir.sqrMagnitude < 0.04f) return;
+            origin.SetPositionAndRotation(new Vector3(a.x, origin.position.y, a.z), Quaternion.LookRotation(dir.normalized));
+            move.SetWorldImmediate(new Pose(Vector3.zero, Quaternion.identity));
+            if (Session != null) Session.ManuallyLinedUp = true; // stop following the cloud anchor
+            sfx.PlayOneShot(confirmClip, 0.6f);
         }
 
         /// <summary>Editor previews: move the world so you stand on a game's play spot (eye at the origin, facing +Z).</summary>

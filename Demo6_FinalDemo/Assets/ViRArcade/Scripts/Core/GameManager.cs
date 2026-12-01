@@ -14,6 +14,17 @@ namespace ViR
         public ArcadeNavigationInput nav;
         /// <summary>Call when the game wants to go back to the arcade (ArcadeManager asks to confirm).</summary>
         public Action requestExit;
+        /// <summary>You joined a game your friend was already playing: you're player two (their side B / rival seat).</summary>
+        public bool secondPlayer;
+        /// <summary>Is your friend playing this same game right now?</summary>
+        public Func<bool> friendHere = () => false;
+    }
+
+    /// <summary>A game two players can share: told when the friend starts or stops playing the same game.</summary>
+    public interface ISharedGame
+    {
+        void FriendJoined();
+        void FriendLeft();
     }
 
     /// <summary>
@@ -48,6 +59,8 @@ namespace ViR
 
         public void Tick() => Active?.Tick();
         public void SetPaused(bool paused) => Active?.SetPaused(paused);
+        public void FriendJoined() => (Active as ISharedGame)?.FriendJoined();
+        public void FriendLeft() => (Active as ISharedGame)?.FriendLeft();
 
         public void End()
         {

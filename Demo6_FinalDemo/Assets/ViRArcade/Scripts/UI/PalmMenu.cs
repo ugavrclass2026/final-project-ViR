@@ -5,20 +5,22 @@ using UnityEngine;
 namespace ViR
 {
     /// <summary>
-    /// Turn your LEFT palm up toward your face and a button floats above it (like the Quest's own menu).
-    /// Poke it with your right finger (or aim and pinch). In a game it's EXIT; in the arcade, SETTINGS.
+    /// Turn your LEFT palm up toward your face and buttons float above it (like the Quest's own menu).
+    /// Poke one with your right finger (or aim and pinch). In the arcade: HOP and SETTINGS; in a game: EXIT.
     /// Hand tracking only: with controllers you have the B and menu buttons.
     /// </summary>
     public class PalmMenu : MonoBehaviour
     {
-        public event Action Pressed;
+        /// <summary>A button was pressed (its label).</summary>
+        public event Action<string> Pressed;
 
-        PokeButton button;
-        TextMeshPro text;
+        readonly PokeButton[] buttons = new PokeButton[2];
+        readonly TextMeshPro[] texts = new TextMeshPro[2];
+        readonly Transform[] slots = new Transform[2];
         Transform root;
         float facingSince = -1f;
         bool showing;
-        string label = "";
+        string[] labels = new string[0];
         Camera cam;
         static PalmMenu instance;
         const int Hand = 0; // left
@@ -31,27 +33,44 @@ namespace ViR
             instance = this;
             const EnvironmentId E = EnvironmentId.UI;
             root = VisualKit.Group(transform, "PalmMenu");
-            var go = VisualKit.Primitive(PrimitiveType.Cylinder, root, "PalmButton", Vector3.zero, new Vector3(0.07f, 0.006f, 0.07f),
-                kit.Neon(Palette.Pink, E, 1.1f), Quaternion.Euler(90, 0, 0));
-            button = go.AddComponent<PokeButton>();
-            button.radius = 0.04f;
-            button.ignoreHand = Hand; // the hand it floats over can't press it by accident
-            kit.Ring(root, "PalmRing", Vector3.zero, 0.05f, Palette.Cyan, E, 0.005f).transform.localRotation = Quaternion.Euler(90, 0, 0);
-            text = VisualKit.Text(root, "", new Vector3(0, -0.06f, 0), 0.022f, Palette.White, 0.2f, true, Palette.Pink);
-            button.label = text;
-            button.Pressed += () => Pressed?.Invoke();
+            Color[] cols = { Palette.Mint, Palette.Pink };
+            for (int i = 0; i < 2; i++)
+            {
+                int idx = i;
+                slots[i] = VisualKit.Group(root, "Slot" + i);
+                var go = VisualKit.Primitive(PrimitiveType.Cylinder, slots[i], "PalmButton", Vector3.zero, new Vector3(0.065f, 0.006f, 0.065f),
+                    kit.Neon(cols[i], E, 1.1f), Quaternion.Euler(90, 0, 0));
+                buttons[i] = go.AddComponent<PokeButton>();
+                buttons[i].radius = 0.038f;
+                buttons[i].ignoreHand = Hand; // the hand they float over can't press them by accident
+                kit.Ring(slots[i], "PalmRing", Vector3.zero, 0.046f, Palette.Cyan, E, 0.005f).transform.localRotation = Quaternion.Euler(90, 0, 0);
+                texts[i] = VisualKit.Text(slots[i], "", new Vector3(0, -0.055f, -0.004f), 0.02f, Palette.White, 0.2f, true, cols[i]);
+                buttons[i].label = texts[i];
+                buttons[i].Pressed += () => { if (idx < labels.Length) Pressed?.Invoke(labels[idx]); };
+            }
             root.gameObject.SetActive(false);
         }
 
-        /// <summary>What the button says; empty hides it.</summary>
-        public void SetLabel(string l) => label = l ?? "";
+        /// <summary>The buttons to show (up to two); none hides the menu.</summary>
+        public void SetButtons(params string[] l)
+        {
+            labels = l ?? new string[0];
+            for (int i = 0; i < 2; i++)
+            {
+                bool on = i < labels.Length;
+                slots[i].gameObject.SetActive(on);
+                if (on) texts[i].text = labels[i];
+                // Side by side when there are two
+                slots[i].localPosition = new Vector3(labels.Length == 2 ? (i == 0 ? -0.05f : 0.05f) : 0f, 0, 0);
+            }
+        }
 
         void Update()
         {
             if (cam == null) cam = Camera.main;
             var ht = HandTracking.Instance;
             bool want = false;
-            if (cam != null && ht != null && label.Length > 0 && DesktopRig.XRActive)
+            if (cam != null && ht != null && labels.Length > 0 && DesktopRig.XRActive)
             {
                 var s = ht.Get((HandSide)Hand);
                 if (s.tracked && !s.isController && s.palmNormal != Vector3.zero)
@@ -76,7 +95,6 @@ namespace ViR
                 showing = want;
                 root.gameObject.SetActive(want);
             }
-            if (showing && text.text != label) text.text = label;
         }
     }
 }

@@ -1,4 +1,4 @@
-"""Renders the 30 s ViR Arcade commercial as 1920x1080 @ 30 fps JPEG frames (frames/0000.jpg ...)."""
+"""Renders the 30 s Arcadium commercial as 1920x1080 @ 30 fps JPEG frames (frames/0000.jpg ...)."""
 import os, math, sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
 import numpy as np
@@ -86,7 +86,7 @@ def scene(t0, t1, shot, z, c0, c1, text=None, **kw): S.append(dict(t0=t0, t1=t1,
 
 print("building text layers…", flush=True)
 T = {
-    "logo": neon([("ViR ARCADE", 230, HEAVY, WHITE), ("THE ARCADE THAT COMES TO YOU", 46, MED, CYAN)], glow=PINK, y=0.5, tracking=10),
+    "logo": neon([("ARCADIUM", 230, HEAVY, WHITE), ("THE ARCADE THAT COMES TO YOU", 46, MED, CYAN)], glow=PINK, y=0.5, tracking=10),
     "around": neon([("GAMES HOVER", 130, HEAVY, WHITE), ("ALL AROUND YOU", 130, HEAVY, WHITE)], glow=CYAN, y=0.76),
     "move": neon([("POINT. HOP. GLIDE.", 140, HEAVY, WHITE)], glow=MINT, y=0.8),
     "hockey": neon([("AIR HOCKEY", 170, HEAVY, WHITE)], glow=CYAN, y=0.8, tracking=8),
@@ -101,7 +101,7 @@ T = {
     "claw": neon([("WIN PRIZES.", 160, HEAVY, WHITE)], glow=CYAN, y=0.82, tracking=8),
     "intro1": neon([("YOUR ROOM.", 170, HEAVY, WHITE)], glow=CYAN, y=0.42, tracking=10),
     "intro2": neon([("LEVEL UP.", 170, HEAVY, WHITE)], glow=PINK, y=0.6, tracking=10),
-    "end_logo": neon([("ViR ARCADE", 250, HEAVY, WHITE)], glow=PINK, y=0.42, tracking=12),
+    "end_logo": neon([("ARCADIUM", 250, HEAVY, WHITE)], glow=PINK, y=0.42, tracking=12),
     "end_line": neon([("YOUR ROOM. YOUR ARCADE.", 64, BOLD, WHITE)], glow=CYAN, y=0.6, tracking=8),
     "end_platform": neon([("MIXED REALITY  ·  META QUEST 3  ·  1–2 PLAYERS", 40, MED, WHITE)], glow=PURPLE, y=0.71, tracking=6),
     "end_soon": neon([("COMING SOON", 52, BOLD, LEMON)], glow=LEMON, y=0.82, tracking=14),

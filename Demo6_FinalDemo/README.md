@@ -54,31 +54,31 @@ game has a glowing **PLAY SPOT** on the floor and a console at your left hand: *
 **<** / **>** ride the track to the previous / next game (you fly there and land facing it). You start on
 the first game's spot.
 
-**Moving around.** Aim at the floor (hold a hand out in front, or point a controller) and a glowing arc
-shows where you'd land.
-- **Quick pinch / trigger tap = hop** there. Near a game's play spot you land right on it, facing the game.
-- **Pinch and hold / hold the trigger = glide** where you point; reach further out to go faster. Let go to stop.
-- Thumbstick forward, aim, release also hops; flicking a thumbstick left/right rides the track.
-- A soft dark edge (comfort fade) appears while you move, to help with motion sickness.
-- Moving is only on in the arcade, not in games (your hands are busy there).
+**Moving around.** You hop (a quick blink to a spot); there's no gliding, so it's comfortable.
+- **Controllers:** push a thumbstick forward, aim the glowing arc at the floor, let go.
+- **Hands:** turn your left palm up, tap **HOP**, point your right hand at the floor, pinch once. Pinching
+  never moves you otherwise, so it's free for buttons and games.
+- Aim near a game's play spot and you land right on it, facing the game. Flick a thumbstick (or use < >)
+  to ride the track to the next game.
+- Moving is only on in the arcade, not in games.
 
-**Menu on your palm.** Turn your left palm up toward your face and a button floats above it: **SETTINGS**
-in the arcade, **EXIT** in a game. Poke it with your right finger. Controllers use **B** (exit) and the menu
+**Menu on your palm.** Turn your left palm up toward your face and buttons float above it: **HOP** and
+**SETTINGS** in the arcade, **EXIT** in a game. Poke it with your right finger. Controllers use **B** (exit) and the menu
 button (settings).
 
-**Settings.** Volume, height / set floor, and movement: **MOVE** (glide + hop, hop only, off), glide
-**SPEED** (slow, normal, fast) and **COMFORT FADE** (on/off). Saved on the headset.
+**Settings.** Volume, height / set floor, and **MOVE** (hop on/off), **COMFORT FADE** (on/off), and **LINE UP** (below). Saved on the headset.
 
-**Playing together.** Two Quests in the same room find each other when the arcade starts and line their
-arcades up through a shared spatial anchor. You share one arcade: when either of you hops, glides or rides,
-you both move together (so your real positions next to each other stay right). PLAY and exiting are shared.
+**Playing together.** Two Quests on the same Wi-Fi find each other when the arcade starts (campus Wi-Fi
+blocks this; use the M5 network in `hardware/arcade_wifi`). In the arcade you each move on your own; pressing
+PLAY lines you both up at that game. To put both arcades in the same real place, either let the shared
+spatial anchor do it (needs internet and Enhanced Spatial Services), or use **Settings → LINE UP**: each of
+you touches the same two real spots (say two table corners) in the same order.
 - **Air hockey:** whoever presses PLAY, the first headset that opened the arcade lands on the play spot (cyan end); the friend walks to the pink end.
 - **ZAP-A-ZORB versus:** two saucers side by side with the same creatures popping on both; highest score wins.
 
 | | Controllers | Hands | Editor |
 |---|---|---|---|
-| Hop | Aim at floor + tap trigger (or thumbstick forward, release) | Aim at floor + quick pinch | WASD walks |
-| Glide | Aim + hold trigger | Aim + pinch and hold | WASD |
+| Hop | Thumbstick forward, aim, release | Left palm up > HOP, point, pinch | WASD walks |
 | Next / previous game | < > on the console, or flick a thumbstick | Touch < > | Arrow keys |
 | Play | Point at PLAY + trigger | Touch PLAY (or aim + pinch) | Enter |
 | Grab mallet | Grip | Close your hand on it | Hold left mouse |

@@ -16,7 +16,7 @@ namespace ViR.AirHockey
     /// headset takes over from the latest state. Mallets are streamed every frame; goals, serves and
     /// game over are reliable events.
     /// </summary>
-    public class AirHockeyGame : MonoBehaviour, IArcadeGame
+    public class AirHockeyGame : MonoBehaviour, IArcadeGame, ISharedGame
     {
         public AirHockeyTableView view;
         public int winningScore = 7;
@@ -106,10 +106,10 @@ namespace ViR.AirHockey
 
             remoteReady = false;
             HookSession();
-            if (Session != null && Session.Connected)
+            if (Session != null && Session.Connected && ctx.friendHere())
             {
-                // Playing together: the host takes the cyan end (where you both started), the friend the pink end.
-                if (!Session.IsHost) BecomeSideB();
+                // Your friend is already at this table: you take the far (pink) end.
+                if (ctx.secondPlayer) BecomeSideB();
                 OnPeerJoined();
             }
             else
@@ -186,9 +186,20 @@ namespace ViR.AirHockey
 
         void OnSessionJoined()
         {
+            // The link (re)connected; the friend only plays here once they press PLAY at this table (FriendJoined).
             if (Net != null) { Net.StateReceived -= OnRemoteState; Net.StateReceived += OnRemoteState; }
-            if (!Session.IsHost) BecomeSideB();
-            OnPeerJoined();
+        }
+
+        public void FriendJoined()
+        {
+            if (versus) return;
+            if (Net != null) { Net.StateReceived -= OnRemoteState; Net.StateReceived += OnRemoteState; }
+            OnPeerJoined(); // you were here first: you keep the cyan end
+        }
+
+        public void FriendLeft()
+        {
+            if (versus) OnPeerLeft();
         }
 
         void BecomeSideB()

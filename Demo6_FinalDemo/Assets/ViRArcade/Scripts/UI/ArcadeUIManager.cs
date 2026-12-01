@@ -28,11 +28,11 @@ namespace ViR
             returnConfirm = Make(kit, "ReturnPanel", Palette.Warm, 0.9f, 0.5f);
             all = new[] { welcome, confirm, game, returnConfirm };
 
-            welcome.Set("WELCOME TO THE ViR ARCADE",
+            welcome.Set("WELCOME TO ARCADIUM",
                 "Games hover around a big neon track. Get to one, stand on its PLAY SPOT, press PLAY.\n" +
-                "<color=#FFE45C>Move:</color> aim at the floor + quick pinch / trigger = hop.  Hold = glide.\n" +
+                "<color=#FFE45C>Hop:</color> thumbstick forward, aim, let go.  Hands: left palm up > HOP, point, pinch.\n" +
                 "<color=#FFE45C>Ride:</color> the console's < > fly you to the next game.\n" +
-                "<size=85%><color=#9BE7FF>Press buttons: touch them, or aim + pinch / trigger.  Left palm up: menu.</color></size>",
+                "<size=85%><color=#9BE7FF>Press buttons: touch them, or aim + pinch / trigger.  With a friend: Settings > LINE UP.</color></size>",
                 $"{SelectHint}");
             WelcomeGo = welcome.AddButton("LET'S GO!", 0f, Palette.Lemon, 0.3f);
             returnConfirm.Set("BACK TO THE ARCADE?", "Your current game will end.", $"{SelectHint}  Yes      <color=#FFFFFF>B</color> · <color=#FFFFFF>Esc</color>  Keep playing");
