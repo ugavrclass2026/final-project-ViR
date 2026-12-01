@@ -141,8 +141,10 @@ namespace ViR
         void SetupCamera()
         {
             cam.clearFlags = CameraClearFlags.SolidColor;
-            // In the headset, a fully transparent background lets passthrough (the real room) show.
-            cam.backgroundColor = DesktopRig.XRActive ? new Color(0, 0, 0, 0) : editorBackground;
+            // Fully virtual: no passthrough (seeing the real room move under you made people sick).
+            cam.backgroundColor = editorBackground;
+            if (OVRManager.instance != null) OVRManager.instance.isInsightPassthroughEnabled = false;
+            foreach (var layer in FindObjectsByType<OVRPassthroughLayer>(FindObjectsSortMode.None)) layer.enabled = false;
             cam.nearClipPlane = 0.03f;
             if (!DesktopRig.XRActive && cam.GetComponent<DesktopRig>() == null && GetComponent<DesktopRig>() == null)
                 gameObject.AddComponent<DesktopRig>();
@@ -203,7 +205,6 @@ namespace ViR
             Track = arcade.gameObject.AddComponent<HoverTrack>();
             Track.Build(kit, arcade.transform, machineViews);
             Track.PlayPressed += OnPlayPressed;
-            Track.RideRequested += i => { if (Current == State.Lobby) move.StartRide(Track.SpotOf(i)); };
 
             // Your avatar (and your friend's), and the photo booth where you style it.
             // Avatars live in origin space (your real body), the booth in the arcade world (it moves with it).
@@ -548,7 +549,7 @@ namespace ViR
             // second player's place (the far end of the air hockey table, the rival saucer).
             bool secondPlayer = Session != null && Session.Connected && friendBay == bay;
             Pose stand = secondPlayer ? PlayerTwoSpot(bay) : Track.SpotOf(bay);
-            if (snap && DesktopRig.XRActive) yield return move.RideTo(stand, 0.35f);
+            if (snap && DesktopRig.XRActive) move.PlaceOn(stand); // instant, like a teleport
             myBay = bay;
             Session?.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)bay);
             yield return machine.PowerUp();

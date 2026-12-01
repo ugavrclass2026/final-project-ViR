@@ -20,6 +20,7 @@ namespace ViR
         readonly LineRenderer[] beams = new LineRenderer[2];
         readonly Transform[] dots = new Transform[2];
         readonly bool[] triggerHeld = new bool[2];
+        readonly Transform[] pads = new Transform[2];
         AudioSource click;
         AudioClip clickClip;
 
@@ -44,6 +45,18 @@ namespace ViR
                 dot.SetActive(false);
                 dots[h] = dot.transform;
             }
+            // Visible neon controllers (the arcade is fully virtual, so you need to see what you hold)
+            for (int h = 0; h < 2; h++)
+            {
+                var c = VisualKit.Group(transform, h == 0 ? "LeftController" : "RightController");
+                var col = h == 0 ? Palette.Cyan : Palette.Pink;
+                VisualKit.Primitive(PrimitiveType.Capsule, c, "Grip", new Vector3(0, -0.035f, -0.04f), new Vector3(0.032f, 0.05f, 0.032f),
+                    kit.Neon(new Color(0.12f, 0.1f, 0.2f), EnvironmentId.UI, 0.4f), Quaternion.Euler(-30, 0, 0));
+                kit.Ring(c, "Halo", new Vector3(0, 0.005f, 0f), 0.04f, col, EnvironmentId.UI, 0.006f);
+                VisualKit.Primitive(PrimitiveType.Sphere, c, "Tip", new Vector3(0, 0, 0.02f), Vector3.one * 0.012f, kit.Neon(col, EnvironmentId.UI, 1.6f));
+                c.gameObject.SetActive(false);
+                pads[h] = c;
+            }
             click = gameObject.AddComponent<AudioSource>();
             click.playOnAwake = false;
             clickClip = ProceduralAudio.Confirm();
@@ -56,6 +69,13 @@ namespace ViR
             var ht = HandTracking.Instance;
             for (int h = 0; h < 2; h++)
             {
+                if (pads[h] != null)
+                {
+                    var a = ht != null ? ht.Anchor(h) : null;
+                    bool show = a != null && DesktopRig.XRActive && ht.Get((HandSide)h).isController;
+                    if (show) pads[h].SetPositionAndRotation(a.position, a.rotation);
+                    if (pads[h].gameObject.activeSelf != show) pads[h].gameObject.SetActive(show);
+                }
                 OnButton[h] = false;
                 if (beams[h] == null) continue;
                 var s = ht != null ? ht.Get((HandSide)h) : default;

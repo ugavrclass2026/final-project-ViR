@@ -25,7 +25,7 @@ namespace ViR
             Volume = PlayerPrefs.GetFloat(VolumeKey, 0.8f);
             Muted = PlayerPrefs.GetInt(MuteKey, 0) == 1;
             FloorOffset = PlayerPrefs.GetFloat(FloorKey, 0f);
-            MoveMode = Mathf.Clamp(PlayerPrefs.GetInt(MoveKey, 0), 0, 2); // 0 hop, 1 walk + hop, 2 off
+            MoveMode = Mathf.Clamp(PlayerPrefs.GetInt(MoveKey, 1), 0, 2); // 0 hop, 1 walk + hop, 2 off
             ComfortFade = PlayerPrefs.GetInt(FadeKey, 1) == 1;
             ApplyAudio();
         }

@@ -100,6 +100,9 @@ namespace ViR
             AutoWire();
         }
 
+        /// <summary>The controller anchor for a hand (0 left, 1 right), or null.</summary>
+        public Transform Anchor(int i) => anchors[i];
+
         void AutoWire()
         {
             foreach (var h in FindObjectsByType<OVRHand>(FindObjectsInactive.Include))

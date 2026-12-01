@@ -17,7 +17,7 @@ namespace ViR
     /// </summary>
     public class Locomotion : MonoBehaviour
     {
-        /// <summary>Hop = hop only; Walk = hop, plus point your index finger to walk; Off = neither.</summary>
+        /// <summary>Hop = right stick hop only; Walk = hop, plus left stick to walk; Off = neither.</summary>
         public enum Mode { Hop = 0, Walk = 1, Off = 2 }
         public const float WalkSpeed = 1.0f;
 
@@ -206,42 +206,46 @@ namespace ViR
             }
             if (!DesktopRig.XRActive) return;
 
+            // Controllers only. Right stick forward = aim, release = hop.
+            // In WALK + HOP, the left stick walks you smoothly (head-relative) at a calm pace.
             bool aiming = false;
-            // Controllers: thumbstick forward = aim, release = hop
-            for (int h = 0; h < 2; h++)
+            var rs = ht.Get(HandSide.Right);
+            if (rs.isController && ht.TryGetPointer(HandSide.Right, out var ray))
             {
-                var s = ht.Get((HandSide)h);
-                if (!s.isController || !ht.TryGetPointer((HandSide)h, out var ray)) { stickAiming[h] = false; continue; }
-                float stickY = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch).y;
-                if (stickY > 0.65f) stickAiming[h] = true;
-                if (!stickAiming[h]) continue;
-                aiming = true;
-                Aim(ray);
-                if (stickY < 0.25f) { stickAiming[h] = false; if (targetValid) Hop(); else HideArc(); }
-                break;
-            }
-
-            // Hands: only after tapping HOP on the palm menu. Point, then one pinch lands you.
-            if (!aiming && handHop >= 0)
-            {
-                var s = ht.Get((HandSide)handHop);
-                if (Time.time > handHopUntil || !s.tracked || s.isController) { EndHandHop(); return; }
-                if (!armed) { armed = s.pinch < 0.4f; }               // let go of the pinch that pressed HOP first
-                if (ht.TryGetAimRay((HandSide)handHop, out var ray))
+                float stickY = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.RTouch).y;
+                if (stickY > 0.65f) stickAiming[1] = true;
+                if (stickAiming[1])
                 {
                     aiming = true;
                     Aim(ray);
-                    if (armed && s.pinch > 0.85f && !ControllerPointer.OnButton[handHop])
-                    {
-                        if (targetValid) Hop();
-                        EndHandHop();
-                        return;
-                    }
+                    if (stickY < 0.25f) { stickAiming[1] = false; if (targetValid) Hop(); else HideArc(); }
                 }
             }
+            else stickAiming[1] = false;
             if (!aiming) HideArc();
-            if (!aiming && handHop < 0 && GameSettings.MoveMode == (int)Mode.Walk) Walk(ht);
+            if (!aiming && GameSettings.MoveMode == (int)Mode.Walk) StickWalk();
             else walkVel = Vector3.zero;
+        }
+
+        /// <summary>Left thumbstick: walk the way you're looking, easing in and out.</summary>
+        void StickWalk()
+        {
+            Vector2 stick = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.LTouch);
+            if (stick.magnitude < 0.2f) stick = Vector2.zero;
+            Vector3 fwd = cam.transform.forward; fwd.y = 0;
+            Vector3 right = cam.transform.right; right.y = 0;
+            Vector3 dir = fwd.normalized * stick.y + right.normalized * stick.x;
+            Vector3 want = Vector3.zero;
+            if (dir.sqrMagnitude > 1e-4f)
+            {
+                Vector3 local = origin.InverseTransformDirection(dir); local.y = 0;
+                want = local.normalized * WalkSpeed * Mathf.Clamp01(stick.magnitude);
+            }
+            walkVel = Vector3.MoveTowards(walkVel, want, (want == Vector3.zero ? 3f : 2f) * Time.deltaTime);
+            if (walkVel.sqrMagnitude < 1e-5f) return;
+            var w = WorldPose;
+            SetWorld(new Pose(KeepInsideHall(w.position - walkVel * Time.deltaTime, w.rotation), w.rotation), share: false);
+            vignette.Target = Mathf.Clamp01(walkVel.magnitude / WalkSpeed);
         }
 
         /// <summary>
@@ -377,21 +381,13 @@ namespace ViR
         void Hop()
         {
             HideArc();
-            Vector3 local = world.InverseTransformPoint(target);
-            var list = spots?.Invoke();
-            if (list != null)
-                foreach (var s in list)
-                {
-                    Vector3 d = local - s.position; d.y = 0;
-                    if (d.sqrMagnitude < 0.01f) { sfx.PlayOneShot(hopClip, 0.4f); StopAnim(); anim = StartCoroutine(RideTo(s, 0.3f)); return; }
-                }
-            // Plain hop: keep facing the way you are, slide the target under your feet (very quickly).
+            // Regular teleport: you're simply there, facing the same way (no sliding, no snapping to games).
             Vector3 tOrigin = origin.InverseTransformPoint(target); tOrigin.y = 0;
             var w = WorldPose;
             var to = new Pose(KeepInsideHall(w.position + (HeadFloor - tOrigin), w.rotation), w.rotation);
             sfx.PlayOneShot(hopClip, 0.4f);
             StopAnim();
-            anim = StartCoroutine(Animate(to, 0.18f));
+            SetWorldImmediate(to);
         }
 
         void HideArc()

@@ -148,8 +148,9 @@ namespace ViR
             bay.play = Pad(kit, console, "PLAY", new Vector3(0f, 0.015f, 0.03f), Palette.Lemon, 0.1f);
             bay.next = Pad(kit, console, ">", new Vector3(-0.17f, 0.015f, 0.03f), Palette.Cyan, 0.07f);
             int n = machines.Count, me = i;
-            bay.prev.Pressed += () => { if (controlsEnabled) RideRequested?.Invoke((me - 1 + n) % n); };
-            bay.next.Pressed += () => { if (controlsEnabled) RideRequested?.Invoke((me + 1) % n); };
+            // No riding between games: walk or teleport there yourself.
+            bay.prev.gameObject.SetActive(false); bay.prev.label.gameObject.SetActive(false);
+            bay.next.gameObject.SetActive(false); bay.next.label.gameObject.SetActive(false);
             bay.play.Pressed += () => { if (controlsEnabled) PlayPressed?.Invoke(me); };
 
             var screen = VisualKit.Group(g, "TrackScreen", new Vector3(-0.55f, 1.32f, 0.38f), Quaternion.Euler(0, 200, 0));

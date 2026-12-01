@@ -44,7 +44,7 @@ namespace ViR.Editor
             CliUtil.EnsureFolder("Assets/ViRArcade/Scenes");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // Meta camera rig: floor-level tracking, passthrough behind everything.
+            // Meta camera rig: floor-level tracking, fully virtual.
             var rigPath = AssetDatabase.FindAssets("OVRCameraRig t:Prefab").Select(AssetDatabase.GUIDToAssetPath)
                 .FirstOrDefault(p => Path.GetFileName(p) == "OVRCameraRig.prefab");
             if (rigPath == null) throw new System.Exception("OVRCameraRig.prefab not found. Is com.meta.xr.sdk.core installed?");
@@ -52,8 +52,7 @@ namespace ViR.Editor
             rig.name = "OVRCameraRig";
             var ovr = rig.GetComponent<OVRManager>() ?? rig.AddComponent<OVRManager>();
             ovr.trackingOriginType = OVRManager.TrackingOrigin.FloorLevel;
-            ovr.isInsightPassthroughEnabled = true;
-            if (rig.GetComponent<OVRPassthroughLayer>() == null) rig.AddComponent<OVRPassthroughLayer>();
+            ovr.isInsightPassthroughEnabled = false; // fully virtual (passthrough caused motion sickness)
             MakeHand(rig.transform.Find("TrackingSpace/LeftHandAnchor"), true);
             MakeHand(rig.transform.Find("TrackingSpace/RightHandAnchor"), false);
 
