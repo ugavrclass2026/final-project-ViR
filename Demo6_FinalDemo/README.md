@@ -85,6 +85,38 @@ you both move together (so your real positions next to each other stay right). P
 | Leave a game | B | Left palm up, poke EXIT | Esc |
 | Settings | Menu button | Left palm up, poke SETTINGS | F2 |
 
+## Avatars and the photo booth
+
+Everyone in the arcade has a body: a round, simple character (smooth head, simple face, soft rounded body)
+whose head follows your headset and whose arms reach for your hands or controllers (elbows and crouching are
+estimated). Your own head is hidden so it never
+blocks your view.
+
+**Photo booth.** A neon booth stands just outside the track on your front-left when you start. Step onto
+STAND HERE and the mirror shows you (and your friend, if they squeeze in). The **YOUR LOOK** panel on the side
+wall changes skin, hair colour, hairstyle (nine, including long hair, a ponytail and pigtails that sway as you
+move), shirt and height. Accessories (headband, glasses, sunglasses, bow, party hat) are on a
+shelf on the opposite wall, and you can wear as many as you like (glasses and sunglasses replace each other):
+squeeze grip near one and it snaps into your hand; bring it to your head and it snaps on. Reach to your head
+and squeeze to take the nearest one off; let go and it floats back. Pointing the laser and pulling the trigger
+toggles one; TAKE OFF removes them all. Press **A** or **X** in the booth (or SNAP!) for a real
+photo: a camera behind the mirror takes it after a 3-2-1, the print appears beside the mirror, and it's saved as
+a PNG in the app's `files/Photos` folder on the headset (Android/data/com.reaganpastor.virarcade/files/Photos).
+Height (touch the arrows, or point and pull the
+trigger). **SURPRISE ME** picks a random look, **FIT MY HEIGHT** resizes the body to you (stand up straight),
+and **SNAP!** counts down and fires a camera flash. Your look is saved on the headset.
+
+**Your friend sees it.** Each headset streams its head and hand poses ~30 times a second over the arcade link,
+in arcade-origin space (both arcades share one spatial anchor), plus its look whenever it changes and every
+2 s. The mirror is real geometry (a reflected copy of the booth and avatars behind the glass), not a second
+camera, so it costs almost nothing on Quest.
+
+Code: `Scripts/Avatar` (`AvatarModel` = the character's meshes and six hairstyles, generated in code;
+`HairSwing` = the cheap sway for long hair; `PlayerAvatars` = yours + your friend's + networking;
+`Photobooth`; `AvatarRig`; and the supplied
+`AvatarAppearance` / `AvatarVRTracking`). The skeleton comes from `Resources/Avatar/VRPlayerAvatar.prefab`
+(from `unity/Avatar/Customizable/Rigged`); its original meshes are replaced at load.
+
 ## Project
 
 - **Engine:** Unity 6000.5.10f1, URP, Meta XR Core SDK 209 (passthrough, hand tracking, colocation, shared spatial

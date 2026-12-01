@@ -38,7 +38,8 @@ namespace ViR
         public event Action PeerJoined;
         public event Action PeerLeft;
         public event Action<AirHockeyNet.EventMsg> EventReceived;
-        /// <summary>Unreliable arcade-level data (e.g. the shared world position on channel 2).</summary>
+        /// <summary>Unreliable payloads (channel, bytes) from the other headset: 1 ZAP-A-ZORB board,
+        /// 2 avatar poses, 3 avatar looks, 4 the shared arcade world position.</summary>
         public event Action<byte, byte[]> DataReceived;
 
         readonly Transform origin;

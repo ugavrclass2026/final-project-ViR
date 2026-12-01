@@ -1,0 +1,290 @@
+{
+  "bones": 20,
+  "meshes": 70,
+  "weights": "normalized",
+  "uvs": "preserved",
+  "pose_displacement_meters": {
+    "Head": 0.1747072591995662,
+    "LeftUpperArm": 0.22353432669618617,
+    "RightLowerArm": 0.13110423388728598,
+    "LeftLowerLeg": 0.1740358906169745
+  },
+  "rest_restored": true,
+  "skeleton": {
+    "Root": {
+      "head": [
+        0,
+        0,
+        0
+      ],
+      "tail": [
+        0,
+        0.15,
+        0
+      ],
+      "parent": null
+    },
+    "Hips": {
+      "head": [
+        0,
+        0.6,
+        0
+      ],
+      "tail": [
+        0,
+        0.76,
+        0
+      ],
+      "parent": "Root"
+    },
+    "Spine": {
+      "head": [
+        0,
+        0.76,
+        0
+      ],
+      "tail": [
+        0,
+        0.94,
+        0
+      ],
+      "parent": "Hips"
+    },
+    "Chest": {
+      "head": [
+        0,
+        0.94,
+        0
+      ],
+      "tail": [
+        0,
+        1.09,
+        0
+      ],
+      "parent": "Spine"
+    },
+    "Neck": {
+      "head": [
+        0,
+        1.09,
+        0
+      ],
+      "tail": [
+        0,
+        1.23,
+        0
+      ],
+      "parent": "Chest"
+    },
+    "Head": {
+      "head": [
+        0,
+        1.34812,
+        0
+      ],
+      "tail": [
+        0,
+        1.58,
+        0
+      ],
+      "parent": "Neck"
+    },
+    "LeftShoulder": {
+      "head": [
+        0.07,
+        1.02,
+        0
+      ],
+      "tail": [
+        0.18,
+        1.02,
+        -0.014
+      ],
+      "parent": "Chest"
+    },
+    "LeftUpperArm": {
+      "head": [
+        0.18,
+        1.02,
+        -0.014
+      ],
+      "tail": [
+        0.31,
+        0.85,
+        -0.014
+      ],
+      "parent": "LeftShoulder"
+    },
+    "LeftLowerArm": {
+      "head": [
+        0.31,
+        0.85,
+        -0.014
+      ],
+      "tail": [
+        0.445,
+        0.686,
+        -0.009
+      ],
+      "parent": "LeftUpperArm"
+    },
+    "LeftHand": {
+      "head": [
+        0.445,
+        0.686,
+        -0.009
+      ],
+      "tail": [
+        0.49,
+        0.63,
+        -0.009
+      ],
+      "parent": "LeftLowerArm"
+    },
+    "LeftUpperLeg": {
+      "head": [
+        0.116,
+        0.6,
+        0
+      ],
+      "tail": [
+        0.116,
+        0.34,
+        0
+      ],
+      "parent": "Hips"
+    },
+    "LeftLowerLeg": {
+      "head": [
+        0.116,
+        0.34,
+        0
+      ],
+      "tail": [
+        0.116,
+        0.09,
+        0
+      ],
+      "parent": "LeftUpperLeg"
+    },
+    "LeftFoot": {
+      "head": [
+        0.116,
+        0.09,
+        0
+      ],
+      "tail": [
+        0.116,
+        0.05,
+        0.15
+      ],
+      "parent": "LeftLowerLeg"
+    },
+    "RightShoulder": {
+      "head": [
+        -0.07,
+        1.02,
+        0
+      ],
+      "tail": [
+        -0.18,
+        1.02,
+        -0.014
+      ],
+      "parent": "Chest"
+    },
+    "RightUpperArm": {
+      "head": [
+        -0.18,
+        1.02,
+        -0.014
+      ],
+      "tail": [
+        -0.31,
+        0.85,
+        -0.014
+      ],
+      "parent": "RightShoulder"
+    },
+    "RightLowerArm": {
+      "head": [
+        -0.31,
+        0.85,
+        -0.014
+      ],
+      "tail": [
+        -0.445,
+        0.686,
+        -0.009
+      ],
+      "parent": "RightUpperArm"
+    },
+    "RightHand": {
+      "head": [
+        -0.445,
+        0.686,
+        -0.009
+      ],
+      "tail": [
+        -0.49,
+        0.63,
+        -0.009
+      ],
+      "parent": "RightLowerArm"
+    },
+    "RightUpperLeg": {
+      "head": [
+        -0.116,
+        0.6,
+        0
+      ],
+      "tail": [
+        -0.116,
+        0.34,
+        0
+      ],
+      "parent": "Hips"
+    },
+    "RightLowerLeg": {
+      "head": [
+        -0.116,
+        0.34,
+        0
+      ],
+      "tail": [
+        -0.116,
+        0.09,
+        0
+      ],
+      "parent": "RightUpperLeg"
+    },
+    "RightFoot": {
+      "head": [
+        -0.116,
+        0.09,
+        0
+      ],
+      "tail": [
+        -0.116,
+        0.05,
+        0.15
+      ],
+      "parent": "RightLowerLeg"
+    }
+  },
+  "smoothing": {
+    "scope": "rigged player only",
+    "head": "one simple subdivision plus sphere projection",
+    "ears_hands": "two-segment bevel",
+    "body": "smooth shading with matched clothing-boundary normals",
+    "triangles_before": 21664,
+    "triangles_after": 22832
+  },
+  "unity": {
+    "version": "6000.3.22f1",
+    "result": "passed after player-only smoothing",
+    "physical_headset_tested": false,
+    "package_contains_updated_fbx": true,
+    "source_and_website_unchanged": true
+  }
+}

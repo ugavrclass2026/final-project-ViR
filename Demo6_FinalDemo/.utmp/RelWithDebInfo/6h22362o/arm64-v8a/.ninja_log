@@ -1,0 +1,19 @@
+# ninja log v5
+7	834	1796083157918763791	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	df9785905b874b93
+4	653	1796083157736974336	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	fca443c4eb9036f1
+3	849	1796083157933117528	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	b5edd75c8060b919
+7	765	1796083157849846333	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	a1878b2264da9a5d
+3	883	1796083157967401592	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	9e8bf88a6df8ec7a
+6	1019	1796083158103411227	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	f6dadb40f4bec7d2
+7	916	1796083158000709578	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	3972e299e3958e4b
+2	1029	1796083158112268376	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	22b73e2e2df71643
+1029	1147	1796083158232548616	/Users/vidoan/virtual-reality/final-project-ViR/Demo6_FinalDemo/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/6h22362o/obj/arm64-v8a/libgame.so	8ade7bdefa0f09bd
+4	846	1796087236304485491	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	fca443c4eb9036f1
+6	860	1796087236319353914	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	a1878b2264da9a5d
+4	918	1796087236376774073	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	b5edd75c8060b919
+8	963	1796087236420233657	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	df9785905b874b93
+4	1057	1796087236514634037	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	9e8bf88a6df8ec7a
+9	1074	1796087236531580997	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	3972e299e3958e4b
+5	1167	1796087236623487418	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	f6dadb40f4bec7d2
+4	1292	1796087236749665722	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	22b73e2e2df71643
+1292	1343	1796087236802231063	/Users/vidoan/virtual-reality/final-project-ViR/Demo6_FinalDemo/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/6h22362o/obj/arm64-v8a/libgame.so	8ade7bdefa0f09bd

@@ -1,0 +1,7 @@
+﻿<Solution>
+  <Project Path="ViRArcade.Tests.csproj" />
+  <Project Path="ViRArcade.Runtime.csproj" />
+  <Project Path="Assembly-CSharp-Editor.csproj" />
+  <Project Path="ViRArcade.Editor.csproj" />
+  <Project Path="Assembly-CSharp.csproj" />
+</Solution>

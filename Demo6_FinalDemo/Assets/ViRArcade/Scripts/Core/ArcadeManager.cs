@@ -43,6 +43,23 @@ namespace ViR
         public ArcadeNavigationInput Nav { get; private set; }
         public HoverTrack Track { get; private set; }
         public ArcadeSession Session { get; private set; }
+        public PlayerAvatars Avatars { get; private set; }
+        public Photobooth Booth { get; private set; }
+
+        /// <summary>
+        /// The photo booth stands outside the track in the gap just left of the first game (in view when
+        /// you start), its open front turned toward the middle of the arcade.
+        /// </summary>
+        public static Pose BoothPoseFor(IReadOnlyList<MachineConfig> configs)
+        {
+            float angle = -0.5f * 360f / Mathf.Max(1, configs.Count);   // the gap before game 0
+            float radius = HoverTrack.Radius + 2.1f;                    // front edge clears the outer rail
+            Vector3 outward = Quaternion.Euler(0, angle, 0) * Vector3.forward;
+            return new Pose(HoverTrack.CenterFor(configs) + outward * radius, Quaternion.LookRotation(outward));
+        }
+
+        /// <summary>Which scenery gap the booth takes (the last one, just left of game 0).</summary>
+        public static int BoothGap(int games) => Mathf.Max(1, games) - 1;
 
         VisualKit kit;
         Transform origin;
@@ -53,7 +70,7 @@ namespace ViR
         ushort worldSeq, peerWorldSeq;
         float lastWorldSend;
         bool worldDirty;
-        const byte WorldChannel = 2;
+        const byte WorldChannel = 4; // 1 ZAP-A-ZORB, 2-3 avatars
         GameManager games;
         AudioSource sfx;
         AudioClip chime, confirmClip, backClip;
@@ -165,7 +182,7 @@ namespace ViR
             // Main arcade environment (decor + all cabinets)
             var arcade = MakeEnvRoot(EnvironmentId.Arcade, world, ProceduralAudio.ArcadeAmbience(), 0.3f,
                 new Color(1.0f, 0.92f, 1.1f), new Color(0.35f, 0.22f, 0.6f));
-            EnvironmentBuilders.BuildArcade(kit, arcade.transform, HoverTrack.CenterFor(machines), HoverTrack.Radius, machines.Count);
+            EnvironmentBuilders.BuildArcade(kit, arcade.transform, HoverTrack.CenterFor(machines), HoverTrack.Radius, machines.Count, BoothGap(machines.Count));
 
             var machineGroup = VisualKit.Group(arcade.transform, "Machines");
             foreach (var cfg in machines)
@@ -182,9 +199,20 @@ namespace ViR
             Track.PlayPressed += OnPlayPressed;
             Track.RideRequested += i => { if (Current == State.Lobby) move.StartRide(Track.SpotOf(i)); };
 
+            // Your avatar (and your friend's), and the photo booth where you style it.
+            // Avatars live in origin space (your real body), the booth in the arcade world (it moves with it).
+            Avatars = gameObject.AddComponent<PlayerAvatars>();
+            Avatars.Build(kit, origin, cam);
+            var boothPose = BoothPoseFor(machines);
+            Booth = Photobooth.Build(kit, arcade.transform, boothPose, Avatars);
+
             move = gameObject.AddComponent<Locomotion>();
-            var spotList = HoverTrack.Spots(machines);
-            move.Build(kit, origin, world, () => spotList, Track.Center, HoverTrack.Radius + 1.6f);
+            // Hops snap onto every game's play spot, and onto the booth's stand spot (facing the mirror).
+            var spotList = new List<Pose>(HoverTrack.Spots(machines))
+            {
+                new Pose(boothPose.position + boothPose.rotation * Photobooth.StandSpot, boothPose.rotation), // facing the mirror
+            }.ToArray();
+            move.Build(kit, origin, world, () => spotList, Track.Center, HoverTrack.Radius + 2.0f);
             move.WorldMoved += _ => worldDirty = true;
 
             // One game environment per machine, built around where that machine hovers
@@ -264,6 +292,7 @@ namespace ViR
                 Session = new ArcadeSession(origin);
                 Session.EventReceived += OnSessionEvent;
                 Session.DataReceived += OnSessionData;
+                Avatars.Attach(Session);
                 Session.PeerJoined += () =>
                 {
                     // The host's arcade wins: the joiner jumps to where the host has moved it.

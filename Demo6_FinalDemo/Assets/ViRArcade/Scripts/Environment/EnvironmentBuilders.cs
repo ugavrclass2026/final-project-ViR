@@ -17,7 +17,7 @@ namespace ViR
         /// Games hover on the loop; scenery fills the gaps between them, outside the rails, so every game
         /// has clear space in front of it.
         /// </summary>
-        public static void BuildArcade(VisualKit kit, Transform root, Vector3 c, float r, int games)
+        public static void BuildArcade(VisualKit kit, Transform root, Vector3 c, float r, int games, int keepClearGap = -1)
         {
             const EnvironmentId E = EnvironmentId.Arcade;
             int n = Mathf.Max(1, games);
@@ -35,6 +35,7 @@ namespace ViR
             float decorR = r + 1.7f;
             for (int k = 0; k < n; k++)
             {
+                if (k == keepClearGap) continue; // the photo booth stands here
                 float gap = (k + 0.5f) * 360f / n;
                 float span = Mathf.Min(20f, 360f / n * 0.3f);
                 switch (k % 4)

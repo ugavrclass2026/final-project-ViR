@@ -1,0 +1,64 @@
+{
+  "source": "avatar.fbx",
+  "source_vertices": 302,
+  "parts": [
+    {
+      "name": "arms",
+      "roles": [
+        "shirt",
+        "skin"
+      ]
+    },
+    {
+      "name": "ears",
+      "roles": [
+        "skin"
+      ]
+    },
+    {
+      "name": "feet",
+      "roles": [
+        "shoes"
+      ]
+    },
+    {
+      "name": "hands",
+      "roles": [
+        "skin"
+      ]
+    },
+    {
+      "name": "head",
+      "roles": [
+        "skin"
+      ]
+    },
+    {
+      "name": "legs",
+      "roles": [
+        "pants"
+      ]
+    },
+    {
+      "name": "neck",
+      "roles": [
+        "skin"
+      ]
+    },
+    {
+      "name": "torso",
+      "roles": [
+        "shirt",
+        "pants"
+      ]
+    }
+  ],
+  "height_meters": 1.6,
+  "rigged": false,
+  "uv": "8 separate padded tiles in 0-1",
+  "head_center": [
+    3.9026852860502e-09,
+    1.348120093345642,
+    2.929674280949257e-09
+  ]
+}

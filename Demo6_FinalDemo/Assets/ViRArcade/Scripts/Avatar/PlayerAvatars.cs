@@ -1,0 +1,313 @@
+using System;
+using System.IO;
+using System.Text;
+using UnityEngine;
+
+namespace ViR
+{
+    /// <summary>
+    /// Your avatar and your friend's.
+    ///
+    ///  • Yours follows your headset and hands (IK body from <see cref="AvatarVRTracking"/>), with your
+    ///    head hidden so it never blocks your view. Its look is saved on this headset.
+    ///  • Over the arcade link (<see cref="ArcadeSession"/>) every headset streams its head and hand poses
+    ///    ~30 times a second, in arcade-origin space (both arcades are locked to the same spatial anchor),
+    ///    and its look (appearance + body size) whenever it changes and every 2 s, so a friend who joins
+    ///    late or drops a packet still sees the right outfit.
+    ///  • Your friend's avatar is driven by those poses and wears their look.
+    /// </summary>
+    public class PlayerAvatars : MonoBehaviour
+    {
+        public const byte PoseChannel = 2;
+        public const byte LookChannel = 3;
+        const string SaveKey = "vir.avatar.look";
+        const float PoseRate = 30f;
+        const float LookRepeat = 2f;
+
+        public AvatarRig Local { get; private set; }
+        public AvatarRig Remote { get; private set; }
+        /// <summary>Your look changed (booth buttons, or loaded).</summary>
+        public event Action LookChanged;
+
+        Transform origin;
+        Camera cam;
+        ArcadeSession session;
+        Transform remoteHead, remoteLeft, remoteRight;
+        AvatarPose remoteTarget;
+        bool remoteHasPose;
+        float lastRemotePose = -100f, nextPoseSend, nextLookSend;
+        string remoteLook;
+        float remoteScale = 1f;
+        bool lookDirty = true;
+
+        public void Build(VisualKit kit, Transform arcadeOrigin, Camera camera)
+        {
+            origin = arcadeOrigin;
+            cam = camera;
+            if (!AvatarRig.Available) return;
+
+            Local = AvatarRig.Create(kit, transform, "LocalAvatar", tracked: true, EnvironmentId.UI);
+            if (Local == null) return;
+            var t = Local.tracking;
+            t.headset = cam.transform;
+            t.floorOrigin = origin;
+            t.hideLocalHead = true;
+            t.calibrateOnStart = true;
+            Local.Import(PlayerPrefs.GetString(SaveKey, ""));
+
+            Remote = AvatarRig.Create(kit, transform, "FriendAvatar", tracked: true, EnvironmentId.UI);
+            if (Remote != null)
+            {
+                remoteHead = new GameObject("FriendHead").transform;
+                remoteLeft = new GameObject("FriendLeftHand").transform;
+                remoteRight = new GameObject("FriendRightHand").transform;
+                foreach (var p in new[] { remoteHead, remoteLeft, remoteRight }) p.SetParent(transform, false);
+                var rt = Remote.tracking;
+                rt.headset = remoteHead;
+                rt.leftController = remoteLeft;
+                rt.rightController = remoteRight;
+                rt.floorOrigin = origin;
+                rt.hideLocalHead = false;
+                rt.calibrateOnStart = false;
+                Remote.SetVisible(false);
+            }
+
+            // Editor previews (no tracking): keep it out of the eye camera unless a shot places it.
+            if (!Application.isPlaying) Local.SetVisible(false);
+        }
+
+        public void Attach(ArcadeSession s)
+        {
+            if (session != null) session.DataReceived -= OnData;
+            session = s;
+            if (session != null)
+            {
+                session.DataReceived += OnData;
+                session.PeerJoined += () => lookDirty = true;
+            }
+        }
+
+        void OnDestroy()
+        {
+            if (session != null) session.DataReceived -= OnData;
+        }
+
+        // ---------------------------------------------------------------- your look
+
+        /// <summary>Edit your look (booth buttons). Saves it and sends it to your friend.</summary>
+        public void ChangeLook(Action<AvatarAppearance> edit)
+        {
+            if (Local?.appearance == null) return;
+            edit(Local.appearance);
+            Local.ApplyAppearance();
+            PlayerPrefs.SetString(SaveKey, Local.Export());
+            PlayerPrefs.Save();
+            lookDirty = true;
+            LookChanged?.Invoke();
+        }
+
+        /// <summary>Fit the avatar's body to your standing height (stand up straight first).</summary>
+        public void Recalibrate()
+        {
+            if (Local?.tracking == null) return;
+            Local.tracking.Calibrate();
+            lookDirty = true;
+        }
+
+        // ---------------------------------------------------------------- per frame
+
+        void Update()
+        {
+            if (Local == null || !Application.isPlaying) return;
+            UpdateLocalHands();
+            bool connected = session != null && session.Connected;
+            if (connected) Send();
+            UpdateRemote(connected);
+        }
+
+        void UpdateLocalHands()
+        {
+            var ht = HandTracking.Instance;
+            var t = Local.tracking;
+            if (ht == null || !DesktopRig.XRActive) { t.leftController = t.rightController = null; return; }
+            t.leftController = ht.anchors[0];
+            t.rightController = ht.anchors[1];
+            t.trackLeftHand = ht.Get(HandSide.Left).tracked;
+            t.trackRightHand = ht.Get(HandSide.Right).tracked;
+        }
+
+        void Send()
+        {
+            float now = Time.realtimeSinceStartup;
+            if (now >= nextPoseSend)
+            {
+                nextPoseSend = now + 1f / PoseRate;
+                var t = Local.tracking;
+                var pose = new AvatarPose
+                {
+                    head = origin.InverseTransformPoint(cam.transform.position),
+                    headRot = Quaternion.Inverse(origin.rotation) * cam.transform.rotation,
+                    leftTracked = t.leftController != null && t.trackLeftHand,
+                    rightTracked = t.rightController != null && t.trackRightHand,
+                };
+                if (pose.leftTracked)
+                {
+                    pose.left = origin.InverseTransformPoint(t.leftController.position);
+                    pose.leftRot = Quaternion.Inverse(origin.rotation) * t.leftController.rotation;
+                }
+                if (pose.rightTracked)
+                {
+                    pose.right = origin.InverseTransformPoint(t.rightController.position);
+                    pose.rightRot = Quaternion.Inverse(origin.rotation) * t.rightController.rotation;
+                }
+                session.Net.SendData(PoseChannel, EncodePose(pose));
+            }
+            if (lookDirty || now >= nextLookSend)
+            {
+                lookDirty = false;
+                nextLookSend = now + LookRepeat;
+                session.Net.SendData(LookChannel, EncodeLook(Local.Export(), Local.SkeletonScale));
+            }
+        }
+
+        void OnData(byte channel, byte[] data)
+        {
+            if (channel == PoseChannel && TryDecodePose(data, out var p))
+            {
+                remoteTarget = p;
+                if (!remoteHasPose) SnapRemote();
+                remoteHasPose = true;
+                lastRemotePose = Time.realtimeSinceStartup;
+            }
+            else if (channel == LookChannel && TryDecodeLook(data, out var json, out float scale))
+            {
+                remoteLook = json;
+                remoteScale = scale;
+                Remote?.Import(json);
+                if (Remote != null) Remote.SkeletonScale = scale;
+            }
+        }
+
+        void SnapRemote()
+        {
+            if (remoteHead == null) return;
+            remoteHead.SetPositionAndRotation(origin.TransformPoint(remoteTarget.head), origin.rotation * remoteTarget.headRot);
+            if (remoteTarget.leftTracked) remoteLeft.SetPositionAndRotation(origin.TransformPoint(remoteTarget.left), origin.rotation * remoteTarget.leftRot);
+            if (remoteTarget.rightTracked) remoteRight.SetPositionAndRotation(origin.TransformPoint(remoteTarget.right), origin.rotation * remoteTarget.rightRot);
+        }
+
+        void UpdateRemote(bool connected)
+        {
+            if (Remote == null) return;
+            bool show = connected && remoteHasPose && Time.realtimeSinceStartup - lastRemotePose < 1.5f;
+            if (!show)
+            {
+                Remote.SetVisible(false);
+                if (!connected) remoteHasPose = false;
+                return;
+            }
+            bool appearing = !Remote.Visible;
+            if (appearing) SnapRemote();
+            float k = 1f - Mathf.Exp(-18f * Time.deltaTime);
+            Follow(remoteHead, remoteTarget.head, remoteTarget.headRot, k);
+            if (remoteTarget.leftTracked) Follow(remoteLeft, remoteTarget.left, remoteTarget.leftRot, k);
+            if (remoteTarget.rightTracked) Follow(remoteRight, remoteTarget.right, remoteTarget.rightRot, k);
+            Remote.tracking.trackLeftHand = remoteTarget.leftTracked;
+            Remote.tracking.trackRightHand = remoteTarget.rightTracked;
+            Remote.SetVisible(true);
+            if (appearing)
+            {
+                // Re-apply the latest look on (re)appearing, in case one arrived while hidden.
+                if (remoteLook != null) Remote.Import(remoteLook);
+                Remote.SkeletonScale = remoteScale;
+            }
+        }
+
+        void Follow(Transform t, Vector3 localPos, Quaternion localRot, float k)
+        {
+            t.position = Vector3.Lerp(t.position, origin.TransformPoint(localPos), k);
+            t.rotation = Quaternion.Slerp(t.rotation, origin.rotation * localRot, k);
+        }
+
+        // ---------------------------------------------------------------- wire format (unit-tested)
+
+        public struct AvatarPose
+        {
+            public Vector3 head, left, right;
+            public Quaternion headRot, leftRot, rightRot;
+            public bool leftTracked, rightTracked;
+        }
+
+        const byte PoseVersion = 1, LookVersion = 1;
+
+        public static byte[] EncodePose(AvatarPose p)
+        {
+            using var ms = new MemoryStream(96);
+            using var w = new BinaryWriter(ms);
+            w.Write(PoseVersion);
+            w.Write((byte)((p.leftTracked ? 1 : 0) | (p.rightTracked ? 2 : 0)));
+            Write(w, p.head); Write(w, p.headRot);
+            if (p.leftTracked) { Write(w, p.left); Write(w, p.leftRot); }
+            if (p.rightTracked) { Write(w, p.right); Write(w, p.rightRot); }
+            return ms.ToArray();
+        }
+
+        public static bool TryDecodePose(byte[] data, out AvatarPose p)
+        {
+            p = default;
+            try
+            {
+                using var r = new BinaryReader(new MemoryStream(data));
+                if (r.ReadByte() != PoseVersion) return false;
+                byte flags = r.ReadByte();
+                p.leftTracked = (flags & 1) != 0;
+                p.rightTracked = (flags & 2) != 0;
+                p.head = ReadV3(r); p.headRot = ReadQ(r);
+                if (p.leftTracked) { p.left = ReadV3(r); p.leftRot = ReadQ(r); }
+                if (p.rightTracked) { p.right = ReadV3(r); p.rightRot = ReadQ(r); }
+                return IsFinite(p.head) && IsFinite(p.left) && IsFinite(p.right);
+            }
+            catch (EndOfStreamException) { return false; }
+        }
+
+        public static byte[] EncodeLook(string json, float skeletonScale)
+        {
+            using var ms = new MemoryStream(160);
+            using var w = new BinaryWriter(ms);
+            w.Write(LookVersion);
+            w.Write(skeletonScale);
+            byte[] text = Encoding.UTF8.GetBytes(json ?? "");
+            w.Write((ushort)Mathf.Min(text.Length, 900));
+            w.Write(text, 0, Mathf.Min(text.Length, 900));
+            return ms.ToArray();
+        }
+
+        public static bool TryDecodeLook(byte[] data, out string json, out float skeletonScale)
+        {
+            json = null;
+            skeletonScale = 1f;
+            try
+            {
+                using var r = new BinaryReader(new MemoryStream(data));
+                if (r.ReadByte() != LookVersion) return false;
+                skeletonScale = r.ReadSingle();
+                if (float.IsNaN(skeletonScale) || skeletonScale < 0.5f || skeletonScale > 2f) skeletonScale = 1f;
+                int len = r.ReadUInt16();
+                json = Encoding.UTF8.GetString(r.ReadBytes(len));
+                return true;
+            }
+            catch (EndOfStreamException) { return false; }
+        }
+
+        static void Write(BinaryWriter w, Vector3 v) { w.Write(v.x); w.Write(v.y); w.Write(v.z); }
+        static void Write(BinaryWriter w, Quaternion q) { w.Write(q.x); w.Write(q.y); w.Write(q.z); w.Write(q.w); }
+        static Vector3 ReadV3(BinaryReader r) => new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+        static Quaternion ReadQ(BinaryReader r)
+        {
+            var q = new Quaternion(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+            float m = Mathf.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+            return m > 1e-4f && !float.IsNaN(m) ? new Quaternion(q.x / m, q.y / m, q.z / m, q.w / m) : Quaternion.identity;
+        }
+        static bool IsFinite(Vector3 v) => !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) || float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
+    }
+}
