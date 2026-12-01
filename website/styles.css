@@ -301,6 +301,62 @@ dd {
   aspect-ratio: 16 / 9;
 }
 
+/* Event */
+
+.neon-yellow {
+  color: #fff;
+  text-shadow: 0 0 6px var(--yellow), 0 0 22px var(--yellow), 0 0 44px rgba(255, 224, 102, .5);
+}
+
+.event {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 48px;
+  align-items: center;
+  padding: 44px 48px;
+  background: var(--panel);
+  border: 1px solid rgba(255, 224, 102, .55);
+  border-radius: 16px;
+  box-shadow: 0 0 40px rgba(255, 224, 102, .15), 0 0 80px rgba(255, 79, 216, .1);
+}
+
+.event h2 {
+  font-size: clamp(38px, 4.6vw, 56px);
+  margin-bottom: 16px;
+}
+
+.event-copy {
+  color: var(--muted);
+  font-size: 16px;
+  margin: 0;
+  max-width: 440px;
+}
+
+.event-details {
+  display: grid;
+  gap: 22px;
+  margin: 0;
+}
+
+.event-details dt {
+  color: var(--yellow);
+  font-size: 11px;
+}
+
+.event-details dd {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--cyan);
+  text-shadow: 0 0 14px rgba(63, 242, 232, .35);
+}
+
+.nav-cta {
+  color: var(--yellow);
+  font-weight: 600;
+}
+
 /* Games */
 
 .game-grid {
@@ -619,6 +675,12 @@ footer p, footer > a:last-child {
 }
 
 @media (max-width: 900px) {
+  .event {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding: 32px 26px;
+  }
+
   .hero, .feature, .booth-grid {
     grid-template-columns: 1fr;
     gap: 36px;
