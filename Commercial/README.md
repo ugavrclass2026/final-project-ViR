@@ -7,7 +7,7 @@ Rebuild it (no installs needed on a Mac; uses Python + Pillow + NumPy and Swift/
 ```bash
 cd Commercial/source
 mkdir -p shots && cp ../../Demo6_FinalDemo/Builds/Previews/*.png shots/   # from Tools/arcade.sh preview
-python3 music.py music.wav            # 120 BPM synthwave soundtrack
+python3 music.py music.wav            # 120 BPM synthwave soundtrack (add a length: music.py out.wav 60)
 python3 render.py                     # frames/0000.jpg … 0899.jpg (shots, neon titles, cuts on the beat)
 swift encode.swift frames music.wav ../ViR_Arcade_Commercial.mp4
 ```

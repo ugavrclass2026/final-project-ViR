@@ -2,7 +2,7 @@
 import numpy as np, wave, sys
 
 SR = 44100
-DUR = 30.0
+DUR = float(sys.argv[2]) if len(sys.argv) > 2 else 30.0
 BPM = 120
 BEAT = 60 / BPM
 N = int(SR * DUR)
@@ -131,14 +131,23 @@ def lead(t0, m, length, g=1.0):
     add(s * 0.4, t0 + 0.375, pan=-0.4, gain=0.16 * g)
 
 # ---------------------------------------------------------------- arrangement
-# 0-2: intro (pad + riser), 2: DROP, 2-26: groove, 12.5: goal hit, 26: final hit, 26-30: outro pad
+# 0-2: intro (pad + riser), 2: DROP, groove in 2 s bars, END-4: final hit, END-4..END: outro pad.
+# Longer versions (DUR > 30) get a breakdown in the middle (drums drop out, riser, second drop).
+END = DUR - 4.0
+bars = int((END - 2.0) // 2)
+brk = bars // 2 if DUR > 40 else -1          # breakdown: 2 bars without drums, starting here
 pad(0.0, chords[0], 2.0, g=0.8)
 riser(0.4, 1.6)
 impact(2.0)
-for bar in range(12):  # 2 .. 26 s
+for bar in range(bars):
     b0 = 2.0 + bar * 2.0
     ch = bar % 4
-    pad(b0, chords[ch], 2.0)
+    pad(b0, chords[ch], 2.0, g=1.3 if brk <= bar < brk + 2 else 1.0)
+    breakdown = brk >= 0 and brk <= bar < brk + 2
+    if breakdown:
+        if bar == brk + 1: riser(b0 + 0.4, 1.6)
+        for k in range(8): arp(b0 + k * BEAT / 2, chords[ch][0] + [0, 7, 12, 15][k % 4] - 12, g=0.8)
+        continue
     for beat in range(4):
         tb = b0 + beat * BEAT
         kick(tb)
@@ -149,18 +158,22 @@ for bar in range(12):  # 2 .. 26 s
         pattern = [0, 7, 12, 7, 3, 7, 12, 15]
         for k in range(16):
             arp(b0 + k * BEAT / 4, chords[ch][0] + pattern[k % 8] - 12)
-    if bar in (4, 5, 6, 7, 8, 9, 10, 11):  # lead melody in the second half
+    lead_on = bar >= 4 and not (brk >= 0 and bar < brk and bar >= brk - 4 and False)
+    if lead_on and (brk < 0 or bar < brk - 2 or bar >= brk + 2):
+        hi = 12 if (brk >= 0 and bar >= brk + 6) else 0   # last section: melody an octave up
         mel = {0: [(76, 0, 1.0), (74, 1.0, 0.5), (72, 1.5, 0.5)], 1: [(72, 0, 1.5), (69, 1.5, 0.5)],
                2: [(67, 0, 1.0), (72, 1.0, 1.0)], 3: [(71, 0, 1.0), (74, 1.0, 1.0)]}[ch]
-        for m, off, ln in mel: lead(b0 + off, m, ln)
-crash(2.0); crash(10.0, 0.7); crash(18.0, 0.7)
-impact(12.5, 0.8)            # GOAL!
-riser(24.6, 1.4, 0.8)
-impact(26.0)
-pad(26.0, [57, 60, 64, 69], 4.0, g=1.2)
-lead(26.0, 81, 3.5, 0.8)
+        for m, off, ln in mel: lead(b0 + off, m + hi, ln, g=0.8 if hi else 1.0)
+    if bar % 4 == 0 and bar > 0: crash(b0, 0.7)
+crash(2.0)
+if brk >= 0: impact(2.0 + (brk + 2) * 2.0)    # second drop
+if DUR <= 40: impact(12.5, 0.8)               # GOAL! (30 s ad cut)
+riser(END - 1.4, 1.4, 0.8)
+impact(END)
+pad(END, [57, 60, 64, 69], 4.0, g=1.2)
+lead(END, 81, 3.5, 0.8)
 for k in range(4):           # outro heartbeat kicks
-    kick(26.0 + k * BEAT, 0.6 - k * 0.12)
+    kick(END + k * BEAT, 0.6 - k * 0.12)
 
 # master: gentle saturation, fade out
 mix = np.stack([L, R], 1)
