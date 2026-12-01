@@ -266,19 +266,44 @@ namespace ViR.AirHockey
 
         // ---------------------------------------------------------------- LAN beacon (fallback discovery)
 
-        /// <summary>Host: announce this game on the LAN once a second (call every frame).</summary>
+        Thread beaconThread;
+
+        /// <summary>
+        /// Host: announce this game on the LAN once a second until someone joins (call every frame; cheap).
+        /// The sending runs on a background thread: knocking on every address of the subnet can block
+        /// for a moment on some networks (phone hotspots), which must never stall the game.
+        /// </summary>
         public void BroadcastBeacon()
         {
-            float now = Time.realtimeSinceStartup;
-            if (now - lastBeacon < 1f || peer != null) return;
-            lastBeacon = now;
+            if (beaconThread != null || peer != null) return;
+            int port = LocalPort;
+            beaconThread = new Thread(() => BeaconLoop(port)) { IsBackground = true, Name = "AirHockeyBeaconSend" };
+            beaconThread.Start();
+        }
+
+        void BeaconLoop(int port)
+        {
+            byte[] msg = { (byte)'V', (byte)'I', (byte)'R', Protocol, (byte)(port >> 8), (byte)port };
             try
             {
                 beacon ??= new UdpClient { EnableBroadcast = true };
-                byte[] msg = { (byte)'V', (byte)'I', (byte)'R', Protocol, (byte)(LocalPort >> 8), (byte)LocalPort };
-                beacon.Send(msg, msg.Length, new IPEndPoint(IPAddress.Broadcast, BeaconPort));
+                while (running && peer == null)
+                {
+                    try { beacon.Send(msg, msg.Length, new IPEndPoint(IPAddress.Broadcast, BeaconPort)); } catch (Exception) { }
+                    // Some networks and headsets drop broadcasts, so also knock on every address of this /24.
+                    var me = IPAddress.Parse(LocalAddress()).GetAddressBytes();
+                    if (me.Length == 4 && me[0] != 127)
+                        for (int i = 1; i < 255 && running && peer == null; i++)
+                        {
+                            if (i == me[3]) continue;
+                            try { beacon.Send(msg, msg.Length, new IPEndPoint(new IPAddress(new byte[] { me[0], me[1], me[2], (byte)i }), BeaconPort)); }
+                            catch (Exception) { /* unreachable address: skip */ }
+                        }
+                    Thread.Sleep(1000);
+                }
             }
             catch (Exception e) { Debug.LogWarning("[AirHockeyNet] beacon failed: " + e.Message); }
+            finally { beaconThread = null; }
         }
 
         /// <summary>Client: listens for a host's beacon in the background.</summary>

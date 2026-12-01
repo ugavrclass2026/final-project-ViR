@@ -60,6 +60,12 @@ namespace ViR
 
         public void ShowWelcome() => Only(welcome);
 
+        /// <summary>The bottom line of the welcome card: who you're playing with (so you see it right away).</summary>
+        public void SetWelcomeStatus(string s)
+        {
+            if (welcome != null && welcome.hints.text != s) welcome.hints.text = s;
+        }
+
         public void ShowConfirm(MachineConfig m)
         {
             string zone = m.environment == EnvironmentId.Dance ? "a dance stage" : m.environment == EnvironmentId.AirHockey ? "a neon air hockey arena" : m.environment == EnvironmentId.ZapAZorb ? "an alien crash site" : "a prize arcade";
