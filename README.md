@@ -3,4 +3,4 @@ Final Project — ViR
 
 ## Publish with GitHub Pages
 
-[insert site link here]
+https://ugavrclass2026.github.io/final-project-ViR/
