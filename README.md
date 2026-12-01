@@ -1,6 +1,7 @@
 # final-project-ViR
 Final Project — ViR
 
-## Publish with GitHub Pages
+## Website
 
-[insert site link here]
+Live site: https://vir-arcade.vcd44680.workers.dev/
+

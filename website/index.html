@@ -3,17 +3,20 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="A mixed reality arcade by Vi Doan and Reagan Pastor. Pick up a game’s object or enter its play area to transform your surroundings into the game world.">
-    <title>Mixed Reality Arcade — Vi Doan &amp; Reagan Pastor</title>
+    <meta name="description" content="ViR Arcade: a mixed-reality neon arcade for Meta Quest 3 by Vi Doan and Reagan Pastor. Air hockey, ZAP-A-ZORB, a photo booth and two-headset play, right in your room.">
+    <title>ViR Arcade — Vi Doan &amp; Reagan Pastor</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
     <header class="site-header">
-      <a class="wordmark" href="#home">ViR <span>/ Final project</span></a>
+      <a class="wordmark" href="#home">ViR <span>Arcade</span></a>
       <nav aria-label="Main navigation">
-        <a href="#team">The team</a>
         <a href="#about">Overview</a>
-        <a href="#gallery">The experience</a>
+        <a href="#games">Games</a>
+        <a href="#how">How it works</a>
+        <a href="#booth">Photo booth</a>
+        <a href="#together">Together</a>
+        <a href="#team">Team</a>
       </nav>
     </header>
 
@@ -21,67 +24,205 @@
       <section class="hero" aria-labelledby="project-title">
         <div class="hero-copy">
           <p class="eyebrow">Final project · <span>Virtual Reality · Fall 2026</span></p>
-          <h1 id="project-title">Mixed Reality<br>Arcade</h1>
-          <p class="intro">Pick up an object. Step into a play area. Watch your surroundings transform into a world built for the game.</p>
-          <a class="button" href="#about">Explore the project <span aria-hidden="true">↗</span></a>
+          <h1 id="project-title"><span class="neon-pink">ViR</span> <span class="neon-cyan">Arcade</span></h1>
+          <p class="tagline">The arcade that comes to you.</p>
+          <p class="intro">A neon arcade appears around you in your real room on the Meta Quest 3. Games hover on a glowing track, and pressing PLAY dissolves your room into that game's world.</p>
+          <div class="hero-actions">
+            <a class="button" href="#trailer">Watch the commercial <span aria-hidden="true">▶</span></a>
+            <a class="button ghost" href="#games">See the games <span aria-hidden="true">↓</span></a>
+          </div>
           <p class="byline">Created by <strong>Vi Doan</strong> &amp; <strong>Reagan Pastor</strong></p>
         </div>
-        <div class="hero-image image-placeholder" role="img" aria-label="Abstract illustration of a physical object surrounded by a transforming game world">
-          <div class="orbit" aria-hidden="true"><span></span></div>
-          <div class="image-label"><span class="small-label">01 / The experience</span><strong>One space. New worlds.</strong><span>Your next game begins in the room around you.</span></div>
+        <figure class="hero-image">
+          <img src="images/hero.jpg" alt="The ViR Arcade in mixed reality: a confetti-patterned blacklight floor, a neon hover-track loop and arcade cabinets around the room" width="1400" height="875">
+        </figure>
+      </section>
+
+      <section id="about" class="section overview" aria-labelledby="overview-title">
+        <div>
+          <p class="eyebrow">Overview</p>
+          <h2 id="overview-title">Your room,<br>after hours</h2>
         </div>
+        <div class="overview-copy">
+          <p class="lead">ViR Arcade fills a physical room with a blacklight carpet, rows of cabinets, a token machine, a prize counter and a neon hover-track that brings each game to you.</p>
+          <p>Every game floats around the track with a glowing <strong>PLAY SPOT</strong> on the floor. Step onto it, press <strong>PLAY</strong> on the console at your left hand, and the arcade fades away into a game world built just for that game. Bring a friend with a second Quest and you share the same arcade, in the same spot, in the same room.</p>
+          <dl class="project-details">
+            <div><dt>Platform</dt><dd>Meta Quest 3 · mixed reality passthrough</dd></div>
+            <div><dt>Engine</dt><dd>Unity 6 · URP · Meta XR SDK</dd></div>
+            <div><dt>Input</dt><dd>Bare hands or Touch controllers</dd></div>
+            <div><dt>Players</dt><dd>Solo, vs. bot, or two headsets in one room</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="trailer" class="section" aria-labelledby="trailer-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">The commercial</p><h2 id="trailer-title">30 seconds of neon</h2></div>
+          <p>Cut on the beat to a synthwave theme we synthesized in code.</p>
+        </div>
+        <div class="video-frame">
+          <video controls preload="metadata" poster="images/commercial-poster.jpg" playsinline>
+            <source src="images/commercial.mp4" type="video/mp4">
+            Your browser can't play this video. <a href="images/commercial.mp4">Download the commercial</a>.
+          </video>
+        </div>
+      </section>
+
+      <section id="games" class="section" aria-labelledby="games-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">On the track</p><h2 id="games-title">Four games, four worlds</h2></div>
+          <p>Each game transforms the room into its own environment.</p>
+        </div>
+        <div class="game-grid">
+          <article class="game-card pink">
+            <img src="images/airhockey.jpg" alt="Player's view down a neon air hockey table, floating over a glowing grid" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Air Hockey</h3>
+              <p>Grab your mallet with your bare hand and play a real-feeling puck on an air cushion. Two players on two headsets, or you vs. a practice bot. First to 7.</p>
+            </div>
+          </article>
+          <article class="game-card cyan">
+            <img src="images/zorb.jpg" alt="Close-up of round, googly-eyed Zorb creatures popping out of a purple saucer, with a +300 combo score" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>ZAP-A-ZORB</h3>
+              <p>Whack-a-mole, alien edition. Zap the Zorbs as they pop out of the saucer and chain hits for combos. Play solo or head-to-head on two saucers.</p>
+            </div>
+          </article>
+          <article class="game-card yellow">
+            <img src="images/dance.jpg" alt="Dance Revolution stage with an arrow screen, speakers and a neon dance floor" loading="lazy">
+            <div class="game-body">
+              <p class="status coming">Coming soon</p>
+              <h3>Dance Revolution</h3>
+              <p>The stage, lights and arrow screen are built and selectable from the track. Gameplay is next on the list.</p>
+            </div>
+          </article>
+          <article class="game-card purple">
+            <img src="images/claw.jpg" alt="Prize Claw machine full of plush toys beside shelves of prizes" loading="lazy">
+            <div class="game-body">
+              <p class="status coming">Coming soon</p>
+              <h3>Claw Machine</h3>
+              <p>A prize claw stocked with 3D toys we generated with AI: dinos, robots, ducks, unicorns and more. Its world is ready, and the claw is up next.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section feature" aria-labelledby="airhockey-title">
+        <div class="feature-copy">
+          <p class="eyebrow">Spotlight · Air Hockey</p>
+          <h2 id="airhockey-title">Physics you can feel</h2>
+          <p>The puck is simulated 1,000 times a second as a real Lexan puck on an air cushion. Rails, mallet hits and spin all behave like the real table, and nothing tunnels through a rail even at full speed.</p>
+          <p>Every sound is synthesized from the materials: clacky mallet hits, rubber rail thuds, the puck rattling down the return slot, the blower spinning up and an arena horn when you score.</p>
+        </div>
+        <div class="feature-images">
+          <img src="images/airhockey-goal.jpg" alt="A friend's avatar at the far end of the air hockey table as a GOAL sign lights up" loading="lazy">
+          <img src="images/airhockey-closeup.jpg" alt="Close-up of a glowing cyan mallet on the air hockey table" loading="lazy">
+        </div>
+      </section>
+
+      <section id="how" class="section" aria-labelledby="how-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">How it works</p><h2 id="how-title">Hop, glide, play</h2></div>
+          <p>Hands or controllers. No menus to dig through.</p>
+        </div>
+        <div class="steps">
+          <figure class="step">
+            <img src="images/welcome.jpg" alt="Welcome sign above the first game's play spot" loading="lazy">
+            <figcaption><span>01</span><strong>Start on a play spot</strong> You begin on the first game's glowing floor spot, with the welcome sign in front of you.</figcaption>
+          </figure>
+          <figure class="step">
+            <img src="images/console.jpg" alt="Console at the player's left hand with PLAY and arrow buttons" loading="lazy">
+            <figcaption><span>02</span><strong>Ride the track</strong> Touch <b>&lt;</b> or <b>&gt;</b> on the console at your left hand to fly to the previous or next game.</figcaption>
+          </figure>
+          <figure class="step">
+            <img src="images/comfort.jpg" alt="View with a soft dark comfort vignette while moving" loading="lazy">
+            <figcaption><span>03</span><strong>Move freely</strong> Aim at the floor and pinch to <b>hop</b>, or pinch and hold to <b>glide</b>. A soft comfort fade helps with motion sickness.</figcaption>
+          </figure>
+          <figure class="step">
+            <img src="images/transition.jpg" alt="The arcade fading into an empty starfield as a game world loads" loading="lazy">
+            <figcaption><span>04</span><strong>Press PLAY</strong> The room dissolves into the game's world. Turn your left palm up and poke <b>EXIT</b> to come back.</figcaption>
+          </figure>
+        </div>
+        <div class="controls">
+          <h3>Controls at a glance</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col"></th><th scope="col">Hands</th><th scope="col">Controllers</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Hop</th><td>Aim at floor + quick pinch</td><td>Aim + tap trigger</td></tr>
+                <tr><th scope="row">Glide</th><td>Aim + pinch and hold</td><td>Aim + hold trigger</td></tr>
+                <tr><th scope="row">Next / previous game</th><td>Touch &lt; &gt;</td><td>&lt; &gt; on the console, or flick a thumbstick</td></tr>
+                <tr><th scope="row">Play</th><td>Touch PLAY</td><td>Point at PLAY + trigger</td></tr>
+                <tr><th scope="row">Grab a mallet</th><td>Close your hand on it</td><td>Grip</td></tr>
+                <tr><th scope="row">Leave a game</th><td>Left palm up, poke EXIT</td><td>B</td></tr>
+                <tr><th scope="row">Settings</th><td>Left palm up, poke SETTINGS</td><td>Menu button</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="booth" class="section" aria-labelledby="booth-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">Avatars &amp; the photo booth</p><h2 id="booth-title">Strike a pose</h2></div>
+          <p>Everyone in the arcade has a body that follows your head and hands.</p>
+        </div>
+        <div class="booth-grid">
+          <img class="booth-main" src="images/booth.jpg" alt="A player's avatar standing in the neon photo booth, reflected in the mirror, with the YOUR LOOK panel on the wall" loading="lazy">
+          <div class="booth-copy">
+            <p>A neon booth stands just outside the track. Step onto <strong>STAND HERE</strong> and the mirror shows you, and your friend if they squeeze in.</p>
+            <p>The <strong>YOUR LOOK</strong> panel changes skin, hair colour, hairstyle, shirt and height. There are nine hairstyles, and the long ones sway as you move. <strong>SURPRISE ME</strong> picks a random look and <strong>FIT MY HEIGHT</strong> sizes the body to you.</p>
+            <p>Grab accessories off the shelf and bring them to your head to wear them. Then hit <strong>SNAP!</strong> for a 3-2-1 countdown, a camera flash and a real photo saved on the headset.</p>
+          </div>
+        </div>
+        <figure class="wide-figure">
+          <img src="images/hairstyles.jpg" alt="Eight of the avatar's hairstyles side by side: crop, sweep, curls, bob, bun, long, ponytail and bald" loading="lazy">
+          <figcaption>Some of the hairstyles</figcaption>
+        </figure>
+        <figure class="wide-figure">
+          <img src="images/accessories.jpg" alt="The avatar wearing each accessory: headband, glasses, sunglasses, bow and party hat, plus the full booth" loading="lazy">
+          <figcaption>Headband, glasses, sunglasses, bow and party hat. Wear as many as you like.</figcaption>
+        </figure>
+      </section>
+
+      <section id="together" class="section" aria-labelledby="together-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">Multiplayer</p><h2 id="together-title">Better with a friend</h2></div>
+          <p>Two Quest 3s in the same room find each other automatically.</p>
+        </div>
+        <div class="together-grid">
+          <figure>
+            <img src="images/zorb-versus.jpg" alt="Two ZAP-A-ZORB saucers side by side with two scoreboards" loading="lazy">
+            <figcaption><span>Versus</span> ZAP-A-ZORB puts two saucers side by side with the same Zorbs popping on both. Highest score wins.</figcaption>
+          </figure>
+          <figure>
+            <img src="images/booth-friend.jpg" alt="Two avatars standing together in front of the photo booth mirror" loading="lazy">
+            <figcaption><span>Shared space</span> A shared spatial anchor lines up both arcades, so you see your friend's avatar exactly where they stand in the real room.</figcaption>
+          </figure>
+        </div>
+        <p class="note">When either player hops, glides or rides the track, you both move together, so your real positions next to each other stay right. PLAY and exiting are shared too.</p>
       </section>
 
       <section id="team" class="section team" aria-labelledby="team-title">
         <div class="section-heading"><div><p class="eyebrow">Meet the team</p><h2 id="team-title">The people behind it</h2></div></div>
         <div class="team-grid">
           <article class="person">
-            <!-- Replace with a portrait img using class="portrait" and alt="Vi Doan". -->
-            <div class="portrait vi" role="img" aria-label="Placeholder for Vi Doan's portrait"><img src="vi-headshot.jpg" alt=""></div>
-            <div><h3>Vi Doan</h3><p>Vi Doan is a 4th year computer science student at the University of Georgia. She has an interest in data science, web development, and game development. </p></div>
+            <div class="portrait vi"><img src="vi-headshot.jpg" alt="Vi Doan"></div>
+            <div><h3>Vi Doan</h3><p>Vi Doan is a 4th year computer science student at the University of Georgia. She has an interest in data science, web development, and game development.</p></div>
           </article>
           <article class="person">
-            <div class="portrait reagan" role="img" aria-label="Placeholder for Reagan Pastor's portrait"><img src="reagan-headshot.jpg"></div>
+            <div class="portrait reagan"><img src="reagan-headshot.jpg" alt="Reagan Pastor"></div>
             <div><h3>Reagan Pastor</h3><p>Reagan Pastor is a 4th year computer science student at the University of Georgia. She has an interest in AI and Sports Data Science.</p></div>
           </article>
         </div>
       </section>
-
-      <section id="about" class="section overview" aria-labelledby="overview-title">
-        <div><p class="eyebrow">Overview</p><h2 id="overview-title">A new world,<br>within reach</h2></div>
-        <div class="overview-copy">
-          <p class="lead">Mixed Reality Arcade turns a physical space into a collection of immersive game worlds. Each game is connected to a specific object or a designated area in the room.</p>
-          <p>To begin, players pick up the object associated with a game or move into its play area. That interaction triggers a transformation: the environment around them changes to match the game. Familiar objects and places become entry points to play, making choosing a game a physical part of the experience.</p>
-          <dl class="project-details"><div><dt>Course</dt><dd>Virtual Reality</dd></div><div><dt>Interaction</dt><dd>Object pickup &amp; entering a play area</dd></div></dl>
-        </div>
-      </section>
-
-      
-
-      <section id="gallery" class="section gallery" aria-labelledby="gallery-title">
-        <div class="section-heading"><div><p class="eyebrow">How it works</p><h2 id="gallery-title">Choose your way into play</h2></div><p>Two ways to activate a game. A world that transforms around you.</p></div>
-        <div class="photo-grid">
-          <figure>
-            <div class="photo-placeholder"><span aria-hidden="true">↗</span><strong>Pick up a game object</strong><small>A physical object becomes your invitation to play.</small></div>
-            <figcaption><span>01</span> Pick up the object linked to a specific game, and the room transforms into that game’s environment.</figcaption>
-          </figure>
-          <figure>
-            <div class="photo-placeholder second"><span aria-hidden="true">◎</span><strong>Step into a game area</strong><small>A place in the room becomes a game world.</small></div>
-            <figcaption><span>02</span> Enter a designated play area to activate its game and see the surrounding environment change.</figcaption>
-          </figure>
-        </div>
-      </section>
-
-      
-      <section id="avatar" class="section" aria-labelledby="avatar-title">
-        <div class="section-heading"><div><p class="eyebrow">Your arcade player</p><h2 id="avatar-title">A little character. All you.</h2></div><p>Customize your 3D player. Take your look into the arcade.</p></div>
-        <arcade-avatar><p>Loading avatar customizer… Enable JavaScript to customize your player.</p></arcade-avatar>
-      </section>
     </main>
-    <footer><a class="wordmark" href="#home">ViR <span>/ Final project</span></a><p>Vi Doan &amp; Reagan Pastor · Virtual Reality · Fall 2026</p><a href="#home">Back to top ↑</a></footer>
-    <script defer src="avatar/avatar-model.js"></script>
-    <script defer src="avatar/imported-avatar.js"></script>
-    <script defer src="avatar/avatar-3d.js"></script>
-    <script defer src="avatar/avatar-editor.js"></script>
+    <footer>
+      <a class="wordmark" href="#home">ViR <span>Arcade</span></a>
+      <p>Vi Doan &amp; Reagan Pastor · Virtual Reality · Fall 2026</p>
+      <a href="#home">Back to top ↑</a>
+    </footer>
   </body>
 </html>

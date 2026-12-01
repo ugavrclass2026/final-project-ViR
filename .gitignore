@@ -28,3 +28,6 @@ __pycache__/
 
 # Local service credentials (VelChat host etc.)
 **/Secrets/
+
+# Cloudflare upload bundle
+vir-arcade-website.zip
