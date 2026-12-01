@@ -16,7 +16,8 @@ namespace ViR
     ///  • The host shares a spatial anchor at the arcade's origin (its play spot). The joiner loads it
     ///    and locks its whole arcade to it, so both see the track, machines and games in the same
     ///    real place.
-    ///  • Track selection, PLAY and exit go over the link, so you browse and enter games together.
+    ///  • Moving around (hop, glide, track rides), PLAY and exit go over the link, so you get around and
+    ///    enter games together: when either of you moves, both arcades shift the same way.
     ///    Games use the same link (air hockey state, ZAP-A-ZORB versus).
     /// Without a friend, everything works solo.
     /// </summary>
@@ -37,6 +38,8 @@ namespace ViR
         public event Action PeerJoined;
         public event Action PeerLeft;
         public event Action<AirHockeyNet.EventMsg> EventReceived;
+        /// <summary>Unreliable arcade-level data (e.g. the shared world position on channel 2).</summary>
+        public event Action<byte, byte[]> DataReceived;
 
         readonly Transform origin;
         float searchUntil;
@@ -90,6 +93,11 @@ namespace ViR
         public void Send(AirHockeyNet.EventKind kind, byte a = 0, byte b = 0, byte c = 0)
         {
             if (Connected) Net.SendEvent(kind, a, b, c);
+        }
+
+        public void SendData(byte channel, byte[] payload)
+        {
+            if (Connected) Net.SendData(channel, payload);
         }
 
         // ---------------------------------------------------------------- discovery
@@ -205,6 +213,7 @@ namespace ViR
             Net.PeerJoined += OnJoined;
             Net.PeerLeft += OnLeft;
             Net.EventReceived += OnEvent;
+            Net.DataReceived += OnData;
         }
 
         void Unhook()
@@ -213,6 +222,7 @@ namespace ViR
             Net.PeerJoined -= OnJoined;
             Net.PeerLeft -= OnLeft;
             Net.EventReceived -= OnEvent;
+            Net.DataReceived -= OnData;
         }
 
         void OnJoined()
@@ -230,6 +240,7 @@ namespace ViR
         }
 
         void OnEvent(AirHockeyNet.EventMsg e) => EventReceived?.Invoke(e);
+        void OnData(byte channel, byte[] data) => DataReceived?.Invoke(channel, data);
 
         public async void Dispose()
         {

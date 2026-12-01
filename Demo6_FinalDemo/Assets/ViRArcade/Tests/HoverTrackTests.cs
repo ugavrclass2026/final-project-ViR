@@ -15,46 +15,65 @@ namespace ViR.Tests
         };
 
         [Test]
-        public void SelectedGameSitsOnThePlaySpotFacingYou()
+        public void FirstGameIsRightInFrontOfWhereYouStart()
         {
             var m = Machines();
-            for (int sel = 0; sel < m.Count; sel++)
+            var spots = HoverTrack.Spots(m);
+            var machines = HoverTrack.MachinePoses(m);
+            Assert.Less(spots[0].position.magnitude, 1e-3f, "play spot at the origin");
+            Assert.Greater(Vector3.Dot(spots[0].rotation * Vector3.forward, Vector3.forward), 0.999f, "facing +Z");
+            Assert.AreEqual(ArcadeManager.StandDistance(m[0]), machines[0].position.z, 1e-3f, "machine in front");
+            Assert.Less(Vector3.Dot(machines[0].rotation * Vector3.forward, Vector3.forward), -0.999f, "machine faces you");
+        }
+
+        [Test]
+        public void EveryPlaySpotFacesItsMachineAtTheRightDistance()
+        {
+            var m = Machines();
+            var spots = HoverTrack.Spots(m);
+            var machines = HoverTrack.MachinePoses(m);
+            for (int i = 0; i < m.Count; i++)
             {
-                var poses = HoverTrack.Layout(m, sel);
-                float stand = ArcadeManager.StandDistance(m[sel]);
-                Assert.AreEqual(new Vector3(0, 0, stand), poses[sel].position, $"selected {sel}");
-                // Its front (+Z) points back at you (the play spot is at the origin)
-                Assert.Less(Vector3.Dot(poses[sel].rotation * Vector3.forward, Vector3.forward), -0.99f);
+                Vector3 toMachine = machines[i].position - spots[i].position;
+                Assert.AreEqual(ArcadeManager.StandDistance(m[i]), toMachine.magnitude, 1e-3f, m[i].id);
+                Assert.Greater(Vector3.Dot(spots[i].rotation * Vector3.forward, toMachine.normalized), 0.999f, m[i].id);
             }
         }
 
         [Test]
-        public void ParkedGamesWaitOnTheLoopFacingTheMiddleWithoutOverlapping()
+        public void GamesAreSpreadOutAroundTheTrack()
         {
             var m = Machines();
-            var poses = HoverTrack.Layout(m, 1);
-            var parked = new List<Pose>();
-            for (int i = 0; i < m.Count; i++) if (i != 1) parked.Add(poses[i]);
-            foreach (var p in parked)
+            var machines = HoverTrack.MachinePoses(m);
+            var spots = HoverTrack.Spots(m);
+            var c = HoverTrack.CenterFor(m);
+            for (int a = 0; a < m.Count; a++)
             {
-                Vector3 flat = p.position - HoverTrack.Center; flat.y = 0;
+                Vector3 flat = machines[a].position - c; flat.y = 0;
                 Assert.AreEqual(HoverTrack.Radius, flat.magnitude, 1e-3f, "on the loop");
-                Assert.Greater(Vector3.Dot(p.rotation * Vector3.forward, -flat.normalized), 0.99f, "faces the middle");
-                Assert.Greater(p.position.z, -0.5f, "never parked behind you");
+                for (int b = a + 1; b < m.Count; b++)
+                {
+                    Assert.Greater(Vector3.Distance(machines[a].position, machines[b].position), 5f, "room between games");
+                    Assert.Greater(Vector3.Distance(spots[a].position, spots[b].position), 3f, "separate play spots");
+                }
             }
-            for (int a = 0; a < parked.Count; a++)
-                for (int b = a + 1; b < parked.Count; b++)
-                    Assert.Greater(Vector3.Distance(parked[a].position, parked[b].position), 1.4f, "room between machines");
         }
 
         [Test]
-        public void EveryGameGetsAUniquePose()
+        public void AlignPutsTheSpotUnderYouFacingTheGame()
         {
             var m = Machines();
-            var poses = HoverTrack.Layout(m, 2);
-            for (int a = 0; a < poses.Length; a++)
-                for (int b = a + 1; b < poses.Length; b++)
-                    Assert.Greater(Vector3.Distance(poses[a].position, poses[b].position), 0.5f);
+            var spots = HoverTrack.Spots(m);
+            var feet = new Vector3(0.7f, 0, -1.2f);
+            const float yaw = 35f;
+            foreach (var spot in spots)
+            {
+                var w = Locomotion.Align(spot, feet, yaw);
+                Vector3 p = w.position + w.rotation * spot.position;
+                Assert.Less(Vector3.Distance(new Vector3(p.x, 0, p.z), feet), 1e-3f);
+                Vector3 f = w.rotation * spot.rotation * Vector3.forward;
+                Assert.AreEqual(yaw, Quaternion.LookRotation(f).eulerAngles.y, 0.05f);
+            }
         }
     }
 }

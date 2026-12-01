@@ -21,6 +21,8 @@ namespace ViR
         public Vector3 knuckleAxis;
         /// <summary>Wrist → middle knuckle (where the fingers point).</summary>
         public Vector3 fingerAxis;
+        /// <summary>Out of the palm (hand tracking only; zero for controllers).</summary>
+        public Vector3 palmNormal;
         public float GrabStrength => Mathf.Max(grip, pinch);
     }
 
@@ -58,6 +60,31 @@ namespace ViR
             var a = anchors[(int)side];
             if (!s.tracked || !s.isController || a == null) return false;
             ray = new Ray(a.position, a.forward);
+            return true;
+        }
+
+        /// <summary>
+        /// Aiming ray for either a controller (where it points) or a tracked hand (from your shoulder out
+        /// through your hand, like the Quest's own hand pointer). False when the hand isn't held out in front.
+        /// </summary>
+        public bool TryGetAimRay(HandSide side, out Ray ray)
+        {
+            if (TryGetPointer(side, out ray)) return true;
+            ray = default;
+            var s = samples[(int)side];
+            if (!s.tracked || s.isController || cam == null) return false;
+            var head = cam.transform;
+            Vector3 fwd = head.forward; fwd.y = 0;
+            if (fwd.sqrMagnitude < 1e-4f) return false;
+            fwd.Normalize();
+            Vector3 right = Vector3.Cross(Vector3.up, fwd);
+            Vector3 shoulder = head.position + Vector3.down * 0.17f + right * (side == HandSide.Left ? -0.17f : 0.17f);
+            Vector3 hand = s.pinchPoint;
+            Vector3 dir = hand - shoulder;
+            if (dir.magnitude < 0.22f) return false;          // hand pulled in: not aiming
+            dir.Normalize();
+            if (Vector3.Dot(dir, fwd) < 0.3f) return false;   // hand by your side or behind you
+            ray = new Ray(hand, dir);
             return true;
         }
 
@@ -136,6 +163,11 @@ namespace ViR
                 }
             }
             if (palm == null || index == null || thumb == null) return default;
+            Vector3 knuckles = indexKnuckle != null && littleKnuckle != null ? (indexKnuckle.position - littleKnuckle.position).normalized : palm.right;
+            Vector3 fingers = wrist != null && middleKnuckle != null ? (middleKnuckle.position - wrist.position).normalized : palm.forward;
+            // Left hand: index is to the right of the little finger when the palm faces down, so the palm's
+            // normal is knuckles × fingers; the right hand is mirrored.
+            Vector3 palmOut = (i == 0 ? Vector3.Cross(knuckles, fingers) : Vector3.Cross(fingers, knuckles)).normalized;
 
             // Finger curl: fingertips come in toward the palm as the hand closes (~9 cm open → ~3.5 cm fist).
             float Curl(Transform tip) => tip == null ? 0f : Mathf.InverseLerp(0.085f, 0.04f, Vector3.Distance(tip.position, palm.position));
@@ -144,8 +176,9 @@ namespace ViR
             return new HandSample
             {
                 tracked = true, palm = palm.position, indexTip = index.position,
-                knuckleAxis = indexKnuckle != null && littleKnuckle != null ? (indexKnuckle.position - littleKnuckle.position).normalized : palm.right,
-                fingerAxis = wrist != null && middleKnuckle != null ? (middleKnuckle.position - wrist.position).normalized : palm.forward,
+                knuckleAxis = knuckles,
+                fingerAxis = fingers,
+                palmNormal = palmOut,
                 pinchPoint = (thumb.position + index.position) * 0.5f,
                 grip = grip,
                 pinch = hand.GetFingerPinchStrength(OVRHand.HandFinger.Index),

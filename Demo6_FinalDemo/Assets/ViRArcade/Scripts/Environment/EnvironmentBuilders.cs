@@ -5,46 +5,50 @@ namespace ViR
 {
     /// <summary>
     /// Builds the three environments. Each environment is a root you can dissolve in/out.
-    /// Layouts are kept within ~3 m of their centre so they fit a typical room in MR.
+    /// Game layouts are kept within ~3 m of their machine; the arcade hall is bigger (you hop / glide around it).
     /// Floors are semi-transparent so the real floor stays visible through passthrough.
     /// </summary>
     public static class EnvironmentBuilders
     {
         // ---------------------------------------------------------------- main arcade
 
-        public static void BuildArcade(VisualKit kit, Transform root)
+        /// <summary>
+        /// The arcade hall around the hover-track loop (centre <paramref name="c"/>, radius <paramref name="r"/>).
+        /// Games hover on the loop; scenery fills the gaps between them, outside the rails, so every game
+        /// has clear space in front of it.
+        /// </summary>
+        public static void BuildArcade(VisualKit kit, Transform root, Vector3 c, float r, int games)
         {
             const EnvironmentId E = EnvironmentId.Arcade;
-            Vector3 c = HoverTrack.Center;
+            int n = Mathf.Max(1, games);
 
-            // Blacklight arcade carpet under the whole space
-            var carpet = kit.Carpet(5.4f, E);
-            VisualKit.Primitive(PrimitiveType.Plane, root, "Floor", c + new Vector3(0, 0.002f, 0), Vector3.one * 1.15f,
+            // Blacklight arcade carpet under the whole hall
+            float carpetR = r + 2.2f;
+            var carpet = kit.Carpet(carpetR, E);
+            VisualKit.Primitive(PrimitiveType.Plane, root, "Floor", c + new Vector3(0, 0.002f, 0), Vector3.one * carpetR * 0.213f,
                 carpet != null ? carpet : kit.Grid(Palette.Cyan, Palette.Pink, Palette.WithAlpha(Palette.Deep, 0.35f), 5f, 0.5f, E));
 
-            // Scenery OUTSIDE the track loop, so it frames the track instead of crowding it
-            ArcadeDecor.BackgroundCabinets(kit, root, E, c, 4.2f, -58f, 58f, 7, 3);
-            ArcadeDecor.TokenMachine(kit, root, c + new Vector3(-3.9f, 0, -0.9f), Quaternion.LookRotation(new Vector3(1f, 0, 0.2f)), E);
-            ArcadeDecor.HighScores(kit, root, c + new Vector3(-4.0f, 1.6f, 0.6f), Quaternion.LookRotation(new Vector3(1f, 0, -0.1f)), E);
-            ArcadeDecor.PrizeCounter(kit, root, c + new Vector3(4.0f, 0, -0.5f), Quaternion.LookRotation(new Vector3(-1f, 0, 0.1f)), E);
+            Vector3 At(float deg, float radius) => c + new Vector3(Mathf.Sin(deg * Mathf.Deg2Rad), 0, Mathf.Cos(deg * Mathf.Deg2Rad)) * radius;
+            Quaternion Facing(Vector3 p) { var d = c - p; d.y = 0; return Quaternion.LookRotation(d.normalized); }
 
-            // Big sign high above the far side of the loop
-            var sign = VisualKit.Group(root, "Sign", c + new Vector3(0, 3.1f, 4.6f));
-            sign.gameObject.AddComponent<Bobber>().amplitude = 0.05f;
-            VisualKit.Text(sign, "ViR ARCADE", Vector3.zero, 0.5f, Palette.White, 5f, true, Palette.Pink);
-            VisualKit.Text(sign, "mixed reality · est. 2026", new Vector3(0, -0.45f, 0), 0.12f, Palette.Cyan, 3f, false);
-            kit.NeonFrame(sign, Vector3.zero, 3.8f, 1.2f, Palette.Purple, E, 0.025f);
-            ArcadeDecor.MarqueeBulbs(kit, VisualKit.Group(sign, "Bulbs", new Vector3(0, 0, -0.02f)), Vector3.zero, 3.95f, 1.35f, Palette.Lemon, E, 0.1f);
-            kit.Halo(sign, new Vector3(0, 0, 0.1f), 4.5f, Palette.Purple, E, 0.35f);
-
-            // Neon pillars at the corners
-            var pillarMat = kit.Surface(Palette.Plum, Color.black, E, 0.6f, Palette.Purple);
-            var pillarSpots = new[] { new Vector3(-4.2f, 0, 3.8f), new Vector3(4.2f, 0, 3.8f), new Vector3(-4.2f, 0, -2.4f), new Vector3(4.2f, 0, -2.4f) };
-            for (int i = 0; i < pillarSpots.Length; i++)
+            // Scenery in the gaps between games, outside the track
+            float decorR = r + 1.7f;
+            for (int k = 0; k < n; k++)
             {
-                var pt = VisualKit.Group(root, "Pillar", c + pillarSpots[i]);
-                VisualKit.Box(pt, "Column", new Vector3(0, 1.5f, 0), new Vector3(0.22f, 3f, 0.22f), pillarMat);
-                Color col = i % 2 == 0 ? Palette.Pink : Palette.Cyan;
+                float gap = (k + 0.5f) * 360f / n;
+                float span = Mathf.Min(20f, 360f / n * 0.3f);
+                switch (k % 4)
+                {
+                    case 0: ArcadeDecor.BackgroundCabinets(kit, root, E, c, decorR + 0.3f, gap - span, gap + span, 4, 3 + k); break;
+                    case 1: { var p = At(gap, decorR); ArcadeDecor.TokenMachine(kit, root, p, Facing(p), E); ArcadeDecor.BackgroundCabinets(kit, root, E, c, decorR + 0.3f, gap + span * 0.6f, gap + span * 1.3f, 2, 11 + k); break; }
+                    case 2: { var p = At(gap, decorR + 0.4f); ArcadeDecor.HighScores(kit, root, p + Vector3.up * 1.6f, Facing(p), E); ArcadeDecor.BackgroundCabinets(kit, root, E, c, decorR + 0.3f, gap - span * 1.3f, gap - span * 0.6f, 2, 17 + k); break; }
+                    default: { var p = At(gap, decorR); ArcadeDecor.PrizeCounter(kit, root, p, Facing(p), E); break; }
+                }
+
+                // Neon pylon between games, just outside the rails
+                var pt = VisualKit.Group(root, "Pillar", At(gap, r + 0.85f));
+                Color col = k % 2 == 0 ? Palette.Pink : Palette.Cyan;
+                VisualKit.Box(pt, "Column", new Vector3(0, 1.5f, 0), new Vector3(0.22f, 3f, 0.22f), kit.Surface(Palette.Plum, Color.black, E, 0.6f, Palette.Purple));
                 kit.NeonTube(pt, new Vector3(0.12f, 0.05f, 0.12f), new Vector3(0.12f, 2.95f, 0.12f), col, E, 0.018f);
                 kit.NeonTube(pt, new Vector3(-0.12f, 0.05f, 0.12f), new Vector3(-0.12f, 2.95f, 0.12f), col, E, 0.018f);
                 var orb = VisualKit.Primitive(PrimitiveType.Sphere, pt, "Orb", new Vector3(0, 3.2f, 0), Vector3.one * 0.18f, kit.Neon(col, E, 1.3f));
@@ -52,17 +56,26 @@ namespace ViR
                 kit.Halo(orb.transform, Vector3.zero, 5f, col, E, 0.6f);
             }
 
-            // Ceiling halo rings over the loop
-            var ceiling = VisualKit.Group(root, "Ceiling", c + new Vector3(0, 3.2f, 0));
+            // Big sign high above the far side of the first game (straight ahead when you start)
+            var sign = VisualKit.Group(root, "Sign", At(0f, r + 2.4f) + Vector3.up * 3.3f);
+            sign.gameObject.AddComponent<Bobber>().amplitude = 0.05f;
+            VisualKit.Text(sign, "ViR ARCADE", Vector3.zero, 0.5f, Palette.White, 5f, true, Palette.Pink);
+            VisualKit.Text(sign, "mixed reality · est. 2026", new Vector3(0, -0.45f, 0), 0.12f, Palette.Cyan, 3f, false);
+            kit.NeonFrame(sign, Vector3.zero, 3.8f, 1.2f, Palette.Purple, E, 0.025f);
+            ArcadeDecor.MarqueeBulbs(kit, VisualKit.Group(sign, "Bulbs", new Vector3(0, 0, -0.02f)), Vector3.zero, 3.95f, 1.35f, Palette.Lemon, E, 0.1f);
+            kit.Halo(sign, new Vector3(0, 0, 0.1f), 4.5f, Palette.Purple, E, 0.35f);
+
+            // Ceiling halo rings over the middle of the hall
+            var ceiling = VisualKit.Group(root, "Ceiling", c + new Vector3(0, 3.4f, 0));
             Color[] rc = { Palette.Purple, Palette.Cyan, Palette.Pink };
             for (int i = 0; i < 3; i++)
             {
-                var ring = kit.Ring(ceiling, "CeilingRing", new Vector3(0, i * 0.1f, 0), 1.8f + i * 0.6f, rc[i], E, 0.025f);
+                var ring = kit.Ring(ceiling, "CeilingRing", new Vector3(0, i * 0.12f, 0), 2.4f + i * 0.9f, rc[i], E, 0.03f);
                 ring.transform.localRotation = Quaternion.Euler(4f * (i - 1), 0, 3f * i);
-                ring.AddComponent<Spinner>().degreesPerSecond = new Vector3(0, (i % 2 == 0 ? 1 : -1) * (8 + i * 4), 0);
+                ring.AddComponent<Spinner>().degreesPerSecond = new Vector3(0, (i % 2 == 0 ? 1 : -1) * (6 + i * 3), 0);
             }
 
-            kit.Sparkles(root, c + new Vector3(0, 1.8f, 0), new Vector3(8f, 2.6f, 7f), Palette.Cyan, Palette.Pink, E, 80);
+            kit.Sparkles(root, c + new Vector3(0, 1.8f, 0), new Vector3(2f * r + 3f, 2.6f, 2f * r + 3f), Palette.Cyan, Palette.Pink, E, 160);
         }
 
         // ---------------------------------------------------------------- dance stage

@@ -60,31 +60,42 @@ namespace ViR.Editor
                 HidePanels();
             }
             var track = arcade.Track;
-            var console = GameObject.Find("TrackConsole").transform;
 
-            // The track from your play spot, each game glided into the play zone in turn
+            // Standing on each game's play spot in turn
             for (int i = 0; i < arcade.Machines.Count; i++)
             {
-                track.PreviewSelect(i);
+                arcade.PreviewBay(i);
                 Place(Eye, Eye + new Vector3(-0.05f, -0.35f, 1f), 76f);
                 Shot($"track_{arcade.Machines[i].config.id}");
             }
-            track.PreviewSelect(0);
+            arcade.PreviewBay(0);
             Place(Eye + new Vector3(0, 0.1f, -0.2f), Eye + new Vector3(-0.35f, -0.45f, 0.6f), 60f);
             Shot("track_console");
-            track.PreviewGlide(0, 1, 0.5f);
-            Place(Eye, Eye + new Vector3(0, -0.3f, 1f), 76f);
-            Shot("track_gliding");
-            track.PreviewSelect(0);
-            Place(Eye + new Vector3(0, 2.8f, -3.4f), HoverTrack.Center + Vector3.up * 0.3f, 66f);
+            // Turn around at the first game: the rest of the arcade spread around the track
+            Place(Eye, Eye + new Vector3(0.3f, -0.25f, -1f), 90f);
+            Shot("arcade_behind");
+            // Wide views of the whole hall
+            Vector3 c = track.Center; // at the first game's spot the world lines up with the scene
+            Place(c + new Vector3(0, 7.5f, -9.5f), c + Vector3.up * 0.2f, 70f);
             Shot("arcade_aerial");
-            Place(Eye + new Vector3(2.6f, 0.9f, -1.4f), HoverTrack.Center + Vector3.up * 0.6f, 74f);
+            Place(c + new Vector3(4.2f, 1.7f, -2.6f), c + new Vector3(-1f, 0.6f, 2.5f), 80f);
             Shot("arcade_side");
+            // Mid-hop with the comfort fade
+            var vignette = Object.FindAnyObjectByType<Vignette>(FindObjectsInactive.Include);
+            if (vignette != null)
+            {
+                arcade.PreviewBay(0);
+                Place(Eye, Eye + new Vector3(0, -0.2f, 1f), 90f);
+                vignette.Follow(cam.transform);
+                vignette.PreviewAmount(1f);
+                Shot("comfort_fade");
+                vignette.PreviewAmount(0f);
+            }
 
             foreach (var m in arcade.Machines)
             {
                 string id = m.config.id;
-                track.PreviewSelect(IndexOf(arcade, m));
+                arcade.PreviewBay(IndexOf(arcade, m));
                 var root = m.transform;
 
                 // Mid-transition dissolve, then the game environment, from your play spot

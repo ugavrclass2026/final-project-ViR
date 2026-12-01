@@ -11,21 +11,33 @@ namespace ViR
         WorldPanel welcome, confirm, game, returnConfirm;
         WorldPanel[] all;
 
-        const string SelectHint = "<color=#FFFFFF>Pinch right</color> · <color=#FFFFFF>A</color> · <color=#FFFFFF>E</color>";
-        const string BackHint = "<color=#FFFFFF>Pinch left</color> · <color=#FFFFFF>B</color> · <color=#FFFFFF>Esc</color>";
+        const string SelectHint = "<color=#FFFFFF>A</color> · <color=#FFFFFF>E</color>";
+        const string BackHint = "<color=#FFFFFF>Palm up: EXIT</color> · <color=#FFFFFF>B</color> · <color=#FFFFFF>Esc</color>";
+
+        /// <summary>Welcome's LET'S GO.</summary>
+        public PokeButton WelcomeGo { get; private set; }
+        /// <summary>Return prompt: leave the game / keep playing.</summary>
+        public PokeButton ReturnYes { get; private set; }
+        public PokeButton ReturnNo { get; private set; }
 
         public void Build(VisualKit kit)
         {
-            welcome = Make(kit, "WelcomePanel", Palette.Purple, 1.1f, 0.62f);
+            welcome = Make(kit, "WelcomePanel", Palette.Purple, 1.1f, 0.72f);
             confirm = Make(kit, "ConfirmPanel", Palette.Pink, 1.0f, 0.56f);
             game = Make(kit, "GamePanel", Palette.Cyan, 1.0f, 0.56f);
-            returnConfirm = Make(kit, "ReturnPanel", Palette.Warm, 0.9f, 0.42f);
+            returnConfirm = Make(kit, "ReturnPanel", Palette.Warm, 0.9f, 0.5f);
             all = new[] { welcome, confirm, game, returnConfirm };
 
             welcome.Set("WELCOME TO THE ViR ARCADE",
-                "Games ride the hover-track to you.\nPress < and > on the console to browse, then PLAY.\nPoint a controller and pull the trigger, or touch.\n\n<size=85%><color=#9BE7FF>Use your controllers: grip holds things.\nFloor wrong? Menu button > SETTINGS.</color></size>",
-                $"{SelectHint}   Let's go!");
-            returnConfirm.Set("BACK TO THE ARCADE?", "Your current game will end.", $"{SelectHint}  Yes      {BackHint}  Keep playing");
+                "Games hover around a big neon track. Get to one, stand on its PLAY SPOT, press PLAY.\n" +
+                "<color=#FFE45C>Move:</color> aim at the floor + quick pinch / trigger = hop.  Hold = glide.\n" +
+                "<color=#FFE45C>Ride:</color> the console's < > fly you to the next game.\n" +
+                "<size=85%><color=#9BE7FF>Press buttons: touch them, or aim + pinch / trigger.  Left palm up: menu.</color></size>",
+                $"{SelectHint}");
+            WelcomeGo = welcome.AddButton("LET'S GO!", 0f, Palette.Lemon, 0.3f);
+            returnConfirm.Set("BACK TO THE ARCADE?", "Your current game will end.", $"{SelectHint}  Yes      <color=#FFFFFF>B</color> · <color=#FFFFFF>Esc</color>  Keep playing");
+            ReturnYes = returnConfirm.AddButton("YES, LEAVE", -0.2f, Palette.Warm, 0.3f);
+            ReturnNo = returnConfirm.AddButton("KEEP PLAYING", 0.2f, Palette.Mint, 0.3f);
         }
 
         WorldPanel Make(VisualKit kit, string name, Color accent, float w, float h)

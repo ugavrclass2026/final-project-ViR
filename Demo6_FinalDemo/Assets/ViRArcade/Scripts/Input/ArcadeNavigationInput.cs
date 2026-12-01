@@ -5,7 +5,7 @@ namespace ViR
 {
     /// <summary>
     /// "Select" and "Back" for moving around the arcade, from any device:
-    ///   Select: E, Enter, Space, left mouse | Quest: A, X... (A / right trigger / left trigger)
+    ///   Select: E, Enter, Space, left mouse | Quest: A (the trigger aims and moves, see Locomotion)
     ///   Back:   Esc, Backspace, Q           | Quest: B, Y
     /// Uses Unity Input System XR bindings, so it works with OpenXR controllers without
     /// depending on any Meta SDK script.
@@ -26,8 +26,6 @@ namespace ViR
             select.AddBinding("<Keyboard>/space");
             select.AddBinding("<Mouse>/leftButton");
             select.AddBinding("<XRController>{RightHand}/primaryButton");   // A
-            select.AddBinding("<XRController>{RightHand}/triggerPressed");
-            select.AddBinding("<XRController>{LeftHand}/triggerPressed");
             select.AddBinding("<Gamepad>/buttonSouth");
 
             back = new InputAction("Back", InputActionType.Button);
@@ -43,28 +41,14 @@ namespace ViR
         void OnDisable() { select.Disable(); back.Disable(); }
 
         bool queuedSelect, queuedBack;
-        readonly bool[] pinchHeld = new bool[2];
 
+        // Hands don't use pinch shortcuts any more (pinch = move around the arcade). With hands you press
+        // buttons (touch or aim + pinch) and leave a game from the palm-up EXIT button (see PalmMenu).
         void Update()
         {
-            // Hand tracking: pinch with the right hand = select, with the left hand = back.
-            bool pinchSelect = PinchEdge(HandSide.Right), pinchBack = PinchEdge(HandSide.Left);
-            SelectPressed = select.WasPressedThisFrame() || queuedSelect || pinchSelect;
-            BackPressed = back.WasPressedThisFrame() || queuedBack || pinchBack;
+            SelectPressed = select.WasPressedThisFrame() || queuedSelect;
+            BackPressed = back.WasPressedThisFrame() || queuedBack;
             queuedSelect = queuedBack = false;
-        }
-
-        bool PinchEdge(HandSide side)
-        {
-            var ht = HandTracking.Instance;
-            if (ht == null || !DesktopRig.XRActive) return false;
-            var h = ht.Get(side);
-            int i = (int)side;
-            bool usable = h.tracked && !h.isController && !HandTracking.suppressMenuPinch;
-            bool down = usable && (pinchHeld[i] ? h.pinch > 0.5f : h.pinch > 0.85f);
-            bool edge = down && !pinchHeld[i];
-            pinchHeld[i] = down;
-            return edge;
         }
 
         /// <summary>Lets debug UI or other code fire inputs (e.g. on-screen buttons). Takes effect next frame.</summary>

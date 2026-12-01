@@ -13,6 +13,8 @@ namespace ViR
     {
         public TextMeshPro title, body, hints;
         public bool IsShown { get; private set; }
+        float height;
+        VisualKit kitRef;
 
         Coroutine anim;
 
@@ -22,6 +24,8 @@ namespace ViR
             var root = new GameObject(name);
             root.transform.SetParent(parent, false);
             var p = root.AddComponent<WorldPanel>();
+            p.height = height;
+            p.kitRef = kit;
 
             // Content faces -Z (toward a viewer standing on -Z). HeadFollower places it accordingly.
             VisualKit.Box(root.transform, "Card", new Vector3(0, 0, 0.01f), new Vector3(width, height, 0.01f),
@@ -45,6 +49,24 @@ namespace ViR
             return p;
         }
 
+        /// <summary>
+        /// A big pill button along the bottom of the panel: aim at it and pinch / pull the trigger, or touch it.
+        /// The hint line moves up above the buttons.
+        /// </summary>
+        public PokeButton AddButton(string text, float x, Color col, float width = 0.26f)
+        {
+            const EnvironmentId E = EnvironmentId.UI;
+            float y = -height * 0.5f + 0.075f;
+            var go = VisualKit.Primitive(PrimitiveType.Cylinder, transform, "Btn_" + text, new Vector3(x, y, -0.008f), new Vector3(width, 0.006f, 0.075f),
+                kitRef.Neon(col, E, 0.9f), Quaternion.Euler(90, 0, 0));
+            var b = go.AddComponent<PokeButton>();
+            b.radius = 0.06f;
+            b.label = VisualKit.Text(transform, text, new Vector3(x, y, -0.02f), 0.034f, Palette.Deep, width, true); // in front of the pill
+            hints.transform.localPosition = new Vector3(0, -height * 0.5f + 0.155f, -0.005f);
+            hints.fontSize *= 0.85f;
+            return b;
+        }
+
         public void Set(string titleText, string bodyText, string hintText)
         {
             title.text = titleText;
@@ -52,9 +74,16 @@ namespace ViR
             hints.text = hintText;
         }
 
+        /// <summary>Text draws after the glass card, from any viewing angle (otherwise the card can tint lower lines).</summary>
+        void TextOnTop()
+        {
+            foreach (var t in GetComponentsInChildren<TextMeshPro>(true)) t.sortingOrder = 2;
+        }
+
         public void Show()
         {
             if (IsShown) return;
+            TextOnTop();
             IsShown = true;
             gameObject.SetActive(true);
             Animate(1f);
@@ -63,6 +92,7 @@ namespace ViR
         /// <summary>No animation (used by editor previews).</summary>
         public void ShowImmediate()
         {
+            TextOnTop();
             IsShown = true;
             gameObject.SetActive(true);
             transform.localScale = Vector3.one;

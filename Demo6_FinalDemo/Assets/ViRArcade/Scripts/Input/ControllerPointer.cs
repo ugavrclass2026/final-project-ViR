@@ -3,12 +3,19 @@ using UnityEngine;
 namespace ViR
 {
     /// <summary>
-    /// Laser pointer from each Touch controller: aim at any button and pull the trigger to press it,
-    /// from anywhere in the room. The beam only appears while it's on a button (or faintly while
-    /// you hold the trigger), so it never clutters the view.
+    /// Pressing buttons, from any input:
+    ///   • Touch a button with your index fingertip (hand tracking).
+    ///   • Aim at it (controller, or a hand held out in front) and pull the trigger / pinch.
+    /// The beam only appears while it's on a button, so it never clutters the view. Hand aiming is off in
+    /// games (<see cref="HandRays"/>), where pinching grabs things.
+    /// Runs before Locomotion so a pinch on a button never also moves you.
     /// </summary>
+    [DefaultExecutionOrder(-50)]
     public class ControllerPointer : MonoBehaviour
     {
+        /// <summary>Aim-and-pinch with bare hands (menus and the arcade; off in games).</summary>
+        public static bool HandRays = true;
+
         public float maxDistance = 5f;
         readonly LineRenderer[] beams = new LineRenderer[2];
         readonly Transform[] dots = new Transform[2];
@@ -42,6 +49,8 @@ namespace ViR
             clickClip = ProceduralAudio.Confirm();
         }
 
+        readonly System.Collections.Generic.List<PokeButton> scratch = new System.Collections.Generic.List<PokeButton>();
+
         void Update()
         {
             var ht = HandTracking.Instance;
@@ -49,14 +58,26 @@ namespace ViR
             {
                 OnButton[h] = false;
                 if (beams[h] == null) continue;
-                if (ht == null || !ht.TryGetPointer((HandSide)h, out var ray)) { beams[h].enabled = false; dots[h].gameObject.SetActive(false); triggerHeld[h] = false; continue; }
-                var s = ht.Get((HandSide)h);
+                var s = ht != null ? ht.Get((HandSide)h) : default;
+
+                // Fingertip touch (hands): any visible button
+                if (s.tracked && !s.isController && DesktopRig.XRActive)
+                {
+                    scratch.Clear();
+                    scratch.AddRange(PokeButton.Active);
+                    foreach (var b in scratch)
+                        if (b != null && b.ignoreHand != h && b.Check(s.indexTip)) click.PlayOneShot(clickClip, 0.4f);
+                }
+
+                Ray ray = default;
+                bool aim = ht != null && (s.isController ? ht.TryGetPointer((HandSide)h, out ray) : HandRays && ht.TryGetAimRay((HandSide)h, out ray));
+                if (!aim) { beams[h].enabled = false; dots[h].gameObject.SetActive(false); triggerHeld[h] = false; continue; }
 
                 PokeButton best = null;
                 float bestT = maxDistance;
                 foreach (var b in PokeButton.Active)
                 {
-                    if (b == null || !b.isActiveAndEnabled) continue;
+                    if (b == null || !b.isActiveAndEnabled || (!s.isController && b.ignoreHand == h)) continue;
                     Vector3 to = b.transform.position - ray.origin;
                     float t = Vector3.Dot(to, ray.direction);
                     if (t < 0.05f || t > bestT) continue;
@@ -64,7 +85,7 @@ namespace ViR
                     if (miss < Mathf.Max(0.07f, b.radius * 1.4f)) { best = b; bestT = t; }
                 }
 
-                bool trigger = triggerHeld[h] ? s.pinch > 0.4f : s.pinch > 0.75f;
+                bool trigger = triggerHeld[h] ? s.pinch > 0.4f : s.pinch > (s.isController ? 0.75f : 0.85f);
                 bool pressedNow = trigger && !triggerHeld[h];
                 triggerHeld[h] = trigger;
 
@@ -82,16 +103,19 @@ namespace ViR
                     if (pressedNow && best.Press())
                     {
                         click.PlayOneShot(clickClip, 0.4f);
-                        var c = h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch;
-                        OVRInput.SetControllerVibration(0.4f, 0.4f, c);
-                        CancelInvoke(nameof(StopBuzz));
-                        Invoke(nameof(StopBuzz), 0.05f);
+                        if (s.isController)
+                        {
+                            var c = h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch;
+                            OVRInput.SetControllerVibration(0.4f, 0.4f, c);
+                            CancelInvoke(nameof(StopBuzz));
+                            Invoke(nameof(StopBuzz), 0.05f);
+                        }
                     }
                 }
                 else
                 {
                     dots[h].gameObject.SetActive(false);
-                    lr.enabled = trigger;
+                    lr.enabled = trigger && s.isController;
                     if (trigger)
                     {
                         lr.SetPosition(0, ray.origin);

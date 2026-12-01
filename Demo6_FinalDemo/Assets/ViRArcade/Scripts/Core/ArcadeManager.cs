@@ -8,8 +8,10 @@ namespace ViR
     /// <summary>
     /// Entry point. Put this on ONE empty GameObject in the scene and press Play.
     /// It builds the whole arcade around wherever the player is standing, then runs the flow:
-    ///   Welcome → Lobby (hover-track: ◀ PLAY ▶) → (transition) → InGame → ConfirmReturn → (transition) → Lobby
-    /// With a second headset in the room, the track, PLAY and exit are shared (see ArcadeSession).
+    ///   Welcome → Lobby (games spread around the hover-track; hop / glide / ride to one, PLAY)
+    ///   → (transition) → InGame → ConfirmReturn → (transition) → Lobby
+    /// Moving around shifts the arcade world (child of the origin), never the player's rig, so with a
+    /// second headset in the room both share one world: moves, PLAY and exit are synced (ArcadeSession).
     /// </summary>
     public class ArcadeManager : MonoBehaviour
     {
@@ -45,7 +47,13 @@ namespace ViR
         VisualKit kit;
         Transform origin;
         ArcadeUIManager ui;
-        Teleport teleport;
+        Locomotion move;
+        PalmMenu palm;
+        Transform world;
+        ushort worldSeq, peerWorldSeq;
+        float lastWorldSend;
+        bool worldDirty;
+        const byte WorldChannel = 2;
         GameManager games;
         AudioSource sfx;
         AudioClip chime, confirmClip, backClip;
@@ -136,13 +144,14 @@ namespace ViR
             origin = new GameObject("ArcadeOrigin").transform;
             origin.SetParent(transform, false);
             origin.SetPositionAndRotation(new Vector3(head.x, 0, head.z), Quaternion.LookRotation(fwd.normalized));
+            // Everything you see lives under the world, which moves when you hop / glide / ride.
+            world = new GameObject("ArcadeWorld").transform;
+            world.SetParent(origin, false);
 
             if (GetComponent<HandTracking>() == null) gameObject.AddComponent<HandTracking>();
             gameObject.AddComponent<HandOutline>().Build(kit); // see your hands: where to grab and poke
             Nav = gameObject.AddComponent<ArcadeNavigationInput>();
-            gameObject.AddComponent<ControllerPointer>().Build(kit); // aim + trigger presses any button
-            teleport = gameObject.AddComponent<Teleport>();
-            teleport.Build(kit, origin);
+            gameObject.AddComponent<ControllerPointer>().Build(kit); // touch, or aim + trigger / pinch, presses any button
             games = gameObject.AddComponent<GameManager>();
             Environments = gameObject.AddComponent<EnvironmentManager>();
 
@@ -154,9 +163,9 @@ namespace ViR
             backClip = ProceduralAudio.Back();
 
             // Main arcade environment (decor + all cabinets)
-            var arcade = MakeEnvRoot(EnvironmentId.Arcade, origin, ProceduralAudio.ArcadeAmbience(), 0.3f,
+            var arcade = MakeEnvRoot(EnvironmentId.Arcade, world, ProceduralAudio.ArcadeAmbience(), 0.3f,
                 new Color(1.0f, 0.92f, 1.1f), new Color(0.35f, 0.22f, 0.6f));
-            EnvironmentBuilders.BuildArcade(kit, arcade.transform);
+            EnvironmentBuilders.BuildArcade(kit, arcade.transform, HoverTrack.CenterFor(machines), HoverTrack.Radius, machines.Count);
 
             var machineGroup = VisualKit.Group(arcade.transform, "Machines");
             foreach (var cfg in machines)
@@ -170,30 +179,36 @@ namespace ViR
             }
             Track = arcade.gameObject.AddComponent<HoverTrack>();
             Track.Build(kit, arcade.transform, machineViews);
-            Track.LocalSelectionChanged += i => Session?.Send(AirHockey.AirHockeyNet.EventKind.TrackSelect, (byte)i);
             Track.PlayPressed += OnPlayPressed;
+            Track.RideRequested += i => { if (Current == State.Lobby) move.StartRide(Track.SpotOf(i)); };
 
-            // One game environment per machine, anchored to that machine's station
-            foreach (var cfg in machines)
+            move = gameObject.AddComponent<Locomotion>();
+            var spotList = HoverTrack.Spots(machines);
+            move.Build(kit, origin, world, () => spotList, Track.Center, HoverTrack.Radius + 1.6f);
+            move.WorldMoved += _ => worldDirty = true;
+
+            // One game environment per machine, built around where that machine hovers
+            for (int mi = 0; mi < machines.Count; mi++)
             {
+                var cfg = machines[mi];
                 if (Environments.Get(cfg.environment) != null) continue;
                 EnvironmentRoot env;
                 if (cfg.environment == EnvironmentId.Dance)
                 {
-                    env = MakeEnvRoot(EnvironmentId.Dance, origin, ProceduralAudio.DanceBeat(), 0.35f,
+                    env = MakeEnvRoot(EnvironmentId.Dance, world, ProceduralAudio.DanceBeat(), 0.35f,
                         new Color(1.1f, 0.85f, 1.15f), new Color(0.4f, 0.1f, 0.5f));
                     gameStations[cfg.id] = EnvironmentBuilders.BuildDance(kit, env.transform);
                 }
                 else if (cfg.environment == EnvironmentId.Claw)
                 {
-                    env = MakeEnvRoot(EnvironmentId.Claw, origin, ProceduralAudio.ClawMusic(), 0.3f,
+                    env = MakeEnvRoot(EnvironmentId.Claw, world, ProceduralAudio.ClawMusic(), 0.3f,
                         new Color(1.15f, 1.0f, 0.85f), new Color(0.55f, 0.3f, 0.25f));
                     EnvironmentBuilders.BuildClaw(kit, env.transform);
                     gameStations[cfg.id] = env.transform;
                 }
                 else if (cfg.environment == EnvironmentId.ZapAZorb)
                 {
-                    env = MakeEnvRoot(EnvironmentId.ZapAZorb, origin, null, 0f,
+                    env = MakeEnvRoot(EnvironmentId.ZapAZorb, world, null, 0f,
                         new Color(0.95f, 1.1f, 1.0f), new Color(0.2f, 0.35f, 0.25f));
                     var saucer = Zorb.ZorbArena.Build(kit, env.transform, new Zorb.ZorbSpec(), out var rivalSaucer);
                     var zgame = env.gameObject.AddComponent<Zorb.ZorbGame>();
@@ -205,7 +220,7 @@ namespace ViR
                 }
                 else if (cfg.environment == EnvironmentId.AirHockey)
                 {
-                    env = MakeEnvRoot(EnvironmentId.AirHockey, origin, null, 0f,
+                    env = MakeEnvRoot(EnvironmentId.AirHockey, world, null, 0f,
                         new Color(0.95f, 1.0f, 1.15f), new Color(0.2f, 0.25f, 0.55f));
                     var table = AirHockey.AirHockeyArena.Build(kit, env.transform, new AirHockey.TableSpec());
                     var game = env.gameObject.AddComponent<AirHockey.AirHockeyGame>();
@@ -214,8 +229,8 @@ namespace ViR
                     gameStations[cfg.id] = env.transform;
                 }
                 else continue;
-                // Each game's world forms around the play spot, facing you (like the machine in the play zone).
-                var pose = HoverTrack.PlayPose(cfg);
+                // Each game's world forms around its machine, facing its play spot.
+                var pose = Track.MachinePoseOf(mi);
                 env.transform.SetLocalPositionAndRotation(pose.position, pose.rotation);
             }
 
@@ -224,7 +239,18 @@ namespace ViR
             uiRoot.SetParent(transform, false);
             ui = uiRoot.gameObject.AddComponent<ArcadeUIManager>();
             ui.Build(kit);
-            uiRoot.gameObject.AddComponent<SettingsMenu>().Build(kit, origin); // volume + floor height, saved
+            ui.WelcomeGo.Pressed += () => { if (Current == State.Welcome) LeaveWelcome(); };
+            ui.ReturnYes.Pressed += () => { if (Current == State.ConfirmReturn) StartCoroutine(ReturnToArcade(share: true)); };
+            ui.ReturnNo.Pressed += KeepPlaying;
+            var settings = uiRoot.gameObject.AddComponent<SettingsMenu>();
+            settings.Build(kit, origin); // volume, floor height, movement; saved
+            palm = uiRoot.gameObject.AddComponent<PalmMenu>();
+            palm.Build(kit);
+            palm.Pressed += () =>
+            {
+                if (Current == State.InGame) OnGameRequestsExit();
+                else if (Current == State.Lobby || Current == State.Welcome) { if (settings.IsOpen) settings.Close(); else settings.Open(); }
+            };
             var burst = kit.Burst(transform, "TransitionBurst", Palette.Pink, Palette.Cyan);
             Environments.Init(burst, sfx);
 
@@ -237,10 +263,11 @@ namespace ViR
             {
                 Session = new ArcadeSession(origin);
                 Session.EventReceived += OnSessionEvent;
+                Session.DataReceived += OnSessionData;
                 Session.PeerJoined += () =>
                 {
-                    teleport.ResetToHome(); // your virtual spot must match your real body now
-                    if (Session.IsHost) Session.Send(AirHockey.AirHockeyNet.EventKind.TrackSelect, (byte)Track.Selected);
+                    // The host's arcade wins: the joiner jumps to where the host has moved it.
+                    if (Session.IsHost) { worldDirty = true; lastWorldSend = -1f; }
                 };
             }
         }
@@ -285,13 +312,36 @@ namespace ViR
         {
             Current = s;
             if (Track != null) Track.SetControlsEnabled(s == State.Lobby);
+            if (move != null) move.InputEnabled = s == State.Lobby;
+            ControllerPointer.HandRays = s != State.InGame;   // in games, pinch grabs things
+            if (palm != null) palm.SetLabel(s == State.InGame ? "EXIT" : s == State.Lobby || s == State.Welcome ? "SETTINGS" : "");
         }
 
-        void OnPlayPressed()
+        /// <summary>Games give the host (first headset in the arcade) the main spot, so the host lines up on it.</summary>
+        bool HostOrSolo => Session == null || !Session.Connected || Session.IsHost;
+
+        void LeaveWelcome()
         {
-            if (Current != State.Lobby) return;
-            Session?.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)Track.Selected);
-            StartCoroutine(EnterGame(machineViews[Track.Selected]));
+            sfx.PlayOneShot(confirmClip, 0.6f);
+            ui.HideAll();
+            SetState(State.Lobby);
+        }
+
+        void KeepPlaying()
+        {
+            if (Current != State.ConfirmReturn) return;
+            sfx.PlayOneShot(backClip, 0.6f);
+            ui.HideAll();
+            games.SetPaused(false);
+            SetState(State.InGame);
+        }
+
+        void OnPlayPressed(int bay)
+        {
+            if (Current != State.Lobby || bay < 0 || bay >= machineViews.Count) return;
+            SendWorldNow(); // the friend lines up with you before the game forms
+            Session?.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)bay);
+            StartCoroutine(EnterGame(bay, snap: HostOrSolo));
         }
 
         /// <summary>The other headset browsed, pressed PLAY, or left a game: do the same here.</summary>
@@ -299,14 +349,10 @@ namespace ViR
         {
             switch (e.kind)
             {
-                case AirHockey.AirHockeyNet.EventKind.TrackSelect:
-                    if (Current == State.Lobby || Current == State.Welcome) Track.Select(e.a, animate: Current == State.Lobby);
-                    break;
                 case AirHockey.AirHockeyNet.EventKind.Play:
                     if (Current == State.Welcome) { ui.HideAll(); SetState(State.Lobby); }
                     if (Current != State.Lobby || e.a >= machineViews.Count) break;
-                    Track.Select(e.a, animate: false);
-                    StartCoroutine(EnterGame(machineViews[e.a]));
+                    StartCoroutine(EnterGame(e.a, snap: HostOrSolo)); // the host lines up on the spot; the friend follows
                     break;
                 case AirHockey.AirHockeyNet.EventKind.ExitToArcade:
                     if (Current == State.InGame || Current == State.ConfirmReturn) StartCoroutine(ReturnToArcade(share: false));
@@ -314,30 +360,63 @@ namespace ViR
             }
         }
 
+        // ---------------------------------------------------------------- shared world (channel 2)
+
+        void SendWorld()
+        {
+            if (Session == null || !Session.Connected || move == null) return;
+            bool heartbeat = Time.unscaledTime - lastWorldSend > 1f;
+            if (!(worldDirty && Time.unscaledTime - lastWorldSend > 0.05f) && !heartbeat) return;
+            SendWorldNow();
+        }
+
+        void SendWorldNow()
+        {
+            if (Session == null || !Session.Connected || move == null) return;
+            worldDirty = false;
+            lastWorldSend = Time.unscaledTime;
+            var p = move.WorldPose;
+            using var ms = new System.IO.MemoryStream(16);
+            using var w = new System.IO.BinaryWriter(ms);
+            w.Write(++worldSeq);
+            w.Write(p.position.x);
+            w.Write(p.position.z);
+            w.Write(p.rotation.eulerAngles.y);
+            Session.SendData(WorldChannel, ms.ToArray());
+        }
+
+        void OnSessionData(byte channel, byte[] data)
+        {
+            if (channel != WorldChannel || data.Length < 14 || move == null) return;
+            using var r = new System.IO.BinaryReader(new System.IO.MemoryStream(data));
+            ushort seq = r.ReadUInt16();
+            if ((short)(seq - peerWorldSeq) <= 0 && peerWorldSeq != 0) return; // old or repeated packet
+            peerWorldSeq = seq;
+            if (worldDirty && Time.unscaledTime - lastWorldSend < 0.3f) return; // we're moving right now: ours wins
+            var pose = new Pose(new Vector3(r.ReadSingle(), 0, r.ReadSingle()), Quaternion.Euler(0, r.ReadSingle(), 0));
+            if (Current == State.Lobby || Current == State.Welcome) move.FollowPeer(pose);
+            else move.SetWorldImmediate(pose);
+        }
+
         void UpdateLobbyStatus()
         {
             bool together = Session != null && Session.Connected;
-            if (teleport != null) teleport.Allowed = !together;
-            string move = !DesktopRig.XRActive ? "Arrow keys browse, Enter plays."
-                : together ? "Teleport is off while playing together: walk to your spot."
-                : "Push a thumbstick forward to teleport.";
-            if (teleport != null && teleport.TriedWhileLocked) move = "<color=#FF6080>Teleport is off while playing together.</color>";
-            Track.SetStatus((Session != null ? Session.Status : "") + "\n" + move);
+            string hint = !DesktopRig.XRActive ? "Arrow keys ride, Enter plays, WASD walks."
+                : GameSettings.MoveMode == (int)Locomotion.Mode.Off ? "Moving is off (Settings). < > still ride."
+                : together ? "Move and you both move. Walk to your side of the game."
+                : "Aim at the floor: quick pinch hops, hold glides.";
+            Track.SetStatus((Session != null ? Session.Status : "") + "\n" + hint);
         }
 
         void Update()
         {
             if (Nav == null) return;
             Session?.Update();
+            SendWorld();
             switch (Current)
             {
                 case State.Welcome:
-                    if (Nav.SelectPressed)
-                    {
-                        sfx.PlayOneShot(confirmClip, 0.6f);
-                        ui.HideAll();
-                        SetState(State.Lobby);
-                    }
+                    if (Nav.SelectPressed) LeaveWelcome();
                     break;
 
                 case State.Lobby:
@@ -350,12 +429,7 @@ namespace ViR
 
                 case State.ConfirmReturn:
                     if (Nav.SelectPressed) StartCoroutine(ReturnToArcade(share: true));
-                    else if (Nav.BackPressed)
-                    {
-                        sfx.PlayOneShot(backClip, 0.6f);
-                        games.SetPaused(false);
-                        SetState(State.InGame);
-                    }
+                    else if (Nav.BackPressed) KeepPlaying();
                     break;
             }
         }
@@ -366,12 +440,15 @@ namespace ViR
         public static float StandDistance(MachineConfig m) =>
             m.style == CabinetStyle.AirHockey ? new AirHockey.TableSpec().HalfLength + 0.45f : m.style == CabinetStyle.ZapAZorb ? 0.85f : 0.75f;
 
-        IEnumerator EnterGame(ArcadeMachineInteraction machine)
+        IEnumerator EnterGame(int bay, bool snap)
         {
+            var machine = machineViews[bay];
             SetState(State.Transitioning);
             sfx.PlayOneShot(confirmClip, 0.7f);
             ui.HideAll();
-            teleport.ResetToHome(); // games are played from the play spot
+            // Line up exactly on the play spot, facing the game (shared, so a friend lines up too).
+            if (snap && DesktopRig.XRActive) yield return move.RideTo(Track.SpotOf(bay), 0.35f);
+            SendWorldNow();
             yield return machine.PowerUp();
             yield return Environments.TransitionTo(machine.config.environment, PlayerFloor);
 
@@ -408,11 +485,18 @@ namespace ViR
 
         // ---------------------------------------------------------------- debug hooks
 
-        /// <summary>Debug panel / editor: press PLAY on the selected game.</summary>
+        /// <summary>Debug panel / editor: press PLAY on the game you're at (or the nearest one).</summary>
         public void DebugPlay()
         {
             if (Current == State.Welcome) { ui.HideAll(); SetState(State.Lobby); }
-            OnPlayPressed();
+            OnPlayPressed(Track.Current >= 0 ? Track.Current : Track.Nearest);
+        }
+
+        /// <summary>Editor previews: move the world so you stand on a game's play spot (eye at the origin, facing +Z).</summary>
+        public void PreviewBay(int bay)
+        {
+            move.SetWorldImmediate(Locomotion.Align(Track.SpotOf(bay), Vector3.zero, 0f));
+            Track.PreviewAt(bay);
         }
     }
 }

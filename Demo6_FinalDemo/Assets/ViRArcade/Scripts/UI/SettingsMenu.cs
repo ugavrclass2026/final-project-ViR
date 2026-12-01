@@ -9,23 +9,37 @@ namespace ViR
     public static class GameSettings
     {
         const string VolumeKey = "ViR.Volume", FloorKey = "ViR.FloorOffset", MuteKey = "ViR.Muted";
+        const string MoveKey = "ViR.MoveMode", SpeedKey = "ViR.MoveSpeed", FadeKey = "ViR.ComfortFade";
 
         public static float Volume { get; private set; } = 0.8f;
         public static bool Muted { get; private set; }
         /// <summary>Height of the virtual floor in tracking space (m). 0 = Meta's floor.</summary>
         public static float FloorOffset { get; private set; }
+        /// <summary>How you get around: 0 glide + hop, 1 hop only, 2 off (see Locomotion.Mode).</summary>
+        public static int MoveMode { get; private set; }
+        /// <summary>Glide speed: 0 slow, 1 normal, 2 fast.</summary>
+        public static int MoveSpeed { get; private set; } = 1;
+        /// <summary>Darken the edge of your view while moving (helps with motion sickness).</summary>
+        public static bool ComfortFade { get; private set; } = true;
 
         public static void Load()
         {
             Volume = PlayerPrefs.GetFloat(VolumeKey, 0.8f);
             Muted = PlayerPrefs.GetInt(MuteKey, 0) == 1;
             FloorOffset = PlayerPrefs.GetFloat(FloorKey, 0f);
+            MoveMode = Mathf.Clamp(PlayerPrefs.GetInt(MoveKey, 0), 0, 2);
+            MoveSpeed = Mathf.Clamp(PlayerPrefs.GetInt(SpeedKey, 1), 0, 2);
+            ComfortFade = PlayerPrefs.GetInt(FadeKey, 1) == 1;
             ApplyAudio();
         }
 
         public static void SetVolume(float v) { Volume = Mathf.Clamp01(v); Muted = false; Save(); ApplyAudio(); }
         public static void SetMuted(bool m) { Muted = m; Save(); ApplyAudio(); }
         public static void SetFloor(float y) { FloorOffset = Mathf.Clamp(y, -0.6f, 0.6f); Save(); }
+        public static void SetMoveMode(int m) { MoveMode = (m % 3 + 3) % 3; Save(); }
+        public static void SetMoveSpeed(int v) { MoveSpeed = Mathf.Clamp(v, 0, 2); Save(); }
+        public static void SetComfortFade(bool on) { ComfortFade = on; Save(); }
+        public static void ResetMovement() { MoveMode = 0; MoveSpeed = 1; ComfortFade = true; Save(); }
 
         static void ApplyAudio() => AudioListener.volume = Muted ? 0f : Volume;
 
@@ -34,14 +48,18 @@ namespace ViR
             PlayerPrefs.SetFloat(VolumeKey, Volume);
             PlayerPrefs.SetInt(MuteKey, Muted ? 1 : 0);
             PlayerPrefs.SetFloat(FloorKey, FloorOffset);
+            PlayerPrefs.SetInt(MoveKey, MoveMode);
+            PlayerPrefs.SetInt(SpeedKey, MoveSpeed);
+            PlayerPrefs.SetInt(FadeKey, ComfortFade ? 1 : 0);
             PlayerPrefs.Save();
         }
     }
 
     /// <summary>
-    /// Settings panel you poke with a fingertip (or a controller tip): volume, mute, world height and
-    /// "set floor" (touch the real floor and hold still). Opens from the gear by your left hip (hold your
-    /// finger on it for half a second), the controller's menu button, or F2.
+    /// Settings panel you poke with a fingertip (or aim + pinch / trigger): volume, mute, world height,
+    /// "set floor" (touch the real floor and hold still), and how you move (glide + hop / hop only / off,
+    /// glide speed, comfort fade). Opens from the gear by your left hip (hold your finger on it for half a
+    /// second), the palm-up SETTINGS button, the controller's menu button, or F2.
     /// </summary>
     public class SettingsMenu : MonoBehaviour
     {
@@ -49,8 +67,13 @@ namespace ViR
         public Transform worldRoot;
 
         WorldPanel panel;
-        TextMeshPro volumeText, heightText, statusText;
-        PokeButton volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close;
+        TextMeshPro volumeText, heightText, statusText, moveText, speedText, fadeText;
+        PokeButton volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, movePrev, moveNext, speedDown, speedUp, fadeOff, fadeOn;
+        PokeButton[] all;
+        static SettingsMenu instance;
+
+        /// <summary>The settings panel is open (movement pauses so your pinches go to the panel).</summary>
+        public static bool AnyOpen => instance != null && instance.IsOpen;
         Transform gear;
         float gearDwell, calibrateUntil, stillSince;
         Vector3 lastTip;
@@ -62,42 +85,66 @@ namespace ViR
         public void Build(VisualKit kit, Transform world)
         {
             worldRoot = world;
+            instance = this;
             GameSettings.Load();
             ApplyFloor();
 
             const EnvironmentId E = EnvironmentId.UI;
-            panel = WorldPanel.Create(kit, transform, "SettingsPanel", Palette.Mint, 0.62f, 0.6f);
+            panel = WorldPanel.Create(kit, transform, "SettingsPanel", Palette.Mint, 0.62f, 0.88f);
             var follow = panel.gameObject.AddComponent<HeadFollower>();
-            follow.distance = 0.5f;        // within arm's reach, so you can poke it
-            follow.heightOffset = -0.3f;
+            follow.distance = 0.6f;        // within arm's reach, so you can poke it (or aim + pinch)
+            follow.heightOffset = -0.2f;
             panel.Set("SETTINGS", "", "");
             panel.body.gameObject.SetActive(false);
             var p = panel.transform;
             // Solid backing: readable against the busy arcade behind it
-            VisualKit.Box(p, "Backing", new Vector3(0, 0, 0.016f), new Vector3(0.6f, 0.58f, 0.004f), kit.Surface(Palette.Deep, Color.black, E, 0.3f, Palette.Mint));
+            VisualKit.Box(p, "Backing", new Vector3(0, 0, 0.016f), new Vector3(0.6f, 0.86f, 0.004f), kit.Surface(Palette.Deep, Color.black, E, 0.3f, Palette.Mint));
 
-            Label(kit, p, "VOLUME", new Vector2(-0.2f, 0.13f));
-            volDown = Button(kit, p, "-", new Vector2(0.02f, 0.13f), Palette.Cyan);
-            volumeText = Value(kit, p, new Vector2(0.13f, 0.13f));
-            volUp = Button(kit, p, "+", new Vector2(0.24f, 0.13f), Palette.Cyan);
+            Label(kit, p, "VOLUME", new Vector2(-0.2f, 0.28f));
+            volDown = Button(kit, p, "-", new Vector2(0.02f, 0.28f), Palette.Cyan);
+            volumeText = Value(kit, p, new Vector2(0.13f, 0.28f));
+            volUp = Button(kit, p, "+", new Vector2(0.24f, 0.28f), Palette.Cyan);
 
-            Label(kit, p, "HEIGHT", new Vector2(-0.2f, 0.02f));
-            heightDown = Button(kit, p, "DOWN", new Vector2(0.02f, 0.02f), Palette.Pink);
-            heightText = Value(kit, p, new Vector2(0.13f, 0.02f));
-            heightUp = Button(kit, p, "UP", new Vector2(0.24f, 0.02f), Palette.Pink);
+            Label(kit, p, "HEIGHT", new Vector2(-0.2f, 0.18f));
+            heightDown = Button(kit, p, "DOWN", new Vector2(0.02f, 0.18f), Palette.Pink);
+            heightText = Value(kit, p, new Vector2(0.13f, 0.18f));
+            heightUp = Button(kit, p, "UP", new Vector2(0.24f, 0.18f), Palette.Pink);
 
-            setFloor = Button(kit, p, "SET FLOOR", new Vector2(-0.17f, -0.09f), Palette.Lemon);
-            mute = Button(kit, p, "MUTE", new Vector2(0.02f, -0.09f), Palette.Purple);
-            reset = Button(kit, p, "RESET", new Vector2(0.2f, -0.09f), Palette.Warm);
-            close = Button(kit, p, "CLOSE", new Vector2(0f, -0.2f), Palette.Mint);
-            statusText = VisualKit.Text(p, "", new Vector3(0, -0.265f, -0.006f), 0.022f, Palette.Cream, 0.58f, false);
+            Label(kit, p, "MOVE", new Vector2(-0.2f, 0.08f));
+            movePrev = Button(kit, p, "<", new Vector2(0.02f, 0.08f), Palette.Lemon);
+            moveText = Value(kit, p, new Vector2(0.13f, 0.08f));
+            moveNext = Button(kit, p, ">", new Vector2(0.24f, 0.08f), Palette.Lemon);
+
+            Label(kit, p, "SPEED", new Vector2(-0.2f, -0.02f));
+            speedDown = Button(kit, p, "-", new Vector2(0.02f, -0.02f), Palette.Cyan);
+            speedText = Value(kit, p, new Vector2(0.13f, -0.02f));
+            speedUp = Button(kit, p, "+", new Vector2(0.24f, -0.02f), Palette.Cyan);
+
+            Label(kit, p, "COMFORT\nFADE", new Vector2(-0.2f, -0.12f));
+            fadeOff = Button(kit, p, "OFF", new Vector2(0.02f, -0.12f), Palette.Purple);
+            fadeText = Value(kit, p, new Vector2(0.13f, -0.12f));
+            fadeOn = Button(kit, p, "ON", new Vector2(0.24f, -0.12f), Palette.Purple);
+
+            setFloor = Button(kit, p, "SET FLOOR", new Vector2(-0.17f, -0.23f), Palette.Lemon);
+            mute = Button(kit, p, "MUTE", new Vector2(0.02f, -0.23f), Palette.Purple);
+            reset = Button(kit, p, "RESET", new Vector2(0.2f, -0.23f), Palette.Warm);
+            close = Button(kit, p, "CLOSE", new Vector2(0f, -0.33f), Palette.Mint);
+            statusText = VisualKit.Text(p, "", new Vector3(0, -0.395f, -0.006f), 0.022f, Palette.Cream, 0.58f, false);
+            all = new[] { volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, movePrev, moveNext, speedDown, speedUp, fadeOff, fadeOn };
 
             volDown.Pressed += () => GameSettings.SetVolume(GameSettings.Volume - 0.1f);
             volUp.Pressed += () => GameSettings.SetVolume(GameSettings.Volume + 0.1f);
             mute.Pressed += () => GameSettings.SetMuted(!GameSettings.Muted);
             heightDown.Pressed += () => { GameSettings.SetFloor(GameSettings.FloorOffset - 0.02f); ApplyFloor(); };
             heightUp.Pressed += () => { GameSettings.SetFloor(GameSettings.FloorOffset + 0.02f); ApplyFloor(); };
-            reset.Pressed += () => { GameSettings.SetFloor(0f); GameSettings.SetVolume(0.8f); ApplyFloor(); };
+            reset.Pressed += () => { GameSettings.SetFloor(0f); GameSettings.SetVolume(0.8f); GameSettings.ResetMovement(); ApplyFloor(); };
+            movePrev.Pressed += () => GameSettings.SetMoveMode(GameSettings.MoveMode - 1);
+            moveNext.Pressed += () => GameSettings.SetMoveMode(GameSettings.MoveMode + 1);
+            speedDown.Pressed += () => GameSettings.SetMoveSpeed(GameSettings.MoveSpeed - 1);
+            speedUp.Pressed += () => GameSettings.SetMoveSpeed(GameSettings.MoveSpeed + 1);
+            fadeOff.Pressed += () => GameSettings.SetComfortFade(false);
+            fadeOn.Pressed += () => GameSettings.SetComfortFade(true);
+            foreach (var b in all) b.Pressed += Refresh; // pointer presses update the values too
             setFloor.Pressed += StartFloorCalibration;
             close.Pressed += Close;
 
@@ -113,8 +160,17 @@ namespace ViR
         void Label(VisualKit kit, Transform p, string text, Vector2 at) =>
             VisualKit.Text(p, text, new Vector3(at.x, at.y, -0.006f), 0.028f, Palette.White, 0.2f, true);
 
-        TextMeshPro Value(VisualKit kit, Transform p, Vector2 at) =>
-            VisualKit.Text(p, "", new Vector3(at.x, at.y, -0.006f), 0.026f, Palette.Lemon, 0.14f, true);
+        TextMeshPro Value(VisualKit kit, Transform p, Vector2 at)
+        {
+            var t = VisualKit.Text(p, "", new Vector3(at.x, at.y, -0.006f), 0.026f, Palette.Lemon, 0.15f, true);
+            // Long values ("GLIDE + HOP") shrink to fit between the buttons instead of wrapping.
+            t.textWrappingMode = TextWrappingModes.NoWrap;
+            t.enableAutoSizing = true;
+            t.fontSizeMax = t.fontSize;
+            t.fontSizeMin = t.fontSize * 0.45f;
+            t.rectTransform.sizeDelta = new Vector2(0.15f, 0.05f);
+            return t;
+        }
 
         PokeButton Button(VisualKit kit, Transform p, string text, Vector2 at, Color col)
         {
@@ -161,6 +217,9 @@ namespace ViR
             volumeText.text = GameSettings.Muted ? "MUTED" : $"{Mathf.RoundToInt(GameSettings.Volume * 100)}%";
             float cm = GameSettings.FloorOffset * 100f;
             heightText.text = $"{(cm >= 0 ? "+" : "")}{cm:0} cm";
+            moveText.text = Locomotion.ModeNames[GameSettings.MoveMode];
+            speedText.text = Locomotion.SpeedNames[GameSettings.MoveSpeed];
+            fadeText.text = GameSettings.ComfortFade ? "ON" : "OFF";
             if (!calibrating) statusText.text = "Floor wrong? Touch SET FLOOR, then touch the floor.";
         }
 
@@ -192,8 +251,7 @@ namespace ViR
                 }
 
                 if (!IsOpen) continue;
-                foreach (var b in new[] { volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close })
-                    if (b.Check(tip)) Refresh();
+                foreach (var b in all) b.Check(tip);
 
                 if (calibrating) Calibrate(tip);
             }

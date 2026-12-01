@@ -23,15 +23,15 @@ namespace ViR
             GUILayout.Label($"ViR Arcade   state: {arcade.Current}");
             var s = arcade.Session;
             GUILayout.Label(s == null ? "Session: none" : $"Session: {s.role}{(s.Connected ? " (connected)" : "")}");
-            var m = arcade.Machines[arcade.Track.Selected].config;
-            GUILayout.Label($"On the track: {m.displayName}");
+            int at = arcade.Track.Current;
+            GUILayout.Label(at >= 0 ? $"At: {arcade.Machines[at].config.displayName}" : $"Nearest: {arcade.Machines[arcade.Track.Nearest].config.displayName}");
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("<")) arcade.Track.Step(-1);
             if (GUILayout.Button("PLAY")) arcade.DebugPlay();
             if (GUILayout.Button(">")) arcade.Track.Step(+1);
             GUILayout.EndHorizontal();
             if (GUILayout.Button("Back (Esc)")) arcade.Nav.Simulate(false, true);
-            GUILayout.Label("Arrows browse · Enter plays · F1 hides");
+            GUILayout.Label("Arrows ride · Enter plays · WASD walks · F1 hides");
             GUILayout.EndArea();
         }
     }

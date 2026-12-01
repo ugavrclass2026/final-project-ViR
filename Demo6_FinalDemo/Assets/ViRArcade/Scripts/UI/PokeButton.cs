@@ -6,8 +6,8 @@ using UnityEngine;
 namespace ViR
 {
     /// <summary>
-    /// A glowing pad. Press it by touching it with a fingertip, or from anywhere by pointing a controller
-    /// at it and pulling the trigger (see <see cref="ControllerPointer"/>). It grows while aimed at.
+    /// A glowing pad. Press it by touching it with a fingertip, or from anywhere by aiming at it (controller
+    /// or hand) and pulling the trigger / pinching (see <see cref="ControllerPointer"/>). It grows while aimed at.
     /// </summary>
     public class PokeButton : MonoBehaviour
     {
@@ -16,6 +16,8 @@ namespace ViR
 
         public TextMeshPro label;
         public float radius = 0.055f;
+        /// <summary>A hand (0 left, 1 right) whose fingertip never presses this (e.g. the palm menu over that hand).</summary>
+        public int ignoreHand = -1;
         public event Action Pressed;
         float cooldownUntil;
         Vector3 restScale;

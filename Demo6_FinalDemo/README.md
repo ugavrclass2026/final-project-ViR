@@ -45,31 +45,45 @@ rises with puck speed, and an arena horn.
 
 ## How it works
 
-**Use your Quest controllers.** Squeeze **grip** to hold things (mallets jump into your hand), pull the
-**trigger** to press any button you point at (a laser shows what you're aiming at), and feel a rumble on every
-hit. Hand tracking still works for touching buttons.
+**Controllers or hands.** With controllers, squeeze **grip** to hold things (mallets jump into your hand),
+pull the **trigger** to press any button you point at, and feel a rumble on every hit. With bare hands,
+touch buttons with a fingertip, or hold your hand out, aim and **pinch**.
 
-**The hover-track.** The machines float on a neon monorail loop around you. Press **<** / **>** on the console
-at your left hand (or flick a thumbstick left/right) and the track glides the next game onto your **play
-spot**; press **PLAY** and the room transforms into that game. You never have to walk to a machine.
+**The arcade.** The games hover around a big neon track loop, spread out with room around each one. Every
+game has a glowing **PLAY SPOT** on the floor and a console at your left hand: **PLAY** starts the game,
+**<** / **>** ride the track to the previous / next game (you fly there and land facing it). You start on
+the first game's spot.
 
-**Teleport (solo).** Push a thumbstick forward to aim a glowing arc, release to jump. Landing near the play
-spot snaps you onto it. Teleport switches off while two headsets share the room, so your virtual position
-always matches your real body.
+**Moving around.** Aim at the floor (hold a hand out in front, or point a controller) and a glowing arc
+shows where you'd land.
+- **Quick pinch / trigger tap = hop** there. Near a game's play spot you land right on it, facing the game.
+- **Pinch and hold / hold the trigger = glide** where you point; reach further out to go faster. Let go to stop.
+- Thumbstick forward, aim, release also hops; flicking a thumbstick left/right rides the track.
+- A soft dark edge (comfort fade) appears while you move, to help with motion sickness.
+- Moving is only on in the arcade, not in games (your hands are busy there).
+
+**Menu on your palm.** Turn your left palm up toward your face and a button floats above it: **SETTINGS**
+in the arcade, **EXIT** in a game. Poke it with your right finger. Controllers use **B** (exit) and the menu
+button (settings).
+
+**Settings.** Volume, height / set floor, and movement: **MOVE** (glide + hop, hop only, off), glide
+**SPEED** (slow, normal, fast) and **COMFORT FADE** (on/off). Saved on the headset.
 
 **Playing together.** Two Quests in the same room find each other when the arcade starts and line their
-arcades up through a shared spatial anchor. The track, PLAY and exiting are shared: you browse and enter
-games together.
-- **Air hockey:** the host plays the cyan end (where you both start), the friend walks to the pink end.
+arcades up through a shared spatial anchor. You share one arcade: when either of you hops, glides or rides,
+you both move together (so your real positions next to each other stay right). PLAY and exiting are shared.
+- **Air hockey:** whoever presses PLAY, the first headset that opened the arcade lands on the play spot (cyan end); the friend walks to the pink end.
 - **ZAP-A-ZORB versus:** two saucers side by side with the same creatures popping on both; highest score wins.
 
 | | Controllers | Hands | Editor |
 |---|---|---|---|
-| Browse games | < > on the console, or flick a thumbstick | Touch < > | Arrow keys |
-| Play | Point at PLAY + trigger | Touch PLAY | Enter |
+| Hop | Aim at floor + tap trigger (or thumbstick forward, release) | Aim at floor + quick pinch | WASD walks |
+| Glide | Aim + hold trigger | Aim + pinch and hold | WASD |
+| Next / previous game | < > on the console, or flick a thumbstick | Touch < > | Arrow keys |
+| Play | Point at PLAY + trigger | Touch PLAY (or aim + pinch) | Enter |
 | Grab mallet | Grip | Close your hand on it | Hold left mouse |
-| Teleport | Thumbstick forward, release | | WASD + right mouse to look |
-| Back / settings | B / menu button | | Esc / F2 |
+| Leave a game | B | Left palm up, poke EXIT | Esc |
+| Settings | Menu button | Left palm up, poke SETTINGS | F2 |
 
 ## Project
 
