@@ -445,6 +445,8 @@ namespace ViR
             switch (Current)
             {
                 case State.Welcome:
+                    UpdateLobbyStatus();
+                    if (Session != null) ui.SetWelcomeStatus("<color=#FFE45C>" + Session.Status + "</color>");
                     if (Nav.SelectPressed) LeaveWelcome();
                     break;
 

@@ -73,7 +73,7 @@ namespace ViR
 
             if (role == Role.Searching)
             {
-                if (discovered == null && beacon?.Found != null) discovered = beacon.Found;
+                if (discovered == null && beacon?.Found != null) { discovered = beacon.Found; Debug.Log("[ArcadeSession] Heard a friend's arcade at " + discovered); }
                 if (discovered != null) BecomeClient(discovered);
                 else if (Time.realtimeSinceStartup > searchUntil) BecomeHost();
             }
@@ -131,9 +131,10 @@ namespace ViR
         void BecomeHost()
         {
             role = Role.Host;
+            Debug.Log($"[ArcadeSession] No friend found: hosting at {myAddress}:{AirHockeyNet.GamePort}");
             Net = new AirHockeyNet(host: true);
             Hook();
-            Status = "Solo. A friend in this room can open the arcade to join you.";
+            Status = $"Solo ({myAddress}). A friend on the same Wi-Fi can open the arcade to join you.";
             if (onDevice) AdvertiseAndShareOrigin();
         }
 
@@ -177,6 +178,7 @@ namespace ViR
         void BecomeClient(IPEndPoint host)
         {
             role = Role.Client;
+            Debug.Log($"[ArcadeSession] Joining {host} from {myAddress}");
             Net = new AirHockeyNet(host: false);
             Hook();
             Net.Connect(host);
@@ -229,6 +231,7 @@ namespace ViR
         void OnJoined()
         {
             Status = IsHost ? "Playing together! Your friend joined." : "Playing together!";
+            Debug.Log("[ArcadeSession] Connected to " + Net.Peer);
             beacon?.Dispose();
             beacon = null;
             PeerJoined?.Invoke();
@@ -237,6 +240,7 @@ namespace ViR
         void OnLeft()
         {
             Status = "Your friend left. Playing solo.";
+            Debug.Log("[ArcadeSession] Friend left");
             PeerLeft?.Invoke();
         }
 
