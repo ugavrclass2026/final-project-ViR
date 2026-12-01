@@ -106,6 +106,7 @@ namespace ViR.Editor
 
             AirHockeyShots(env);
             ZorbShots(env);
+            PhotoboothShots(env);
 
             Object.DestroyImmediate(arcade.gameObject);
             Object.DestroyImmediate(cam.gameObject);
@@ -116,6 +117,116 @@ namespace ViR.Editor
         {
             for (int i = 0; i < a.Machines.Count; i++) if (a.Machines[i] == m) return i;
             return 0;
+        }
+
+        /// <summary>The photo booth: you and a friend in front of the mirror, the look panel, and the booth from outside.</summary>
+        static void PhotoboothShots(EnvironmentManager env)
+        {
+            var booth = arcade.Booth;
+            var avatars = arcade.Avatars;
+            if (booth == null || avatars == null || avatars.Local == null) return;
+            env.SetImmediate(EnvironmentId.Arcade);
+            var b = booth.transform;
+            Vector3 W(float x, float y, float z) => b.TransformPoint(new Vector3(x, y, z));
+
+            var you = avatars.Local;
+            you.SetVisible(true);
+            you.appearance.shirt = AvatarAppearance.Shirt.Coral;
+            you.appearance.hairstyle = AvatarAppearance.Hairstyle.curls;
+            you.appearance.hair = AvatarAppearance.Hair.Auburn;
+            you.ApplyAppearance();
+            you.root.transform.SetPositionAndRotation(W(-0.18f, 0, -0.8f), b.rotation * Quaternion.Euler(0, 12, 0));
+            booth.SyncReflection();
+            booth.RefreshValues();
+
+            Place(W(0.45f, 1.7f, -1.75f), W(-0.05f, 1.15f, 0f), 62f);
+            Shot("booth_mirror");
+
+            if (avatars.Remote != null)
+            {
+                var friend = avatars.Remote;
+                friend.appearance.skin = AvatarAppearance.Skin.Brown;
+                friend.appearance.shirt = AvatarAppearance.Shirt.Blue;
+                friend.appearance.hairstyle = AvatarAppearance.Hairstyle.bun;
+                friend.appearance.hair = AvatarAppearance.Hair.Espresso;
+                friend.ApplyAppearance();
+                friend.SetVisible(true);
+                friend.root.transform.SetPositionAndRotation(W(0.32f, 0, -0.75f), b.rotation * Quaternion.Euler(0, -15, 0));
+                booth.SyncReflection();
+                Place(W(0.05f, 1.75f, -2.1f), W(0.05f, 1.1f, 0f), 62f);
+                Shot("booth_with_friend");
+                friend.SetVisible(false);
+                booth.SyncReflection();
+            }
+
+            // Face close-up, from between you and the mirror
+            Transform headBone = null;
+            foreach (var t in you.bones) if (t.name == "VR_Head") headBone = t;
+            if (headBone != null)
+            {
+                Vector3 face = headBone.position;
+                Vector3 front = you.root.transform.forward;
+                Place(face + front * 0.75f + Vector3.up * 0.05f, face, 45f);
+                Shot("avatar_face");
+                // Every hairstyle, three-quarter view
+                var keepStyle = you.appearance.hairstyle;
+                Vector3 side = you.root.transform.right;
+                foreach (AvatarAppearance.Hairstyle style in System.Enum.GetValues(typeof(AvatarAppearance.Hairstyle)))
+                {
+                    you.appearance.hairstyle = style;
+                    you.ApplyAppearance();
+                    Place(face + front * 0.7f + side * 0.45f + Vector3.up * 0.12f, face + Vector3.up * 0.03f, 48f);
+                    Shot("hair_" + style);
+                    if (style >= AvatarAppearance.Hairstyle.@long)
+                    {
+                        Place(face - front * 0.85f + side * 0.35f + Vector3.up * 0.05f, face + Vector3.down * 0.12f, 52f);
+                        Shot("hair_" + style + "_back");
+                    }
+                }
+                you.appearance.hairstyle = keepStyle;
+                you.ApplyAppearance();
+                // Every accessory
+                foreach (AvatarAppearance.Accessory acc in System.Enum.GetValues(typeof(AvatarAppearance.Accessory)))
+                {
+                    if (acc == AvatarAppearance.Accessory.none) continue;
+                    you.appearance.accessories = 0;
+                    you.appearance.Wear(acc, true);
+                    you.ApplyAppearance();
+                    Place(face + front * 0.75f + side * 0.4f + Vector3.up * 0.14f, face + Vector3.up * 0.05f, 50f);
+                    Shot("acc_" + acc);
+                }
+                // Several at once
+                you.appearance.accessories = 0;
+                you.appearance.Wear(AvatarAppearance.Accessory.glasses, true);
+                you.appearance.Wear(AvatarAppearance.Accessory.partyhat, true);
+                you.appearance.Wear(AvatarAppearance.Accessory.bow, true);
+                you.ApplyAppearance();
+                Place(face + front * 0.75f + side * 0.4f + Vector3.up * 0.14f, face + Vector3.up * 0.05f, 50f);
+                Shot("acc_several");
+                you.appearance.accessories = 0;
+                you.ApplyAppearance();
+                // Full body: standing in the booth, turned to face out
+                var keep = (you.root.transform.position, you.root.transform.rotation);
+                you.root.transform.SetPositionAndRotation(W(0, 0, -0.75f), b.rotation * Quaternion.Euler(0, 180, 0));
+                booth.SyncReflection();
+                Place(W(0, 1.15f, -3.3f), W(0, 0.95f, -0.75f), 50f);
+                Shot("avatar_full");
+                you.root.transform.SetPositionAndRotation(keep.Item1, keep.Item2);
+                booth.SyncReflection();
+            }
+
+            var panel = b.Find("LookPanel");
+            you.SetVisible(false);
+            Place(W(0, 1.55f, -0.85f), panel.position, 60f);
+            Shot("booth_look_panel");
+            var shelfT = b.Find("AccessoryShelf");
+            if (shelfT != null) { Place(W(0, 1.55f, -0.85f), shelfT.position, 58f); Shot("booth_shelf"); }
+            you.SetVisible(true);
+
+            Place(W(1.9f, 1.9f, -3.4f), W(0, 1.1f, -0.5f), 68f);
+            Shot("booth_outside");
+            Place(Eye + Vector3.up * 0.1f, W(0, 1.2f, -0.6f), 76f);
+            Shot("booth_from_start");
         }
 
         /// <summary>A frozen moment of a ZAP-A-ZORB round: every creature type up, the mallet mid-bonk.</summary>

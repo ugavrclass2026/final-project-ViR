@@ -23,7 +23,7 @@ namespace ViR
                 carpet != null ? carpet : kit.Grid(Palette.Cyan, Palette.Pink, Palette.WithAlpha(Palette.Deep, 0.35f), 5f, 0.5f, E));
 
             // Scenery OUTSIDE the track loop, so it frames the track instead of crowding it
-            ArcadeDecor.BackgroundCabinets(kit, root, E, c, 4.2f, -58f, 58f, 7, 3);
+            ArcadeDecor.BackgroundCabinets(kit, root, E, c, 4.2f, -12f, 58f, 5, 3); // front-left is the photo booth
             ArcadeDecor.TokenMachine(kit, root, c + new Vector3(-3.9f, 0, -0.9f), Quaternion.LookRotation(new Vector3(1f, 0, 0.2f)), E);
             ArcadeDecor.HighScores(kit, root, c + new Vector3(-4.0f, 1.6f, 0.6f), Quaternion.LookRotation(new Vector3(1f, 0, -0.1f)), E);
             ArcadeDecor.PrizeCounter(kit, root, c + new Vector3(4.0f, 0, -0.5f), Quaternion.LookRotation(new Vector3(-1f, 0, 0.1f)), E);

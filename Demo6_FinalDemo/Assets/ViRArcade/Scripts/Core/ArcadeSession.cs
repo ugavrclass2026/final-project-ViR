@@ -37,6 +37,8 @@ namespace ViR
         public event Action PeerJoined;
         public event Action PeerLeft;
         public event Action<AirHockeyNet.EventMsg> EventReceived;
+        /// <summary>Unreliable payloads (channel, bytes) from the other headset, e.g. avatar poses.</summary>
+        public event Action<byte, byte[]> DataReceived;
 
         readonly Transform origin;
         float searchUntil;
@@ -205,6 +207,7 @@ namespace ViR
             Net.PeerJoined += OnJoined;
             Net.PeerLeft += OnLeft;
             Net.EventReceived += OnEvent;
+            Net.DataReceived += OnData;
         }
 
         void Unhook()
@@ -213,6 +216,7 @@ namespace ViR
             Net.PeerJoined -= OnJoined;
             Net.PeerLeft -= OnLeft;
             Net.EventReceived -= OnEvent;
+            Net.DataReceived -= OnData;
         }
 
         void OnJoined()
@@ -230,6 +234,7 @@ namespace ViR
         }
 
         void OnEvent(AirHockeyNet.EventMsg e) => EventReceived?.Invoke(e);
+        void OnData(byte channel, byte[] data) => DataReceived?.Invoke(channel, data);
 
         public async void Dispose()
         {

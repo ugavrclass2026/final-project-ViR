@@ -41,6 +41,22 @@ namespace ViR
         public ArcadeNavigationInput Nav { get; private set; }
         public HoverTrack Track { get; private set; }
         public ArcadeSession Session { get; private set; }
+        public PlayerAvatars Avatars { get; private set; }
+        public Photobooth Booth { get; private set; }
+
+        /// <summary>
+        /// The photo booth stands just outside the track on the front-left, in view when you start,
+        /// its open front turned toward the middle of the arcade.
+        /// </summary>
+        public static Pose BoothPose
+        {
+            get
+            {
+                const float angle = -35f, radius = 4.7f; // from the track centre; front edge clears the outer rail
+                Vector3 outward = Quaternion.Euler(0, angle, 0) * Vector3.forward;
+                return new Pose(HoverTrack.Center + outward * radius, Quaternion.LookRotation(outward));
+            }
+        }
 
         VisualKit kit;
         Transform origin;
@@ -173,6 +189,11 @@ namespace ViR
             Track.LocalSelectionChanged += i => Session?.Send(AirHockey.AirHockeyNet.EventKind.TrackSelect, (byte)i);
             Track.PlayPressed += OnPlayPressed;
 
+            // Your avatar (and your friend's), and the photo booth where you style it
+            Avatars = gameObject.AddComponent<PlayerAvatars>();
+            Avatars.Build(kit, origin, cam);
+            Booth = Photobooth.Build(kit, arcade.transform, BoothPose, Avatars);
+
             // One game environment per machine, anchored to that machine's station
             foreach (var cfg in machines)
             {
@@ -237,6 +258,7 @@ namespace ViR
             {
                 Session = new ArcadeSession(origin);
                 Session.EventReceived += OnSessionEvent;
+                Avatars.Attach(Session);
                 Session.PeerJoined += () =>
                 {
                     teleport.ResetToHome(); // your virtual spot must match your real body now
