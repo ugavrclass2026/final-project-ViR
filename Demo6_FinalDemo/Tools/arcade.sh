@@ -11,6 +11,7 @@
 #   Tools/arcade.sh build       # build Builds/Quest/ViRArcade.apk                    (add --dev)
 #   Tools/arcade.sh install     # adb install the APK on a connected Quest and launch it
 #   Tools/arcade.sh logcat      # stream Unity logs from the headset
+#   Tools/arcade.sh peer        # be a stand-in second player on this Mac (--host, --connect IP, --selftest)
 set -euo pipefail
 
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,7 +25,7 @@ APK="$PROJECT/Builds/Quest/ViRArcade.apk"
 mkdir -p "$LOGS"
 
 # Only commands that launch Unity need the project closed (install/logcat just talk to the headset).
-if [[ "${1:-}" != install && "${1:-}" != logcat ]] && [[ -f "$PROJECT/Temp/UnityLockfile" ]] && pgrep -f "Unity.app/Contents/MacOS/Unity.*-projectPath $PROJECT" >/dev/null 2>&1; then
+if [[ "${1:-}" != install && "${1:-}" != logcat && "${1:-}" != peer ]] && [[ -f "$PROJECT/Temp/UnityLockfile" ]] && pgrep -f "Unity.app/Contents/MacOS/Unity.*-projectPath $PROJECT" >/dev/null 2>&1; then
   echo "The project appears to be open in the Unity Editor. Close it first." >&2
   exit 2
 fi
@@ -81,5 +82,6 @@ PY
   install)  "$ADB" install -r "$APK"
             "$ADB" shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 ;;
   logcat)   "$ADB" logcat -s Unity ;;
-  *) sed -n '2,14p' "$0"; exit 1 ;;
+  peer)     shift; exec python3 "$PROJECT/Tools/peer.py" "$@" ;;
+  *) sed -n '2,15p' "$0"; exit 1 ;;
 esac
