@@ -206,6 +206,11 @@ namespace ViR
             }
             if (!DesktopRig.XRActive) return;
 
+            // Right stick left / right: snap turn 30° (the comfortable way to turn).
+            float stickX = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.RTouch).x;
+            if (!stickAiming[1] && !turnHeld && Mathf.Abs(stickX) > 0.7f) { turnHeld = true; SnapTurn(Mathf.Sign(stickX) * 30f); }
+            if (Mathf.Abs(stickX) < 0.3f) turnHeld = false;
+
             // Controllers only. Right stick forward = aim, release = hop.
             // In WALK + HOP, the left stick walks you smoothly (head-relative) at a calm pace.
             bool aiming = false;
@@ -225,6 +230,18 @@ namespace ViR
             if (!aiming) HideArc();
             if (!aiming && GameSettings.MoveMode == (int)Mode.Walk) StickWalk();
             else walkVel = Vector3.zero;
+        }
+
+        bool turnHeld;
+
+        /// <summary>Turn you on the spot by this many degrees (positive = right), around your head.</summary>
+        void SnapTurn(float degrees)
+        {
+            var q = Quaternion.Euler(0, -degrees, 0);
+            var w = WorldPose;
+            Vector3 pivot = HeadFloor;
+            if (sfx != null) sfx.PlayOneShot(hopClip, 0.2f);
+            SetWorldImmediate(new Pose(pivot + q * (w.position - pivot), q * w.rotation));
         }
 
         /// <summary>Left thumbstick: walk the way you're looking, easing in and out.</summary>
