@@ -27,7 +27,7 @@ namespace ViR.Dance
         {
             new Vector3(-0.52f, -0.32f, -0.42f), // left
             new Vector3(0f, -0.82f, -0.40f),     // low
-            new Vector3(0f, 0.20f, -0.45f),      // high
+            new Vector3(0f, 0.14f, -0.45f),      // high
             new Vector3(0.52f, -0.32f, -0.42f),  // right
         };
 
@@ -292,8 +292,9 @@ namespace ViR.Dance
             SetShown(startButton, true); SetShown(againButton, false); SetShown(songsButton, false);
             menu.Show();
             judgeText.text = comboText.text = "";
-            hudTitle.text = "DANCE REVOLUTION";
-            hudScore.text = "PICK A SONG";
+            ShowTargets(false);
+            hudTitle.text = "";
+            hudScore.text = "";
             if (songs.Count == 0) { menu.Set("NO SONGS", "Run Tools/dance_music/make_songs.py", "B: back"); return; }
             Choose(Selected(songs.Count, songIndex));
         }
@@ -327,8 +328,9 @@ namespace ViR.Dance
                 $"<b>{song.title}</b>  ·  {song.bpm:0} BPM  ·  LEVEL {song.Rating(level)}\n" +
                 $"<size=80%>{song.Chart(level).Count} arrows  ·  " + (best > 0 ? $"BEST {best:N0} ({song.BestGrade(level)})" : "not played yet") + "</size>",
                 "Punch the targets as the arrows arrive  ·  B: exit");
-            hudScore.text = song.title;
         }
+
+        void ShowTargets(bool on) { foreach (var r in receptors) r.gameObject.SetActive(on); }
 
         // ---------------------------------------------------------------- playing
 
@@ -337,6 +339,7 @@ namespace ViR.Dance
             if (song == null) return;
             preview.Stop();
             menu.Hide();
+            ShowTargets(true);
             chart = song.Chart(level);
             judged.Clear();
             for (int i = 0; i < chart.Count; i++) judged.Add(false);
@@ -480,6 +483,7 @@ namespace ViR.Dance
         {
             StopSong();
             phase = Phase.Results;
+            ShowTargets(false);
             int score = Mathf.RoundToInt(points);
             if (counts[0] == chart.Count) score = 1_000_000; // rounding: a perfect run is exactly a million
             string grade = DanceRules.Grade(score);
@@ -512,7 +516,7 @@ namespace ViR.Dance
             foreach (var b in levelButtons) SetShown(b, true);
             SetShown(startButton, true); SetShown(againButton, false); SetShown(songsButton, false);
             if (songs.Count > 0) { songIndex = 1 % songs.Count; song = songs[songIndex]; RefreshMenu(); }
-            hudTitle.text = "DANCE REVOLUTION";
+            ShowTargets(false);
             menu.ShowImmediate();
         }
 
@@ -522,6 +526,7 @@ namespace ViR.Dance
             field.localPosition = new Vector3(0, eye, 0);
             field.gameObject.SetActive(true);
             menu.HideImmediate();
+            ShowTargets(true);
             (int lane, float u)[] arrows = { (0, 0.93f), (3, 0.62f), (2, 0.4f), (1, 0.2f), (0, 0.08f), (3, 0.05f) };
             int[] used = new int[4];
             foreach (var (lane, u) in arrows)

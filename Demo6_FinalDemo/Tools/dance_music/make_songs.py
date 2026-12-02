@@ -199,7 +199,7 @@ def melody(s, b0, bars, motif, chords_root=None, g=0.2, kind="saw", cutoff=3500,
 # ---------------------------------------------------------------- the songs
 
 def neon_sunrise():
-    s = Song("neon_sunrise", "NEON SUNRISE", "ARCADIUM SOUND", 112, 34, "pink", 1)
+    s = Song("neon_sunrise", "NEON SUNRISE", "ARCADIUM SOUND", 112, 38, "pink", 1)
     Am, F, C, G = [57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]
     ch = [Am, F, C, G]; roots = [45, 41, 48, 43]
     motif = [
@@ -225,7 +225,7 @@ def neon_sunrise():
 
 
 def pixel_heart():
-    s = Song("pixel_heart", "PIXEL HEART", "ARCADIUM SOUND", 128, 36, "cyan", 2)
+    s = Song("pixel_heart", "PIXEL HEART", "ARCADIUM SOUND", 128, 38, "cyan", 2)
     C, Gc, Am, F = [60, 64, 67], [55, 59, 62], [57, 60, 64], [53, 57, 60]
     ch = [C, Gc, Am, F]; roots = [48, 43, 45, 41]
     motif = [
@@ -251,7 +251,7 @@ def pixel_heart():
 
 
 def starlight_groove():
-    s = Song("starlight_groove", "STARLIGHT GROOVE", "ARCADIUM SOUND", 118, 34, "lemon", 2)
+    s = Song("starlight_groove", "STARLIGHT GROOVE", "ARCADIUM SOUND", 118, 38, "lemon", 2)
     Dm7, G7, Em7, A7 = [62, 65, 69, 72], [59, 62, 65, 67], [64, 67, 71, 74], [61, 64, 67, 69]
     ch = [Dm7, G7, Dm7, G7, Em7, A7, Dm7, A7]; roots = [38, 43, 38, 43, 40, 45, 38, 45]
     motif = [
@@ -282,7 +282,7 @@ def starlight_groove():
 
 
 def turbo_drift():
-    s = Song("turbo_drift", "TURBO DRIFT", "ARCADIUM SOUND", 140, 40, "mint", 3)
+    s = Song("turbo_drift", "TURBO DRIFT", "ARCADIUM SOUND", 140, 42, "mint", 3)
     Em, C, D, Bm = [52, 55, 59], [48, 52, 55], [50, 54, 57], [47, 50, 54]
     ch = [Em, C, D, Bm]; roots = [40, 36, 38, 35]
     motif = [
