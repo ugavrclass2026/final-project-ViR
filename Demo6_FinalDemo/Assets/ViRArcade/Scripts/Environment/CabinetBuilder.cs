@@ -34,6 +34,12 @@ namespace ViR
             var anchors = (stand: new Vector3(0, 0, 0.75f), focus: new Vector3(0, 1.35f, 0), label: new Vector3(0, 2.6f, 0.1f), halo: new Vector3(0, 1.3f, -0.7f));
             if (cfg.style == CabinetStyle.Dance) BuildDance(kit, root, cfg, parts);
             else if (cfg.style == CabinetStyle.Claw) BuildClaw(kit, root, cfg, parts);
+            else if (ViR.Mini.MiniGame.IsMini(cfg.style))
+            {
+                ViR.Mini.MiniGame.Create(kit, root, cfg, parts);
+                anchors = (new Vector3(0, 0, 0.75f), new Vector3(0, 1.1f, 0f), new Vector3(0, 3.0f, 0f), new Vector3(0, 1.3f, -0.9f));
+                parts.promptPosition = new Vector3(0, 1.2f, 0.5f);
+            }
             else if (cfg.style == CabinetStyle.ZapAZorb)
             {
                 // ZAP-A-ZORB: the display saucer with Zorbs popping up on their own.

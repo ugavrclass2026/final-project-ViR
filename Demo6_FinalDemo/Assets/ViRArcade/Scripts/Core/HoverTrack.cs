@@ -18,7 +18,9 @@ namespace ViR
     /// </summary>
     public class HoverTrack : MonoBehaviour
     {
-        public const float Radius = 4.6f;
+        /// <summary>Loop radius for the current arcade (grows with the number of games: about 5 m of track per game).</summary>
+        public static float Radius { get; private set; } = 4.6f;
+        public static float RadiusFor(int games) => Mathf.Max(4.6f, games * 6.5f / (2f * Mathf.PI));
         /// <summary>How close to a play spot counts as "at this game" (m).</summary>
         public const float BayReach = 1.5f;
 
@@ -53,8 +55,11 @@ namespace ViR
         // ---------------------------------------------------------------- layout (pure, tested)
 
         /// <summary>Loop centre, chosen so the first game's play spot is at the origin.</summary>
-        public static Vector3 CenterFor(IReadOnlyList<MachineConfig> configs) =>
-            new Vector3(0, 0, -(Radius - ArcadeManager.StandDistance(configs[0])));
+        public static Vector3 CenterFor(IReadOnlyList<MachineConfig> configs)
+        {
+            Radius = RadiusFor(configs.Count);
+            return new Vector3(0, 0, -(Radius - ArcadeManager.StandDistance(configs[0])));
+        }
 
         /// <summary>Where game i of n hovers on the loop, its front (+Z) facing the middle.</summary>
         public static Pose MachinePose(int i, int n, Vector3 center)
@@ -185,6 +190,9 @@ namespace ViR
         {
             CabinetStyle.AirHockey => "1-2 PLAYERS",
             CabinetStyle.ZapAZorb => "1-2 PLAYERS (VERSUS)",
+            CabinetStyle.HoopShot => "1-2 PLAYERS (VERSUS) · 45 SECONDS",
+            CabinetStyle.TargetBlaster => "1 PLAYER · 45 SECONDS",
+            CabinetStyle.Dance => "1 PLAYER · 4 SONGS · 3 LEVELS",
             _ => "PREVIEW - GAMEPLAY COMING SOON",
         };
 

@@ -13,6 +13,8 @@ namespace ViR
         static readonly string[] CabinetTitles =
         {
             "STAR BLASTER", "NEON RACER", "GALAXY PONG", "ROBO RUMBLE", "PIXEL QUEST", "TURBO TRON", "COSMIC BOWL", "LASER LANES",
+            "ASTRO DRIFT", "BLOCK DROP", "MEGA PUNCH", "SYNTH SURFER", "GHOST MAZE", "DRAGON DASH", "VOLT RUNNER", "ROCKET ROYALE",
+            "CRYSTAL CAVES", "NINJA NIGHT", "HYPER KART", "ZAP ZONE", "MOON BUGGY", "CYBER SLAM", "TIDE RIDERS", "BIT BRAWL",
         };
 
         /// <summary>A row of playable-looking cabinets along an arc around <paramref name="center"/>, all facing it.</summary>

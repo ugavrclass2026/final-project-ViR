@@ -117,6 +117,7 @@ namespace ViR.Editor
 
             AirHockeyShots(env);
             ZorbShots(env);
+            DanceShots(env);
             PhotoboothShots(env);
 
             Object.DestroyImmediate(arcade.gameObject);
@@ -319,6 +320,25 @@ namespace ViR.Editor
         }
 
         /// <summary>A frozen moment of an air hockey match, from the player's eye, the side, and close up.</summary>
+        static void DanceShots(EnvironmentManager env)
+        {
+            var dance = Object.FindAnyObjectByType<Dance.DanceGame>(FindObjectsInactive.Include);
+            if (dance == null) return;
+            env.SetImmediate(EnvironmentId.Dance);
+            foreach (var ps in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include)) ps.Simulate(5f, true, true);
+            var pad = dance.Pad;
+            Vector3 eye = pad.TransformPoint(new Vector3(0, 1.6f, 0));
+            dance.PreviewSelect(1.6f);
+            Place(eye, pad.TransformPoint(new Vector3(0, 1.3f, -1f)), 80f);
+            Shot("dance_song_select");
+            dance.PreviewPlay(1.6f);
+            Place(eye, pad.TransformPoint(new Vector3(0, 1.35f, -1.2f)), 90f);
+            Shot("dance_playing");
+            Place(pad.TransformPoint(new Vector3(1.3f, 1.9f, 1.4f)), pad.TransformPoint(new Vector3(0, 1.2f, -0.8f)), 75f);
+            Shot("dance_playing_wide");
+            env.SetImmediate(EnvironmentId.Arcade);
+        }
+
         static void AirHockeyShots(EnvironmentManager env)
         {
             AirHockey.AirHockeyTableView view = null;

@@ -53,9 +53,10 @@ namespace ViR
         public static Pose BoothPoseFor(IReadOnlyList<MachineConfig> configs)
         {
             float angle = -0.5f * 360f / Mathf.Max(1, configs.Count);   // the gap before game 0
-            float radius = HoverTrack.Radius + 2.1f;                    // front edge clears the outer rail
+            var center = HoverTrack.CenterFor(configs);
+            float radius = HoverTrack.RadiusFor(configs.Count) + 2.1f;  // front edge clears the outer rail
             Vector3 outward = Quaternion.Euler(0, angle, 0) * Vector3.forward;
-            return new Pose(HoverTrack.CenterFor(configs) + outward * radius, Quaternion.LookRotation(outward));
+            return new Pose(center + outward * radius, Quaternion.LookRotation(outward));
         }
 
         /// <summary>
@@ -190,7 +191,8 @@ namespace ViR
             // Main arcade environment (decor + all cabinets)
             var arcade = MakeEnvRoot(EnvironmentId.Arcade, world, ProceduralAudio.ArcadeAmbience(), 0.3f,
                 new Color(1.0f, 0.92f, 1.1f), new Color(0.35f, 0.22f, 0.6f));
-            EnvironmentBuilders.BuildArcade(kit, arcade.transform, HoverTrack.CenterFor(machines), HoverTrack.Radius, machines.Count, BoothGap(machines.Count));
+            var trackCenter = HoverTrack.CenterFor(machines);
+            EnvironmentBuilders.BuildArcade(kit, arcade.transform, trackCenter, HoverTrack.RadiusFor(machines.Count), machines.Count, BoothGap(machines.Count));
 
             var machineGroup = VisualKit.Group(arcade.transform, "Machines");
             foreach (var cfg in machines)
@@ -198,6 +200,8 @@ namespace ViR
                 var root = new GameObject("Machine_" + cfg.id).transform;
                 root.SetParent(machineGroup, false);
                 var parts = CabinetBuilder.Build(kit, root, cfg);
+                var mini = root.GetComponent<Mini.MiniGame>();
+                if (mini != null) { games.Register(cfg.id, mini); gameStations[cfg.id] = root; }
                 var view = root.gameObject.AddComponent<ArcadeMachineInteraction>();
                 view.Init(cfg, parts);
                 machineViews.Add(view);
@@ -226,7 +230,7 @@ namespace ViR
                 new Pose(boothPose.position + boothPose.rotation * Photobooth.StandSpot, boothPose.rotation), // facing the mirror
                 JoinPad,
             }.ToArray();
-            move.Build(kit, origin, world, () => spotList, Track.Center, HoverTrack.Radius + 2.0f);
+            move.Build(kit, origin, world, () => spotList, Track.Center, HoverTrack.RadiusFor(machines.Count) + EnvironmentBuilders.HallExtra);
 
             // One game environment per machine, built around where that machine hovers
             for (int mi = 0; mi < machines.Count; mi++)
@@ -238,7 +242,11 @@ namespace ViR
                 {
                     env = MakeEnvRoot(EnvironmentId.Dance, world, ProceduralAudio.DanceBeat(), 0.35f,
                         new Color(1.1f, 0.85f, 1.15f), new Color(0.4f, 0.1f, 0.5f));
-                    gameStations[cfg.id] = EnvironmentBuilders.BuildDance(kit, env.transform);
+                    var stagePad = EnvironmentBuilders.BuildDance(kit, env.transform);
+                    gameStations[cfg.id] = stagePad;
+                    var dance = env.gameObject.AddComponent<Dance.DanceGame>();
+                    dance.Build(kit, stagePad); // song select, arrows, hand targets
+                    games.Register(cfg.id, dance);
                 }
                 else if (cfg.environment == EnvironmentId.Claw)
                 {
@@ -353,8 +361,12 @@ namespace ViR
                 CabinetStyle.AirHockey, EnvironmentId.AirHockey, Palette.Cyan, Palette.Pink, Vector3.zero, 0f),
             MachineConfig.CreateDefault("zapazorb", "ZAP-A-ZORB", "Bonk the aliens. Don't bonk the bomb!",
                 CabinetStyle.ZapAZorb, EnvironmentId.ZapAZorb, Palette.Mint, Palette.Purple, Vector3.zero, 0f),
-            MachineConfig.CreateDefault("dance", "DANCE REVOLUTION", "Step to the beat on the glowing pad!",
+            MachineConfig.CreateDefault("hoops", "HOOP SHOT", "Grab a ball. Sink it. Beat your friend.",
+                CabinetStyle.HoopShot, EnvironmentId.Arcade, Palette.Warm, Palette.Cyan, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("dance", "DANCE REVOLUTION", "Pick a song. Dance with your hands!",
                 CabinetStyle.Dance, EnvironmentId.Dance, Palette.Pink, Palette.Cyan, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("blaster", "TARGET BLASTER", "Aim. Pull the trigger. Pew pew.",
+                CabinetStyle.TargetBlaster, EnvironmentId.Arcade, Palette.Cyan, Palette.Pink, Vector3.zero, 0f),
             MachineConfig.CreateDefault("claw", "CLAW MACHINE", "Steer the claw. Grab a prize. Glory awaits.",
                 CabinetStyle.Claw, EnvironmentId.Claw, Palette.Cyan, Palette.Lemon, Vector3.zero, 0f),
         };
@@ -520,6 +532,7 @@ namespace ViR
         {
             if (!on && (bay == myBay || bay == friendBay)) yield break;
             var m = machineViews[bay];
+            if (m.config.environment == EnvironmentId.Arcade) yield break; // booth games play right on the machine
             if (on) m.gameObject.SetActive(false);
             yield return Environments.Fade(m.config.environment, on, 0.8f, on ? world.TransformPoint(Track.SpotOf(bay).position) : (Vector3?)null);
             if (!on) m.gameObject.SetActive(true);
@@ -536,6 +549,8 @@ namespace ViR
                 return new Pose(mp.position - mp.rotation * Vector3.forward * StandDistance(cfg), mp.rotation);
             if (cfg.style == CabinetStyle.ZapAZorb)
                 return new Pose(spot.position + mp.rotation * new Vector3(-1.5f, 0, 0), spot.rotation);
+            if (cfg.style == CabinetStyle.HoopShot)
+                return new Pose(spot.position + mp.rotation * new Vector3(Mini.HoopShot.LaneTwoX, 0, 0), spot.rotation); // the second hoop
             return new Pose(spot.position + spot.rotation * new Vector3(0.8f, 0, 0), spot.rotation);
         }
 

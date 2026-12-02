@@ -17,13 +17,18 @@ namespace ViR
         /// Games hover on the loop; scenery fills the gaps between them, outside the rails, so every game
         /// has clear space in front of it.
         /// </summary>
+        /// <summary>How far past the track you can walk (m): out among the outer rows of cabinets.</summary>
+        public const float HallExtra = 4.4f;
+
+        static readonly string[] AisleNames = { "RETRO ROW", "RACING", "SHOOTERS", "PUZZLE ZONE", "FIGHTERS", "CLASSICS", "SPACE", "RHYTHM", "PINBALL", "PRIZES" };
+
         public static void BuildArcade(VisualKit kit, Transform root, Vector3 c, float r, int games, int keepClearGap = -1)
         {
             const EnvironmentId E = EnvironmentId.Arcade;
             int n = Mathf.Max(1, games);
 
             // Blacklight arcade carpet under the whole hall
-            float carpetR = r + 2.2f;
+            float carpetR = r + HallExtra + 2.5f;
             var carpet = kit.Carpet(carpetR, E);
             VisualKit.Primitive(PrimitiveType.Plane, root, "Floor", c + new Vector3(0, 0.002f, 0), Vector3.one * carpetR * 0.213f,
                 carpet != null ? carpet : kit.Grid(Palette.Cyan, Palette.Pink, Palette.WithAlpha(Palette.Deep, 0.35f), 5f, 0.5f, E));
@@ -61,7 +66,7 @@ namespace ViR
             var sign = VisualKit.Group(root, "Sign", At(0f, r + 2.4f) + Vector3.up * 3.3f);
             sign.gameObject.AddComponent<Bobber>().amplitude = 0.05f;
             VisualKit.Text(sign, "ARCADIUM", Vector3.zero, 0.5f, Palette.White, 5f, true, Palette.Pink);
-            VisualKit.Text(sign, "mixed reality · est. 2026", new Vector3(0, -0.45f, 0), 0.12f, Palette.Cyan, 3f, false);
+            VisualKit.Text(sign, "virtual arcade · est. 2026", new Vector3(0, -0.45f, 0), 0.12f, Palette.Cyan, 3f, false);
             kit.NeonFrame(sign, Vector3.zero, 3.8f, 1.2f, Palette.Purple, E, 0.025f);
             ArcadeDecor.MarqueeBulbs(kit, VisualKit.Group(sign, "Bulbs", new Vector3(0, 0, -0.02f)), Vector3.zero, 3.95f, 1.35f, Palette.Lemon, E, 0.1f);
             kit.Halo(sign, new Vector3(0, 0, 0.1f), 4.5f, Palette.Purple, E, 0.35f);
@@ -76,7 +81,36 @@ namespace ViR
                 ring.AddComponent<Spinner>().degreesPerSecond = new Vector3(0, (i % 2 == 0 ? 1 : -1) * (6 + i * 3), 0);
             }
 
-            kit.Sparkles(root, c + new Vector3(0, 1.8f, 0), new Vector3(2f * r + 3f, 2.6f, 2f * r + 3f), Palette.Cyan, Palette.Pink, E, 160);
+            kit.Sparkles(root, c + new Vector3(0, 1.8f, 0), new Vector3(2f * carpetR, 3f, 2f * carpetR), Palette.Cyan, Palette.Pink, E, 260);
+
+            // ---- The big hall: rows and rows of cabinets around the outside
+            float rowR = r + HallExtra + 0.9f;
+            int arcs = 10;
+            for (int k = 0; k < arcs; k++)
+            {
+                float mid = (k + 0.5f) * 360f / arcs;
+                if (Mathf.Abs(Mathf.DeltaAngle(mid, 0f)) < 14f) continue;          // keep the view to the big sign open
+                float span = 360f / arcs * 0.36f;
+                ArcadeDecor.BackgroundCabinets(kit, root, E, c, rowR, mid - span, mid + span, 5, 40 + k * 7);
+                // A tall glowing aisle sign between the rows
+                float gapAng = k * 360f / arcs;
+                var aisle = VisualKit.Group(root, "AisleSign", At(gapAng, rowR - 0.2f) + Vector3.up * 2.9f, Facing(At(gapAng, rowR)));
+                Color col = k % 3 == 0 ? Palette.Pink : k % 3 == 1 ? Palette.Cyan : Palette.Lemon;
+                kit.NeonFrame(aisle, Vector3.zero, 1.5f, 0.42f, col, E, 0.018f);
+                var label = VisualKit.Text(aisle, AisleNames[k % AisleNames.Length], Vector3.zero, 0.14f, Palette.White, 1.4f, true, col);
+                label.transform.localRotation = Quaternion.Euler(0, 180, 0);
+                aisle.gameObject.AddComponent<Bobber>().amplitude = 0.04f;
+                var pole = At(gapAng, rowR + 0.3f);
+                var pl = VisualKit.Group(root, "Pylon", pole);
+                VisualKit.Box(pl, "Column", new Vector3(0, 2.2f, 0), new Vector3(0.3f, 4.4f, 0.3f), kit.Surface(Palette.Plum, Color.black, E, 0.6f, Palette.Purple));
+                kit.NeonTube(pl, new Vector3(0.16f, 0.05f, 0.16f), new Vector3(0.16f, 4.35f, 0.16f), col, E, 0.02f, halo: false);
+                kit.NeonTube(pl, new Vector3(-0.16f, 0.05f, -0.16f), new Vector3(-0.16f, 4.35f, -0.16f), col, E, 0.02f, halo: false);
+            }
+
+            // Outer ring of rails marking the hall's edge, and a high ceiling ring
+            kit.Ring(root, "HallEdge", c + new Vector3(0, 0.03f, 0), rowR + 1.1f, Palette.Purple, E, 0.04f);
+            var high = kit.Ring(root, "HighRing", c + new Vector3(0, 5.2f, 0), rowR - 1f, Palette.Pink, E, 0.05f);
+            high.AddComponent<Spinner>().degreesPerSecond = new Vector3(0, 4f, 0);
         }
 
         // ---------------------------------------------------------------- dance stage

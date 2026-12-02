@@ -21,5 +21,8 @@ namespace ViR
         Claw = 1,
         AirHockey = 2,
         ZapAZorb = 3,
+        // Booth games (play on the machine itself, see ViR.Mini.MiniGame)
+        HoopShot = 4,
+        TargetBlaster = 5,
     }
 }
