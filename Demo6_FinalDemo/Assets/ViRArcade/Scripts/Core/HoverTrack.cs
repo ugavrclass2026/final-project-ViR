@@ -145,7 +145,10 @@ namespace ViR
             nameLabel.transform.localRotation = Quaternion.Euler(90, 0, 0);
 
             // Console at your left hand: ◀  PLAY  ▶
-            var console = VisualKit.Group(g, "TrackConsole", new Vector3(-0.55f, 0.95f, 0.25f), Quaternion.Euler(-30, 200, 0));
+            // Turned to face you on the play spot and tilted toward you, like a real control panel
+            var consolePos = new Vector3(-0.55f, 0.95f, 0.25f);
+            var consoleRot = Quaternion.LookRotation(new Vector3(-consolePos.x, 0f, -consolePos.z)) * Quaternion.Euler(30f, 0f, 0f);
+            var console = VisualKit.Group(g, "TrackConsole", consolePos, consoleRot);
             VisualKit.Box(console, "Panel", Vector3.zero, new Vector3(0.5f, 0.02f, 0.26f), kit.Surface(Palette.Deep, Color.black, E, 0.6f, Palette.Purple));
             kit.NeonTube(console, new Vector3(-0.25f, 0.012f, 0.13f), new Vector3(0.25f, 0.012f, 0.13f), Palette.Cyan, E, 0.008f, halo: false);
             // The console faces you (its +Z points at you), so your left is its +X.
@@ -192,6 +195,7 @@ namespace ViR
             CabinetStyle.ZapAZorb => "1-2 PLAYERS (VERSUS)",
             CabinetStyle.HoopShot => "1-2 PLAYERS (VERSUS) · 45 SECONDS",
             CabinetStyle.TargetBlaster => "1 PLAYER · 45 SECONDS",
+            CabinetStyle.SkeeBall => "1 PLAYER · 9 BALLS",
             CabinetStyle.Dance => "1 PLAYER · 4 SONGS · 3 LEVELS",
             _ => "PREVIEW - GAMEPLAY COMING SOON",
         };

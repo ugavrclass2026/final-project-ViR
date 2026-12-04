@@ -367,6 +367,8 @@ namespace ViR
                 CabinetStyle.Dance, EnvironmentId.Dance, Palette.Pink, Palette.Cyan, Vector3.zero, 0f),
             MachineConfig.CreateDefault("blaster", "TARGET BLASTER", "Aim. Pull the trigger. Pew pew.",
                 CabinetStyle.TargetBlaster, EnvironmentId.Arcade, Palette.Cyan, Palette.Pink, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("skeeball", "SKEE-BALL", "Roll it up the lane. Aim for the 100s.",
+                CabinetStyle.SkeeBall, EnvironmentId.Arcade, Palette.Pink, Palette.Lemon, Vector3.zero, 0f),
             MachineConfig.CreateDefault("claw", "CLAW MACHINE", "Steer the claw. Grab a prize. Glory awaits.",
                 CabinetStyle.Claw, EnvironmentId.Claw, Palette.Cyan, Palette.Lemon, Vector3.zero, 0f),
         };

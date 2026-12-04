@@ -129,6 +129,13 @@ namespace ViR
             AppearanceVersion++;
         }
 
+        /// <summary>Puts the whole rig (and anything added under it later stays as built) on one layer.</summary>
+        public void SetLayer(int layer)
+        {
+            if (root == null) return;
+            foreach (var t in root.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = layer;
+        }
+
         public void SetVisible(bool on)
         {
             if (root != null && root.activeSelf != on) root.SetActive(on);

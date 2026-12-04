@@ -118,6 +118,7 @@ namespace ViR.Editor
             AirHockeyShots(env);
             ZorbShots(env);
             DanceShots(env);
+            SkeeBallShots(env);
             PhotoboothShots(env);
 
             Object.DestroyImmediate(arcade.gameObject);
@@ -320,6 +321,27 @@ namespace ViR.Editor
         }
 
         /// <summary>A frozen moment of an air hockey match, from the player's eye, the side, and close up.</summary>
+        static void SkeeBallShots(EnvironmentManager env)
+        {
+            var skee = Object.FindAnyObjectByType<Mini.SkeeBall>(FindObjectsInactive.Include);
+            if (skee == null) return;
+            env.SetImmediate(EnvironmentId.Arcade);
+            var m = skee.transform;
+            skee.PreviewBallsInTrough();
+            skee.PreviewExit(true);
+            Place(m.TransformPoint(new Vector3(0, 1.62f, 0.75f)), m.TransformPoint(new Vector3(0, 0.75f, -2.0f)), 70f);
+            Shot("skeeball_player_view");
+            Place(m.TransformPoint(new Vector3(2.2f, 1.9f, 0.6f)), m.TransformPoint(new Vector3(0, 1.0f, -1.2f)), 62f);
+            Shot("skeeball_side");
+            Place(m.TransformPoint(new Vector3(0, 1.1f, -1.3f)), m.TransformPoint(new Vector3(0, 0.95f, -2.55f)), 60f);
+            Shot("skeeball_board");
+            Place(m.TransformPoint(new Vector3(-0.2f, 1.45f, 0.95f)), m.TransformPoint(new Vector3(0.4f, 0.8f, -0.2f)), 60f);
+            Shot("skeeball_ball_return");
+            Place(m.TransformPoint(new Vector3(0.1f, 1.55f, 1.0f)), m.TransformPoint(new Vector3(-0.5f, 0.8f, 0.2f)), 60f);
+            Shot("skeeball_exit");
+            skee.PreviewExit(false);
+        }
+
         static void DanceShots(EnvironmentManager env)
         {
             var dance = Object.FindAnyObjectByType<Dance.DanceGame>(FindObjectsInactive.Include);

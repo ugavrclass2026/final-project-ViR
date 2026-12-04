@@ -25,6 +25,13 @@ namespace ViR
         const float LookRepeat = 2f;
 
         public AvatarRig Local { get; private set; }
+        /// <summary>
+        /// Your own avatar lives on this (otherwise unused) layer, which your headset camera doesn't draw: you never
+        /// see your own body or arms in your view, in games or anywhere. Other players still see it (they draw
+        /// their copy of you as their Remote), the photo booth mirror shows a separate reflected copy, and the
+        /// photo camera draws every layer, so you're still in your photos.
+        /// </summary>
+        public const int OwnBodyLayer = 30;
         public AvatarRig Remote { get; private set; }
         /// <summary>Your look changed (booth buttons, or loaded).</summary>
         public event Action LookChanged;
@@ -54,6 +61,8 @@ namespace ViR
             t.hideLocalHead = true;
             t.calibrateOnStart = true;
             Local.Import(PlayerPrefs.GetString(SaveKey, ""));
+            Local.SetLayer(OwnBodyLayer);
+            if (cam != null) cam.cullingMask &= ~(1 << OwnBodyLayer);
 
             Remote = AvatarRig.Create(kit, transform, "FriendAvatar", tracked: true, EnvironmentId.UI);
             if (Remote != null)

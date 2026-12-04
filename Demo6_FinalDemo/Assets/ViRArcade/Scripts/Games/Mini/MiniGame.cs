@@ -29,6 +29,10 @@ namespace ViR.Mini
         bool paused;
         readonly bool[] trigWas = new bool[2];
         AudioClip startClip, overClip;
+        PokeButton exitButton;
+
+        /// <summary>Height of the counter you stand at (Skee-Ball's is low: its lane starts at knee height).</summary>
+        protected virtual float CounterHeight => 0.84f;
 
         /// <summary>Seconds per round; 0 = no timer (the game ends itself with <see cref="GameOver"/>).</summary>
         protected virtual float Duration => 45f;
@@ -36,7 +40,7 @@ namespace ViR.Mini
         string HiKey => "ViR.Mini." + cfg.id;
         protected int HighScore { get => PlayerPrefs.GetInt(HiKey, 0); set { PlayerPrefs.SetInt(HiKey, value); PlayerPrefs.Save(); } }
 
-        public static bool IsMini(CabinetStyle s) => s == CabinetStyle.HoopShot || s == CabinetStyle.TargetBlaster;
+        public static bool IsMini(CabinetStyle s) => s == CabinetStyle.HoopShot || s == CabinetStyle.TargetBlaster || s == CabinetStyle.SkeeBall;
 
         /// <summary>Builds the booth and its game onto a machine root (local +Z faces the player).</summary>
         public static MiniGame Create(VisualKit kit, Transform root, MachineConfig cfg, CabinetParts parts)
@@ -44,6 +48,7 @@ namespace ViR.Mini
             MiniGame g = cfg.style switch
             {
                 CabinetStyle.HoopShot => root.gameObject.AddComponent<HoopShot>(),
+                CabinetStyle.SkeeBall => root.gameObject.AddComponent<SkeeBall>(),
                 _ => root.gameObject.AddComponent<TargetBlaster>(),
             };
             g.kit = kit;
@@ -67,10 +72,24 @@ namespace ViR.Mini
             var dark = kit.Surface(Palette.Deep, Color.black, Env, 0.5f, b);
 
             // Counter you stand at
-            VisualKit.Box(root, "Counter", new Vector3(0, 0.42f, 0), new Vector3(1.2f, 0.84f, 0.7f), body);
-            kit.NeonTube(root, new Vector3(-0.6f, 0.845f, 0.355f), new Vector3(0.6f, 0.845f, 0.355f), a, Env, 0.012f, halo: false);
+            float ch = CounterHeight;
+            VisualKit.Box(root, "Counter", new Vector3(0, ch * 0.5f, 0), new Vector3(1.2f, ch, 0.7f), body);
+            kit.NeonTube(root, new Vector3(-0.6f, ch + 0.005f, 0.355f), new Vector3(0.6f, ch + 0.005f, 0.355f), a, Env, 0.012f, halo: false);
             kit.NeonTube(root, new Vector3(-0.6f, 0.05f, 0.355f), new Vector3(0.6f, 0.05f, 0.355f), b, Env, 0.01f, halo: false);
-            ArcadeDecor.CoinDoor(kit, root, new Vector3(0, 0.35f, 0.356f), Env);
+            ArcadeDecor.CoinDoor(kit, root, new Vector3(0, Mathf.Min(0.35f, ch - 0.16f), 0.356f), Env);
+
+            // EXIT button on a post at your right hand (the arcade's PLAY console is at your left)
+            var exitPos = new Vector3(-0.68f, 0.95f, 0.45f);
+            VisualKit.Box(root, "ExitPost", new Vector3(exitPos.x, exitPos.y * 0.5f, exitPos.z), new Vector3(0.04f, exitPos.y, 0.04f), dark);
+            var exitPanel = VisualKit.Group(root, "ExitConsole", exitPos, Quaternion.Euler(30f, 0f, 0f));   // tilted toward you
+            VisualKit.Box(exitPanel, "Panel", Vector3.zero, new Vector3(0.16f, 0.02f, 0.17f), dark);
+            var exitGo = VisualKit.Primitive(PrimitiveType.Cylinder, exitPanel, "Button_EXIT", new Vector3(0, 0.015f, -0.015f), new Vector3(0.09f, 0.008f, 0.09f), kit.Neon(Palette.Warm, Env, 0.9f));
+            exitButton = exitGo.AddComponent<PokeButton>();
+            var exitLabel = VisualKit.Text(exitPanel, "EXIT", new Vector3(0, 0.022f, 0.06f), 0.024f, Palette.White, 0.3f, true, Palette.Warm);
+            exitLabel.transform.localRotation = Quaternion.Euler(90, 180, 0);   // reads the right way up from where you stand
+            exitButton.label = exitLabel;
+            exitButton.Pressed += () => ctx?.requestExit?.Invoke();
+            exitButton.Show(false);
 
             // Score screen on a tall back post (above everything the game puts on the counter)
             var post = VisualKit.Group(root, "ScorePost", new Vector3(0.85f, 0, -0.1f), Quaternion.Euler(0, -18, 0));
@@ -109,6 +128,7 @@ namespace ViR.Mini
         {
             ctx = c;
             paused = false;
+            exitButton?.Show(true);
             StartCountdown();
         }
 
@@ -150,12 +170,16 @@ namespace ViR.Mini
 
         public void SetPaused(bool p) => paused = p;
 
+        /// <summary>Editor previews: show the in-game EXIT button.</summary>
+        public void PreviewExit(bool on) => exitButton?.Show(on);
+
         public void End()
         {
             if (playing) OnRoundStop();
             playing = false;
             phase = Phase.Idle;
             ctx = null;
+            exitButton?.Show(false);
             ShowAttract();
         }
 
@@ -181,7 +205,7 @@ namespace ViR.Mini
             bool best = score > HighScore;
             if (best) HighScore = score;
             scoreText.text = score.ToString();
-            infoText.text = OverLine(best) + "\nTrigger: play again  ·  B: exit";
+            infoText.text = OverLine(best) + "\nTrigger: play again  ·  EXIT or B: leave";
         }
 
         protected virtual string OverLine(bool best) => best ? "<color=#FFE45C>NEW HIGH SCORE!</color>" : $"HIGH SCORE {HighScore}";

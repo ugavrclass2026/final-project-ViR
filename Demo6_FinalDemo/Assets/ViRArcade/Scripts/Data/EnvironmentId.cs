@@ -24,5 +24,6 @@ namespace ViR
         // Booth games (play on the machine itself, see ViR.Mini.MiniGame)
         HoopShot = 4,
         TargetBlaster = 5,
+        SkeeBall = 6,
     }
 }

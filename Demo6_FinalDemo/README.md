@@ -11,6 +11,7 @@ dissolves into that game's world.
 |---|---|
 | **Air Hockey** | Playable: two players on two Quest 3s in the same room, or you vs a practice bot |
 | **ZAP-A-ZORB** | Playable: whack-a-Zorb solo or versus (two saucers side by side) |
+| **Skee-Ball** | Playable, 1 player: a real-height alley (ramp tops out at 69 cm) with black side rails and light bars. PLAY releases all 9 balls down a return chute into a waist-high trough on the right. Roll over the hump into raised rings that the ball bounces off and rolls inside, with a visible hole at the bottom of each ring (10-50, corner cups 100). VR extras: a floating x2 gate, neon ball trails, and a golden last ball worth double. High score saved |
 | Dance Revolution | Environment and selection; gameplay is Milestone 2 |
 | Claw Machine | Environment and selection; gameplay is Milestone 3 |
 
