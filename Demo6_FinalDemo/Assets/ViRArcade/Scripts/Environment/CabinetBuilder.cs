@@ -78,7 +78,6 @@ namespace ViR
             // Floating name + tagline
             p.labelGroup = VisualKit.Group(root, "Label", label);
             p.labelGroup.gameObject.AddComponent<Billboard>().yawOnly = true;
-            p.labelGroup.gameObject.AddComponent<Bobber>().amplitude = 0.03f;
             p.nameLabel = VisualKit.Text(p.labelGroup, cfg.displayName, Vector3.zero, 0.16f, Palette.White, 2.2f, true, a);
             p.taglineLabel = VisualKit.Text(p.labelGroup, cfg.tagline, new Vector3(0, -0.17f, 0), 0.06f, b, 1.6f, false);
 

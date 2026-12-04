@@ -42,7 +42,6 @@ namespace ViR.AirHockey
                     kit.NeonTube(p, new Vector3(0, 0.05f, 0.065f), new Vector3(0, 2.15f, 0.065f), col, E, 0.014f);
                     kit.NeonTube(p, new Vector3(0, 0.05f, -0.065f), new Vector3(0, 2.15f, -0.065f), col, E, 0.014f);
                     var orb = VisualKit.Primitive(PrimitiveType.Sphere, p, "Orb", new Vector3(0, 2.32f, 0), Vector3.one * 0.13f, kit.Neon(col, E, 1.4f));
-                    orb.AddComponent<Bobber>().amplitude = 0.03f;
                     kit.Halo(orb.transform, Vector3.zero, 5f, col, E, 0.55f);
                     // Light spills down and AWAY from the table: beams crossing the players' view would wash out the puck.
                     var beam = VisualKit.Group(p, "Beam", new Vector3(0, 2.25f, 0));
@@ -62,7 +61,6 @@ namespace ViR.AirHockey
             {
                 var title = VisualKit.Text(root, "AIR HOCKEY", new Vector3(s == 0 ? -1.35f : 1.35f, 2.75f, 0), 0.2f, Palette.White, 2.4f, true, s == 0 ? a : b);
                 title.transform.localRotation = Quaternion.Euler(0, s == 0 ? -90 : 90, 0);
-                title.gameObject.AddComponent<Bobber>().amplitude = 0.04f;
             }
 
             kit.Sparkles(root, new Vector3(0, 1.5f, 0), new Vector3(3.2f, 2.4f, 3.6f), a, b, E, 70);

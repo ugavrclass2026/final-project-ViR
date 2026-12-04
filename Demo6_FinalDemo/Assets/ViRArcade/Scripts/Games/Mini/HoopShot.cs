@@ -59,7 +59,53 @@ namespace ViR.Mini
         static ArcadeSession Session => ArcadeSession.Instance;
         bool Versus => Session != null && Session.Connected && ctx != null && ctx.friendHere();
 
-        protected override string HowTo => "Grab balls from the tray and shoot!\n2 points · 3 points in the last 10 seconds";
+        protected override string HowTo => "Grab a ball from the tray and shoot!  3 points in the last 10 s";
+        protected override string FinalText => "0:00";
+
+        /// <summary>A START post beside each cage (seat 0: the left cage, seat 1: the right one).</summary>
+        protected override Vector3[] StartPosts => new[] { new Vector3(HalfLane + 0.14f, 0f, 0.42f), new Vector3(LaneTwoX - HalfLane - 0.14f, 0f, 0.42f) };
+
+        TMPro.TextMeshPro clockText, periodText;
+
+        /// <summary>
+        /// A real arcade scoreboard mounted on the back between the two hoops: P1 score, the clock, P2 score,
+        /// and a message strip. The booth's score and info lines are routed here.
+        /// </summary>
+        void BuildScoreboard(Transform root, Material dark)
+        {
+            float cx = (LaneX[0] + LaneX[1]) * 0.5f, cz = FarZ + 0.07f, cy = 2.86f;
+            var sb = VisualKit.Group(root, "Scoreboard", new Vector3(cx, cy, cz));
+            var face = kit.Surface(new Color(0.03f, 0.02f, 0.05f), Color.black, Env, 0.4f, Palette.Purple);
+            VisualKit.Box(sb, "Case", new Vector3(0, 0, -0.03f), new Vector3(1.22f, 0.44f, 0.06f), dark);
+            VisualKit.Box(sb, "Face", new Vector3(0, 0, 0.001f), new Vector3(1.16f, 0.38f, 0.004f), face);
+            kit.NeonFrame(sb, new Vector3(0, 0, 0.006f), 1.2f, 0.42f, Palette.Lemon, Env, 0.01f);
+            TMPro.TextMeshPro T(string t, float x, float y, float h, Color c, float w)
+            {
+                var tm = VisualKit.Text(sb, t, new Vector3(x, y, 0.01f), h, c, w, true, c);
+                tm.transform.localRotation = Quaternion.Euler(0, 180, 0);
+                return tm;
+            }
+            // You face -Z, so +x is your left: P1 (the left cage) on the left.
+            T("P1", 0.42f, 0.13f, 0.045f, cfg.primaryColor, 0.3f);
+            T("TIME", 0f, 0.13f, 0.045f, Palette.White, 0.3f);
+            T("P2", -0.42f, 0.13f, 0.045f, cfg.secondaryColor, 0.3f);
+            boardScore[0] = T("0", 0.42f, -0.01f, 0.13f, Palette.Warm, 0.36f);
+            boardScore[1] = T("0", -0.42f, -0.01f, 0.13f, Palette.Warm, 0.36f);
+            clockText = T("0:45", 0f, -0.01f, 0.12f, Palette.Lemon, 0.4f);
+            periodText = T("", 0f, -0.135f, 0.026f, Palette.Cyan, 1.12f);
+            scoreText = clockText;   // countdown / READY / time
+            infoText = periodText;   // messages
+            foreach (float bx in new[] { -0.4f, 0.4f })
+                VisualKit.Box(root, "Hanger", new Vector3(cx + bx, (cy + 0.22f + RoofY) * 0.5f, cz - 0.02f), new Vector3(0.03f, Mathf.Max(0.02f, RoofY - cy - 0.22f), 0.03f), dark);
+        }
+
+        protected override void ShowAttract()
+        {
+            if (clockText == null) return;
+            clockText.text = "0:45";
+            boardScore[0].text = boardScore[1].text = "0";
+            periodText.text = HighScore > 0 ? $"HIGH SCORE {HighScore}  ·  PRESS START" : "PRESS START";
+        }
 
         static Vector3 Rim(int lane) => new Vector3(LaneX[lane], RimY, RimZ);
 
@@ -89,9 +135,10 @@ namespace ViR.Mini
             // The booth's marquee would sit right in your shot: lift it onto the cage roof.
             var mq = root.Find("Marquee");
             if (mq != null) mq.localPosition = new Vector3(LaneTwoX * 0.5f, RoofY + 0.32f, RoofFrontZ);
-            // ...and the score screen would hang in front of the cage: move it out to the side
+            // The booth's own score screen is replaced by a real scoreboard between the hoops
             var post = root.Find("ScorePost");
-            if (post != null) post.SetLocalPositionAndRotation(new Vector3(HalfLane + 0.35f, 0, -0.9f), Quaternion.Euler(0, -25, 0));
+            if (post != null) post.gameObject.SetActive(false);
+            BuildScoreboard(root, dark);
 
             float rampLen = new Vector2(RampLowZ - RampTopZ, RampTopY - TrayY).magnitude;
             float rampTilt = Mathf.Atan2(RampTopY - TrayY, RampLowZ - RampTopZ) * Mathf.Rad2Deg;
@@ -117,6 +164,16 @@ namespace ViR.Mini
                 VisualKit.Box(root, "Tray", new Vector3(x, TrayY - 0.016f, (RampLowZ + TrayLip) * 0.5f), new Vector3(1.3f, 0.03f, TrayLip - RampLowZ), rampMat);
                 VisualKit.Box(root, "TrayLip", new Vector3(x, TrayY + 0.04f, TrayLip + 0.01f), new Vector3(1.3f, 0.08f, 0.02f), dark);
                 kit.NeonTube(root, new Vector3(x - 0.65f, TrayY + 0.085f, TrayLip + 0.01f), new Vector3(x + 0.65f, TrayY + 0.085f, TrayLip + 0.01f), col, Env, 0.014f, halo: false);
+                // Railings down both sides of the tray, where the balls come out to you
+                var railMat = kit.Surface(new Color(0.75f, 0.75f, 0.8f), Color.black, Env, 1.1f, Color.white);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float rx = x + side * (HalfLane - 0.02f);
+                    foreach (float rz in new[] { RampLowZ, TrayLip })
+                        VisualKit.Primitive(PrimitiveType.Cylinder, root, "RailPost", new Vector3(rx, TrayY + 0.13f, rz), new Vector3(0.022f, 0.13f, 0.022f), railMat);
+                    foreach (float ry in new[] { TrayY + 0.13f, TrayY + 0.26f })
+                        VisualKit.Primitive(PrimitiveType.Cylinder, root, "Rail", new Vector3(rx, ry, (RampLowZ + TrayLip) * 0.5f), new Vector3(0.02f, (TrayLip - RampLowZ) * 0.5f, 0.02f), railMat, Quaternion.Euler(90, 0, 0));
+                }
                 for (int side = -1; side <= 1; side += 2)
                 {
                     float wx = x + side * HalfLane;
@@ -151,9 +208,6 @@ namespace ViR.Mini
                 VisualKit.Box(root, "Board", new Vector3(x, 2.25f, BoardZ - 0.02f), new Vector3(1.1f, 0.75f, 0.03f), kit.Glass(Palette.WithAlpha(Palette.Deep, 0.5f), col, Env));
                 kit.NeonFrame(root, new Vector3(x, 2.25f, BoardZ), 1.1f, 0.75f, col, Env, 0.015f);
                 kit.NeonFrame(root, new Vector3(x, 2.13f, BoardZ + 0.005f), 0.4f, 0.3f, Palette.White, Env, 0.008f);
-                // Big score above the board (everyone can read it, spectators too)
-                boardScore[lane] = VisualKit.Text(root, "0", new Vector3(x, 2.83f, BoardZ), 0.24f, Palette.White, 1f, true, col);
-                boardScore[lane].transform.localRotation = Quaternion.Euler(0, 180, 0);
                 var tag = VisualKit.Text(root, lane == 0 ? "P1" : "P2", new Vector3(x - 0.42f, 2.52f, BoardZ + 0.01f), 0.07f, col, 0.3f, true);
                 tag.transform.localRotation = Quaternion.Euler(0, 180, 0);
                 // Rim + net
@@ -253,9 +307,9 @@ namespace ViR.Mini
         protected override void ShowScore()
         {
             bool bonus = timeLeft <= BonusTime;
-            scoreText.text = Mathf.CeilToInt(timeLeft).ToString();
-            string line = friendHere ? $"YOU {score}   ·   FRIEND {friendScore}" : $"SCORE {score}   ·   HIGH {HighScore}";
-            infoText.text = bonus ? $"<color=#FFE45C>3-POINT TIME!</color>\n{line}" : line;
+            int secs = Mathf.CeilToInt(timeLeft);
+            scoreText.text = $"{secs / 60}:{secs % 60:00}";
+            infoText.text = bonus ? "<color=#FFE45C>3-POINT TIME!</color>" : friendHere ? "VERSUS" : $"HIGH SCORE {HighScore}";
         }
 
         protected override string OverLine(bool best)

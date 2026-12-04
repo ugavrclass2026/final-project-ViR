@@ -58,13 +58,11 @@ namespace ViR
                 kit.NeonTube(pt, new Vector3(0.12f, 0.05f, 0.12f), new Vector3(0.12f, 2.95f, 0.12f), col, E, 0.018f);
                 kit.NeonTube(pt, new Vector3(-0.12f, 0.05f, 0.12f), new Vector3(-0.12f, 2.95f, 0.12f), col, E, 0.018f);
                 var orb = VisualKit.Primitive(PrimitiveType.Sphere, pt, "Orb", new Vector3(0, 3.2f, 0), Vector3.one * 0.18f, kit.Neon(col, E, 1.3f));
-                orb.AddComponent<Bobber>();
                 kit.Halo(orb.transform, Vector3.zero, 5f, col, E, 0.6f);
             }
 
             // Big sign high above the far side of the first game (straight ahead when you start)
             var sign = VisualKit.Group(root, "Sign", At(0f, r + 2.4f) + Vector3.up * 3.3f);
-            sign.gameObject.AddComponent<Bobber>().amplitude = 0.05f;
             VisualKit.Text(sign, "ARCADIUM", Vector3.zero, 0.5f, Palette.White, 5f, true, Palette.Pink);
             VisualKit.Text(sign, "virtual arcade · est. 2026", new Vector3(0, -0.45f, 0), 0.12f, Palette.Cyan, 3f, false);
             kit.NeonFrame(sign, Vector3.zero, 3.8f, 1.2f, Palette.Purple, E, 0.025f);
@@ -99,7 +97,6 @@ namespace ViR
                 kit.NeonFrame(aisle, Vector3.zero, 1.5f, 0.42f, col, E, 0.018f);
                 var label = VisualKit.Text(aisle, AisleNames[k % AisleNames.Length], Vector3.zero, 0.14f, Palette.White, 1.4f, true, col);
                 label.transform.localRotation = Quaternion.Euler(0, 180, 0);
-                aisle.gameObject.AddComponent<Bobber>().amplitude = 0.04f;
                 var pole = At(gapAng, rowR + 0.3f);
                 var pl = VisualKit.Group(root, "Pylon", pole);
                 VisualKit.Box(pl, "Column", new Vector3(0, 2.2f, 0), new Vector3(0.3f, 4.4f, 0.3f), kit.Surface(Palette.Plum, Color.black, E, 0.6f, Palette.Purple));
@@ -125,37 +122,30 @@ namespace ViR
             var padCenter = new Vector3(0, 0, 0.8f);
             VisualKit.Primitive(PrimitiveType.Plane, root, "StageFloor", padCenter + Vector3.up * 0.003f, Vector3.one * 0.6f,
                 kit.Grid(a, b, Palette.WithAlpha(Palette.Deep, 0.45f), 3f, 0.4f, E));
-            for (int i = 0; i < 4; i++)
-            {
-                var ring = kit.Ring(root, "StageRing", padCenter + Vector3.up * (0.012f + i * 0.002f), 1.0f + i * 0.45f, i % 2 == 0 ? a : b, E, 0.014f);
-                var pulse = ring.AddComponent<Pulse>();
-                pulse.speed = 12.566f; // 120 BPM
-                pulse.amount = 0.02f + i * 0.01f;
-            }
+            // (No moving rings on the floor: a still floor is easier on the stomach.)
 
-            // Stage pad (the game platform; the balance board will sit here)
+            // Two dance platforms, side by side (P1 on your left as you face the screen, P2 on your right).
+            // The game puts a balance-board replica on each.
             var pad = VisualKit.Group(root, "StagePad", padCenter);
-            VisualKit.Box(pad, "Platform", new Vector3(0, 0.04f, 0), new Vector3(1.3f, 0.08f, 1.3f), kit.Surface(Palette.Deep, Color.black, E, 0.8f, a));
-            var arrows = new (Vector3 pos, float yaw, Color col)[]
+            foreach (int seat in new[] { 0, 1 })
             {
-                (new Vector3(0.42f, 0, 0), 90f, a), (new Vector3(-0.42f, 0, 0), -90f, a),
-                (new Vector3(0, 0, -0.42f), 180f, b), (new Vector3(0, 0, 0.42f), 0f, b),
-            };
-            foreach (var ar in arrows)
-            {
-                var arrow = VisualKit.MeshObject(pad, "Arrow", MeshFactory.Arrow(), kit.Neon(ar.col, E, 1.3f),
-                    ar.pos + new Vector3(0, 0.09f, 0), Quaternion.Euler(0, ar.yaw, 0), Vector3.one * 0.32f);
-                arrow.AddComponent<Pulse>().speed = 12.566f;
+                float x = seat == 0 ? Dance.DanceGame.PadX : -Dance.DanceGame.PadX;
+                Color col = seat == 0 ? a : b;
+                VisualKit.Box(pad, "Platform", new Vector3(x, 0.01f, 0), new Vector3(1.1f, 0.02f, 1.1f), kit.Surface(Palette.Deep, Color.black, E, 0.8f, col));
+                kit.NeonFrame(VisualKit.Group(pad, "PlatformEdge", new Vector3(x, 0.022f, 0), Quaternion.Euler(90, 0, 0)), Vector3.zero, 1.1f, 1.1f, col, E, 0.012f);
+                var tag = VisualKit.Text(pad, seat == 0 ? "P1" : "P2", new Vector3(x, 0.023f, 0.45f), 0.12f, col, 0.4f, true);
+                tag.transform.localRotation = Quaternion.Euler(90, 180, 0);
             }
 
             // Backdrop: giant screen frame behind where the cabinet stood
             var back = VisualKit.Group(root, "Backdrop", new Vector3(0, 1.7f, -1.4f));
             kit.NeonFrame(back, Vector3.zero, 3.2f, 1.8f, a, E, 0.03f);
             kit.NeonFrame(back, Vector3.zero, 3.35f, 1.95f, b, E, 0.015f);
-            var title = VisualKit.Text(back, "DANCE REVOLUTION", new Vector3(0, 0.55f, 0), 0.28f, Palette.White, 3.2f, true, a);
+            var title = VisualKit.Text(back, "DANCE REVOLUTION", new Vector3(0, 1.08f, 0), 0.24f, Palette.White, 3.2f, true, a); // above the screen
             title.transform.localRotation = Quaternion.Euler(0, 180, 0);
-            var bigScreen = VisualKit.Primitive(PrimitiveType.Quad, back, "BigScreen", new Vector3(0, -0.15f, -0.02f), new Vector3(3.0f, 1.2f, 1f),
-                kit.Screen(CabinetStyle.Dance, a, b, E), Quaternion.Euler(0, 180, 0));
+            // The dancer and both players' scores appear on this screen (the game draws them just in front of it)
+            var bigScreen = VisualKit.Primitive(PrimitiveType.Quad, back, "BigScreen", new Vector3(0, 0f, -0.02f), new Vector3(3.0f, 1.7f, 1f),
+                kit.Surface(new Color(0.05f, 0.02f, 0.1f), new Color(0.06f, 0.02f, 0.1f), E, 0.5f, c), Quaternion.Euler(0, 180, 0)); // a dark screen, so the dancer stands out
 
             // Equalizer bars along the base of the backdrop
             var eqMat = new[] { kit.Neon(a, E, 1.1f), kit.Neon(c, E, 1.1f), kit.Neon(b, E, 1.1f) };
@@ -261,7 +251,6 @@ namespace ViR
                     {
                         var prize = kit.Prize(shelf, "ShelfPrize", row * 5 + k + (side > 0 ? 3 : 0), new Vector3(-0.6f + k * 0.3f, y + 0.02f, 0),
                             Quaternion.Euler(0, (k - 2) * 12f, 0), 1.4f + 0.3f * ((k + row) % 2), E);
-                        if ((row + k) % 4 == 0) prize.AddComponent<Bobber>().amplitude = 0.012f;
                         var tag = VisualKit.Text(shelf, $"{(row + 1) * 500 + k * 100}", new Vector3(-0.6f + k * 0.3f, y + 0.012f, 0.205f), 0.022f, Palette.Lemon, 0.2f);
                         tag.transform.localRotation = Quaternion.Euler(0, 180, 0);
                     }
@@ -295,7 +284,6 @@ namespace ViR
             CabinetBuilder.BuildClawHead(kit, giant, kit.Surface(new Color(0.9f, 0.85f, 0.95f), Color.black, E, 1.4f, lemon), pink, 3.5f);
             foreach (var r in giant.GetComponentsInChildren<MeshRenderer>())
                 if (r.name == "Light") r.sharedMaterial = kit.Neon(pink, E, 1.3f);
-            giant.gameObject.AddComponent<Bobber>().amplitude = 0.1f;
             giant.gameObject.AddComponent<Spinner>().degreesPerSecond = new Vector3(0, 12, 0);
 
             // Warm marquee bulbs around the room's "entrance" arch

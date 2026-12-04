@@ -1,60 +1,120 @@
+using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 
 namespace ViR.Mini
 {
     /// <summary>
-    /// TARGET BLASTER: aim either controller at the neon targets popping up on the wall and pull the
-    /// trigger. Small fast ones are worth more. 45 seconds.
+    /// TARGET BLASTER: a carnival shooting gallery. Aim the toy blaster in your hand and pull the trigger to
+    /// knock down the tin targets: ducks gliding along the bottom rail (1 point), bullseye plates that flip up
+    /// on the middle shelf (2) and soda cans racing along the top rail the other way (3). Hit ones ping and
+    /// fall back on their hinges; ducks and cans stand up again when they come round. 45 seconds.
+    /// The score and clock are lit up in the gallery's header.
     /// </summary>
     public class TargetBlaster : MiniGame
     {
-        const float WallZ = -1.55f;
+        const float GalleryFront = -0.55f, BackZ = -1.95f, HalfW = 1.3f, TopY = 2.45f;
+        const float RailEnd = 1.15f;   // targets ride the rails between -RailEnd and +RailEnd (hidden by the side flats past that)
+
+        enum Kind { Duck, Plate, Can }
 
         class Target
         {
-            public Transform t;
-            public Vector3 home;
-            public float life, size, speed, phase, pop;
-            public bool live;
+            public Kind kind;
+            public Transform hinge;     // rotates to knock the target down (around its base, falling away from you)
+            public float x, y, z, radius, centreUp;
+            public float angle;         // 0 = standing, -90 = knocked flat
+            public bool down = true, wantUp;
+            public float upFor;         // plates: how long it stays up
             public int points;
         }
 
-        readonly Target[] targets = new Target[7];
+        readonly List<Target> targets = new List<Target>();
+        readonly Transform[] blaster = new Transform[2];
         readonly LineRenderer[] beams = new LineRenderer[2];
         readonly float[] beamFade = new float[2];
-        AudioClip zap, hit, miss;
-        float spawnIn;
+        Transform spark;
+        float sparkT;
+        AudioClip pew, ping, clank, miss;
+        float plateIn;
+        const float DuckSpeed = 0.32f, CanSpeed = 0.55f;
+        const float DuckY = 0.98f, PlateY = 1.4f, CanY = 1.86f;
+        const float DuckZ = -1.45f, PlateZ = -1.6f, CanZ = -1.75f;
 
-        protected override string HowTo => "Aim and pull the trigger!\nSmall fast targets = more points";
+        protected override string HowTo => "Aim your blaster and pull the trigger!\nDucks 1 · plates 2 · cans 3";
 
         protected override void BuildGame(Transform root)
         {
             Color a = cfg.primaryColor, b = cfg.secondaryColor;
             var dark = kit.Surface(Palette.Deep, Color.black, Env, 0.5f, b);
-            zap = MiniAudio.Zap();
-            hit = MiniAudio.Arp(new[] { 84, 91 }, 0.04f);
-            miss = MiniAudio.Tone(55, 0.12f, 25f);
+            var wood = kit.Surface(new Color(0.45f, 0.24f, 0.14f), Color.black, Env, 0.4f, Palette.Warm);
+            var red = kit.Surface(new Color(0.78f, 0.1f, 0.14f), new Color(0.12f, 0.01f, 0.02f), Env, 0.4f, Palette.Pink);
+            var cream = kit.Surface(new Color(0.96f, 0.9f, 0.78f), new Color(0.08f, 0.07f, 0.05f), Env, 0.4f, Color.white);
+            var metal = kit.Surface(new Color(0.55f, 0.56f, 0.6f), Color.black, Env, 1f, Color.white);
+            pew = MiniAudio.Make("Pew", 0.16f, t => 0.35f * Mathf.Sin(2 * Mathf.PI * (1400f - 5000f * t) * t) * Mathf.Exp(-t * 18f));
+            ping = MiniAudio.Make("Ping", 0.5f, t => (0.3f * Mathf.Sin(2 * Mathf.PI * 1850f * t) + 0.18f * Mathf.Sin(2 * Mathf.PI * 2790f * t)) * Mathf.Exp(-t * 9f));
+            clank = MiniAudio.Make("Clank", 0.18f, t => 0.25f * (Mathf.PerlinNoise(t * 3000f, 0.5f) - 0.5f) * Mathf.Exp(-t * 30f) + 0.15f * Mathf.Sin(2 * Mathf.PI * 420f * t) * Mathf.Exp(-t * 25f));
+            miss = MiniAudio.Make("Thud", 0.12f, t => 0.25f * Mathf.Sin(2 * Mathf.PI * 140f * t) * Mathf.Exp(-t * 35f));
 
-            // Target wall
-            VisualKit.Box(root, "Wall", new Vector3(0, 1.55f, WallZ - 0.05f), new Vector3(2.6f, 2.1f, 0.06f), dark);
-            kit.NeonFrame(root, new Vector3(0, 1.55f, WallZ - 0.01f), 2.6f, 2.1f, a, Env, 0.02f);
-            for (int k = 1; k < 4; k++)
-                kit.NeonTube(root, new Vector3(-1.25f, 0.5f + k * 0.52f, WallZ - 0.015f), new Vector3(1.25f, 0.5f + k * 0.52f, WallZ - 0.015f), Palette.WithAlpha(b, 0.4f), Env, 0.004f, halo: false);
+            // The booth's floating score post goes: the score is lit up in the gallery's header instead
+            var post = root.Find("ScorePost");
+            if (post != null) post.gameObject.SetActive(false);
+            var mq = root.Find("Marquee");
+            if (mq != null) mq.localPosition = new Vector3(0, TopY + 0.2f, GalleryFront + 0.02f);
 
-            var ring1 = kit.Neon(a, Env, 1.3f);
-            var ring2 = kit.Neon(Palette.White, Env, 1.5f);
-            var bull = kit.Neon(Palette.Lemon, Env, 1.8f);
-            for (int i = 0; i < targets.Length; i++)
+            // ---- The gallery: a striped back wall, wooden side flats, a ledge and a lit header
+            float backH = TopY - 0.55f, backC = 0.55f + backH * 0.5f;
+            const int stripes = 13;
+            for (int i = 0; i < stripes; i++)
             {
-                var t = VisualKit.Group(root, "Target", new Vector3(0, 1.5f, WallZ + 0.03f));
-                VisualKit.Primitive(PrimitiveType.Cylinder, t, "Outer", Vector3.zero, new Vector3(1f, 0.01f, 1f), ring1, Quaternion.Euler(90, 0, 0));
-                VisualKit.Primitive(PrimitiveType.Cylinder, t, "Mid", new Vector3(0, 0, 0.006f), new Vector3(0.66f, 0.01f, 0.66f), ring2, Quaternion.Euler(90, 0, 0));
-                VisualKit.Primitive(PrimitiveType.Cylinder, t, "Bull", new Vector3(0, 0, 0.012f), new Vector3(0.3f, 0.01f, 0.3f), bull, Quaternion.Euler(90, 0, 0));
-                t.localScale = Vector3.zero;
-                targets[i] = new Target { t = t };
+                float w = HalfW * 2f / stripes;
+                VisualKit.Box(root, "Stripe", new Vector3(-HalfW + w * (i + 0.5f), backC, BackZ), new Vector3(w, backH, 0.04f), i % 2 == 0 ? red : cream);
             }
+            VisualKit.Box(root, "BackBase", new Vector3(0, 0.275f, BackZ), new Vector3(HalfW * 2f, 0.55f, 0.04f), wood);
+            foreach (float s in new[] { -1f, 1f })
+            {
+                VisualKit.Box(root, "SideFlat", new Vector3(s * HalfW, TopY * 0.5f, (GalleryFront + BackZ) * 0.5f), new Vector3(0.06f, TopY, GalleryFront - BackZ), wood);
+                // Front flats hide where the rails turn round
+                VisualKit.Box(root, "FrontFlat", new Vector3(s * (HalfW - 0.09f), (TopY + 0.55f) * 0.5f, GalleryFront), new Vector3(0.2f, TopY - 0.55f, 0.05f), red);
+                kit.NeonTube(root, new Vector3(s * (HalfW - 0.19f), 0.6f, GalleryFront + 0.03f), new Vector3(s * (HalfW - 0.19f), TopY - 0.3f, GalleryFront + 0.03f), Palette.Lemon, Env, 0.008f, halo: false);
+            }
+            // Ledge across the front (the targets stand behind it)
+            VisualKit.Box(root, "Ledge", new Vector3(0, 0.36f, GalleryFront), new Vector3(HalfW * 2f, 0.72f, 0.08f), wood);
+            VisualKit.Box(root, "LedgeTop", new Vector3(0, 0.735f, GalleryFront + 0.02f), new Vector3(HalfW * 2f + 0.04f, 0.03f, 0.14f), red);
+            VisualKit.Box(root, "GalleryFloor", new Vector3(0, 0.01f, (GalleryFront + BackZ) * 0.5f), new Vector3(HalfW * 2f, 0.02f, GalleryFront - BackZ), dark);
 
-            var beamMat = kit.Additive(Palette.Cyan, VisualKit.GlowShape.Trail, Env, 2f);
+            // Header: a painted sign board with light bulbs and the score built in
+            var header = VisualKit.Group(root, "Header", new Vector3(0, TopY - 0.15f, GalleryFront));
+            VisualKit.Box(header, "Board", Vector3.zero, new Vector3(HalfW * 2f, 0.3f, 0.06f), red);
+            VisualKit.Box(header, "Display", new Vector3(0, 0, 0.032f), new Vector3(1.3f, 0.22f, 0.01f), dark);
+            kit.NeonFrame(header, new Vector3(0, 0, 0.038f), 1.3f, 0.22f, b, Env, 0.008f);
+            ArcadeDecor.MarqueeBulbs(kit, VisualKit.Group(header, "Bulbs", new Vector3(0, 0, 0.035f), Quaternion.Euler(0, 180, 0)), Vector3.zero, HalfW * 2f - 0.04f, 0.28f, Palette.Lemon, Env, 0.1f);
+            var scoreLbl = VisualKit.Text(header, "SCORE", new Vector3(0.42f, 0.0f, 0.04f), 0.05f, Palette.Cream, 0.4f, true);
+            scoreLbl.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            scoreText = VisualKit.Text(header, "", new Vector3(0.12f, 0f, 0.04f), 0.13f, Palette.Lemon, 0.4f, true, a);
+            scoreText.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            infoText = VisualKit.Text(header, "", new Vector3(-0.35f, 0f, 0.04f), 0.04f, b, 0.56f, false);
+            infoText.transform.localRotation = Quaternion.Euler(0, 180, 0);
+
+            // ---- Rails: metal tracks with little chain teeth, one per row
+            foreach (var (y, z) in new[] { (DuckY - 0.02f, DuckZ), (CanY - 0.02f, CanZ) })
+            {
+                VisualKit.Box(root, "Rail", new Vector3(0, y, z), new Vector3(HalfW * 2f - 0.1f, 0.035f, 0.08f), metal);
+                VisualKit.Box(root, "RailSkirt", new Vector3(0, y - 0.07f, z + 0.035f), new Vector3(HalfW * 2f - 0.1f, 0.12f, 0.015f), wood);
+            }
+            VisualKit.Box(root, "Shelf", new Vector3(0, PlateY - 0.02f, PlateZ), new Vector3(HalfW * 2f - 0.1f, 0.035f, 0.16f), wood);
+            VisualKit.Box(root, "ShelfSkirt", new Vector3(0, PlateY - 0.09f, PlateZ + 0.075f), new Vector3(HalfW * 2f - 0.1f, 0.12f, 0.015f), red);
+
+            // ---- Targets
+            for (int i = 0; i < 6; i++) targets.Add(BuildDuck(root, -RailEnd + i * (RailEnd * 2f / 6f), i));
+            float[] plateX = { -0.9f, -0.45f, 0f, 0.45f, 0.9f };
+            foreach (var x in plateX) targets.Add(BuildPlate(root, x, red, cream, metal));
+            for (int i = 0; i < 5; i++) targets.Add(BuildCan(root, RailEnd - i * (RailEnd * 2f / 5f), i, metal));
+            foreach (var t in targets) { t.down = t.kind == Kind.Plate; t.angle = t.down ? -90f : 0f; Pose(t); }
+
+            // ---- The toy blasters (one per hand, shown while you're at the booth) and the laser flash
+            for (int h = 0; h < 2; h++) blaster[h] = BuildBlaster(root, h == 0 ? a : b);
+            var beamMat = kit.Additive(Palette.Lemon, VisualKit.GlowShape.Trail, Env, 2f);
             for (int h = 0; h < 2; h++)
             {
                 var lr = new GameObject("Laser").AddComponent<LineRenderer>();
@@ -62,110 +122,257 @@ namespace ViR.Mini
                 lr.sharedMaterial = beamMat;
                 lr.positionCount = 2;
                 lr.useWorldSpace = true;
-                lr.widthMultiplier = 0.012f;
+                lr.widthMultiplier = 0.006f;
                 lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 lr.enabled = false;
                 beams[h] = lr;
             }
+            spark = VisualKit.Primitive(PrimitiveType.Sphere, root, "Spark", Vector3.zero, Vector3.one * 0.06f, kit.Neon(Palette.Lemon, Env, 3f)).transform;
+            kit.Halo(spark, Vector3.zero, 4f, Palette.Lemon, Env, 0.8f);
+            spark.gameObject.SetActive(false);
         }
 
-        protected override void OnRoundStart() { spawnIn = 0.3f; }
+        // ---------------------------------------------------------------- target models (tin cut-outs)
+
+        Target BuildDuck(Transform root, float x, int i)
+        {
+            var hinge = VisualKit.Group(root, "Duck", new Vector3(x, DuckY, DuckZ));
+            var yellow = kit.Surface(new Color(1f, 0.82f, 0.15f), new Color(0.15f, 0.1f, 0f), Env, 0.6f, Color.white);
+            var orange = kit.Surface(new Color(1f, 0.45f, 0.1f), Color.black, Env, 0.5f, Color.white);
+            var ink = kit.Surface(new Color(0.05f, 0.05f, 0.08f), Color.black, Env, 0.2f, Color.white);
+            VisualKit.Box(hinge, "Stem", new Vector3(0, 0.04f, 0), new Vector3(0.02f, 0.08f, 0.012f), kit.Surface(new Color(0.5f, 0.5f, 0.55f), Color.black, Env, 0.8f, Color.white));
+            // Beak points the way it travels (+X)
+            VisualKit.Primitive(PrimitiveType.Sphere, hinge, "Body", new Vector3(0, 0.15f, 0), new Vector3(0.22f, 0.13f, 0.025f), yellow);
+            VisualKit.Box(hinge, "Tail", new Vector3(-0.115f, 0.18f, 0), new Vector3(0.05f, 0.04f, 0.022f), yellow, Quaternion.Euler(0, 0, 35));
+            VisualKit.Primitive(PrimitiveType.Sphere, hinge, "Head", new Vector3(0.08f, 0.25f, 0), new Vector3(0.1f, 0.1f, 0.026f), yellow);
+            VisualKit.Box(hinge, "Beak", new Vector3(0.14f, 0.24f, 0), new Vector3(0.06f, 0.025f, 0.02f), orange);
+            VisualKit.Primitive(PrimitiveType.Sphere, hinge, "Eye", new Vector3(0.095f, 0.265f, 0.014f), Vector3.one * 0.018f, ink);
+            Bullseye(hinge, new Vector3(-0.01f, 0.15f, 0.014f), 0.075f, kit.Surface(new Color(0.8f, 0.1f, 0.12f), Color.black, Env, 0.4f, Color.white), kit.Surface(Color.white, Color.black, Env, 0.4f, Color.white));
+            return new Target { kind = Kind.Duck, hinge = hinge, x = x, y = DuckY, z = DuckZ, radius = 0.11f, centreUp = 0.17f, points = 1 };
+        }
+
+        Target BuildPlate(Transform root, float x, Material red, Material cream, Material metal)
+        {
+            var hinge = VisualKit.Group(root, "Plate", new Vector3(x, PlateY, PlateZ));
+            VisualKit.Box(hinge, "Post", new Vector3(0, 0.06f, 0), new Vector3(0.025f, 0.12f, 0.015f), metal);
+            Bullseye(hinge, new Vector3(0, 0.2f, 0.008f), 0.19f, red, cream);
+            VisualKit.Primitive(PrimitiveType.Cylinder, hinge, "Back", new Vector3(0, 0.2f, 0), new Vector3(0.2f, 0.006f, 0.2f), metal, Quaternion.Euler(90, 0, 0));
+            return new Target { kind = Kind.Plate, hinge = hinge, x = x, y = PlateY, z = PlateZ, radius = 0.1f, centreUp = 0.2f, points = 2 };
+        }
+
+        Target BuildCan(Transform root, float x, int i, Material metal)
+        {
+            var hinge = VisualKit.Group(root, "Can", new Vector3(x, CanY, CanZ));
+            Color[] labels = { new Color(0.85f, 0.1f, 0.15f), new Color(0.1f, 0.45f, 0.9f), new Color(0.1f, 0.7f, 0.35f), new Color(0.95f, 0.55f, 0.1f), new Color(0.6f, 0.2f, 0.8f) };
+            var label = kit.Surface(labels[i % labels.Length], labels[i % labels.Length] * 0.15f, Env, 0.6f, Color.white);
+            VisualKit.Primitive(PrimitiveType.Cylinder, hinge, "Can", new Vector3(0, 0.065f, 0), new Vector3(0.075f, 0.065f, 0.075f), metal);
+            VisualKit.Primitive(PrimitiveType.Cylinder, hinge, "Label", new Vector3(0, 0.06f, 0), new Vector3(0.078f, 0.04f, 0.078f), label);
+            VisualKit.Primitive(PrimitiveType.Sphere, hinge, "Star", new Vector3(0, 0.06f, 0.04f), new Vector3(0.03f, 0.03f, 0.005f), kit.Surface(Color.white, Color.white * 0.3f, Env, 0.4f, Color.white));
+            return new Target { kind = Kind.Can, hinge = hinge, x = x, y = CanY, z = CanZ, radius = 0.06f, centreUp = 0.065f, points = 3 };
+        }
+
+        void Bullseye(Transform parent, Vector3 at, float d, Material red, Material white)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                float s = d * (1f - k * 0.24f);
+                VisualKit.Primitive(PrimitiveType.Cylinder, parent, "Ring", at + new Vector3(0, 0, k * 0.0015f), new Vector3(s, 0.002f, s), k % 2 == 0 ? red : white, Quaternion.Euler(90, 0, 0));
+            }
+        }
+
+        Transform BuildBlaster(Transform root, Color col)
+        {
+            var g = VisualKit.Group(root, "Blaster");
+            var body = kit.Surface(new Color(0.15f, 0.12f, 0.25f), Color.black, Env, 0.8f, col);
+            var trim = kit.Neon(col, Env, 1.4f);
+            VisualKit.Box(g, "Body", new Vector3(0, 0.0f, 0.02f), new Vector3(0.045f, 0.06f, 0.14f), body);
+            VisualKit.Primitive(PrimitiveType.Cylinder, g, "Barrel", new Vector3(0, 0.01f, 0.13f), new Vector3(0.028f, 0.05f, 0.028f), body, Quaternion.Euler(90, 0, 0));
+            VisualKit.Primitive(PrimitiveType.Cylinder, g, "Muzzle", new Vector3(0, 0.01f, 0.18f), new Vector3(0.034f, 0.006f, 0.034f), trim, Quaternion.Euler(90, 0, 0));
+            VisualKit.Box(g, "Grip", new Vector3(0, -0.06f, -0.03f), new Vector3(0.035f, 0.08f, 0.04f), body, Quaternion.Euler(-15, 0, 0));
+            VisualKit.Box(g, "Stripe", new Vector3(0, 0.031f, 0.02f), new Vector3(0.012f, 0.004f, 0.12f), trim);
+            g.gameObject.SetActive(false);
+            return g;
+        }
+
+        // ---------------------------------------------------------------- round
+
+        protected override void OnRoundStart()
+        {
+            plateIn = 0.4f;
+            foreach (var t in targets) if (t.kind != Kind.Plate) t.wantUp = true;
+        }
 
         protected override void OnRoundTick(float dt)
         {
             float progress = 1f - timeLeft / Duration;
-            spawnIn -= dt;
-            if (spawnIn <= 0f) { Spawn(progress); spawnIn = Mathf.Lerp(0.9f, 0.4f, progress); }
-
-            foreach (var t in targets) Animate(t, dt);
-
+            Run(dt, progress);
             for (int h = 0; h < 2; h++)
             {
-                if (beamFade[h] > 0) { beamFade[h] -= dt; if (beamFade[h] <= 0) beams[h].enabled = false; }
                 if (!TriggerDown(h) || HandTracking.Instance == null) continue;
                 if (!HandTracking.Instance.TryGetPointer((HandSide)h, out var ray)) continue;
                 Shoot(h, ray);
             }
         }
 
+        /// <summary>The gallery runs: rails glide, plates pop up, knocked targets fall and come back.</summary>
+        void Run(float dt, float progress)
+        {
+            plateIn -= dt;
+            if (plateIn <= 0f)
+            {
+                var downPlates = targets.FindAll(t => t.kind == Kind.Plate && t.down && !t.wantUp);
+                if (downPlates.Count > 0)
+                {
+                    var p = downPlates[Random.Range(0, downPlates.Count)];
+                    p.wantUp = true;
+                    p.upFor = Mathf.Lerp(2.4f, 1.3f, progress);
+                }
+                plateIn = Mathf.Lerp(1.0f, 0.5f, progress);
+            }
+            float speedUp = 1f + progress * 0.6f;
+            foreach (var t in targets)
+            {
+                if (t.kind == Kind.Duck || t.kind == Kind.Can)
+                {
+                    float v = (t.kind == Kind.Duck ? DuckSpeed : -CanSpeed) * speedUp;
+                    t.x += v * dt;
+                    // Round the end of the rail (out of sight behind the flats): stand back up
+                    if (t.x > RailEnd) { t.x -= RailEnd * 2f; t.wantUp = true; }
+                    else if (t.x < -RailEnd) { t.x += RailEnd * 2f; t.wantUp = true; }
+                }
+                else if (!t.down)
+                {
+                    t.upFor -= dt;
+                    if (t.upFor <= 0f) t.wantUp = false;
+                }
+                float target = t.wantUp ? 0f : -90f;
+                t.angle = Mathf.MoveTowards(t.angle, target, (t.wantUp ? 360f : 540f) * dt);
+                t.down = t.angle < -60f;
+                Pose(t);
+            }
+        }
+
+        void Pose(Target t)
+        {
+            t.hinge.localPosition = new Vector3(t.x, t.y, t.z);
+            t.hinge.localRotation = Quaternion.Euler(t.angle, 0, 0); // negative: falls back, away from you
+            // Off the visible part of the rail: hide (the flats cover the turn-round)
+            bool seen = Mathf.Abs(t.x) < HalfW - 0.16f;
+            if (t.hinge.gameObject.activeSelf != seen) t.hinge.gameObject.SetActive(seen);
+        }
+
         void Shoot(int h, Ray ray)
         {
-            Play(zap, 0.35f);
+            Play(pew, 0.35f);
             Vector3 o = Local(ray.origin), d = transform.InverseTransformDirection(ray.direction).normalized;
             float bestT = 8f; Target best = null;
             foreach (var t in targets)
             {
-                if (!t.live || t.pop < 0.6f) continue;
-                Vector3 c = t.t.localPosition;
+                if (t.down || !t.wantUp || t.angle < -20f || !t.hinge.gameObject.activeSelf) continue;
+                Vector3 c = new Vector3(t.x, t.y + t.centreUp, t.z);
                 float along = Vector3.Dot(c - o, d);
                 if (along <= 0) continue;
                 float miss2 = (o + d * along - c).sqrMagnitude;
-                float r = t.size * 0.5f + 0.03f; // a little forgiveness
+                float r = t.radius + 0.025f; // a little forgiveness
                 if (miss2 < r * r && along < bestT) { bestT = along; best = t; }
             }
-            Vector3 end = o + d * (best != null ? bestT : Mathf.Max(0.5f, (WallZ - o.z) / Mathf.Min(-0.05f, d.z)));
+            Vector3 end = o + d * (best != null ? bestT : Mathf.Max(0.5f, (BackZ - o.z) / Mathf.Min(-0.05f, d.z)));
             var lr = beams[h];
-            lr.SetPosition(0, ray.origin);
+            lr.SetPosition(0, blaster[h].gameObject.activeSelf ? blaster[h].TransformPoint(new Vector3(0, 0.01f, 0.19f)) : ray.origin);
             lr.SetPosition(1, World(end));
             lr.enabled = true;
-            beamFade[h] = 0.08f;
+            beamFade[h] = 0.06f;
+            Rumble(h, best != null ? 0.7f : 0.3f);
             if (best != null)
             {
                 score += best.points;
-                best.live = false;
-                Play(hit, 0.7f);
+                best.wantUp = false;
+                Play(ping, 0.7f);
+                Play(clank, 0.4f);
+                spark.localPosition = end;
+                spark.gameObject.SetActive(true);
+                sparkT = 0.15f;
             }
-            else Play(miss, 0.2f);
+            else Play(miss, 0.25f);
         }
 
-        void Spawn(float progress)
+        void Rumble(int h, float amp)
         {
-            foreach (var t in targets)
-            {
-                if (t.live || t.pop > 0.01f) continue;
-                bool small = Random.value < 0.25f + progress * 0.3f;
-                t.size = small ? 0.16f : 0.28f;
-                t.speed = Random.value < 0.3f + progress * 0.4f ? Random.Range(0.4f, 1.0f) * (Random.value < 0.5f ? -1 : 1) : 0f;
-                t.points = 1 + (small ? 1 : 0) + (t.speed != 0 ? 1 : 0);
-                t.home = new Vector3(Random.Range(-1.0f, 1.0f), Random.Range(0.75f, 2.35f), WallZ + 0.03f);
-                t.phase = Random.value * 6f;
-                t.life = Mathf.Lerp(2.6f, 1.6f, progress);
-                t.live = true;
-                t.t.localPosition = t.home;
-                return;
-            }
+            if (!Hand(h).isController) return;
+            OVRInput.SetControllerVibration(0.5f, amp, h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch);
+            rumbleOff[h] = Time.time + 0.06f;
         }
-
-        static void Animate(Target t, float dt)
-        {
-            if (t.live)
-            {
-                t.life -= dt;
-                if (t.life <= 0) t.live = false;
-                t.phase += dt;
-                if (t.speed != 0)
-                {
-                    var p = t.home; p.x = Mathf.Clamp(t.home.x + Mathf.Sin(t.phase * 2f) * t.speed * 0.6f, -1.15f, 1.15f);
-                    t.t.localPosition = p;
-                }
-            }
-            t.pop = Mathf.MoveTowards(t.pop, t.live ? 1f : 0f, dt * 6f);
-            t.t.localScale = Vector3.one * t.size * t.pop;
-        }
+        readonly float[] rumbleOff = new float[2];
 
         protected override void OnRoundStop()
         {
-            foreach (var t in targets) { t.live = false; t.pop = 0; t.t.localScale = Vector3.zero; }
+            foreach (var t in targets) if (t.kind == Kind.Plate) t.wantUp = false;
             foreach (var b in beams) b.enabled = false;
         }
 
-        float attractIn;
-
-        protected override void AttractTick(float dt)
+        /// <summary>The blasters ride in your hands while you're at the booth; flashes fade; the rails keep running.</summary>
+        void LateUpdate()
         {
-            attractIn -= dt;
-            if (attractIn <= 0f) { Spawn(0f); attractIn = 1.2f; }
-            foreach (var t in targets) Animate(t, dt);
+            float dt = Time.deltaTime;
+            bool here = ctx != null;
+            for (int h = 0; h < 2; h++)
+            {
+                Ray r = default;
+                bool show = here && Hand(h).isController && HandTracking.Instance != null && HandTracking.Instance.TryGetPointer((HandSide)h, out r);
+                if (show)
+                {
+                    blaster[h].position = r.origin;
+                    blaster[h].rotation = Quaternion.LookRotation(r.direction, transform.up);
+                }
+                if (blaster[h].gameObject.activeSelf != show) blaster[h].gameObject.SetActive(show);
+                if (beamFade[h] > 0) { beamFade[h] -= dt; if (beamFade[h] <= 0) beams[h].enabled = false; }
+                if (rumbleOff[h] > 0 && Time.time > rumbleOff[h])
+                {
+                    rumbleOff[h] = 0;
+                    OVRInput.SetControllerVibration(0, 0, h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch);
+                }
+            }
+            if (sparkT > 0f)
+            {
+                sparkT -= dt;
+                spark.localScale = Vector3.one * (0.06f + (0.15f - sparkT) * 0.6f);
+                if (sparkT <= 0f) spark.gameObject.SetActive(false);
+            }
+            // Between rounds (and between players) the gallery keeps running, with everything standing
+            if (!playing) Run(dt, 0f);
+        }
+
+        protected override void AttractTick(float dt) { }
+
+        protected override void ShowAttract()
+        {
+            base.ShowAttract();
+            if (targets.Count == 0) return;
+            foreach (var t in targets) t.wantUp = t.kind != Kind.Plate;
+        }
+
+        protected override void ShowScore()
+        {
+            scoreText.text = score.ToString();
+            infoText.text = $"TIME {Mathf.CeilToInt(timeLeft)}\n<size=80%>HIGH {HighScore}</size>";
+        }
+
+        /// <summary>Editor stills: mid-game, two plates up and a duck just hit.</summary>
+        public void PreviewPlaying()
+        {
+            foreach (var t in targets)
+            {
+                t.wantUp = t.kind != Kind.Plate;
+                t.angle = t.wantUp ? 0f : -90f;
+            }
+            var plates = targets.FindAll(t => t.kind == Kind.Plate);
+            plates[1].wantUp = plates[3].wantUp = true;
+            plates[1].angle = plates[3].angle = 0f;
+            var ducks = targets.FindAll(t => t.kind == Kind.Duck);
+            ducks[2].wantUp = false; ducks[2].angle = -55f;
+            foreach (var t in targets) { t.down = t.angle < -60f; Pose(t); }
+            scoreText.text = "27";
+            infoText.text = "TIME 31\n<size=80%>HIGH 64</size>";
         }
     }
 }

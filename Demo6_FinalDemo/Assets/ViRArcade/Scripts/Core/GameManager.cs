@@ -27,10 +27,21 @@ namespace ViR
         void FriendLeft();
     }
 
-    /// <summary>A game that waits for START (the podium's START button, or its own) before a round begins.</summary>
+    /// <summary>A game that waits for START (its own START button) before a round begins.</summary>
     public interface IStartable
     {
         void StartPressed();
+        /// <summary>Does the press that walks you into the game also start it? (No for games with a menu first.)</summary>
+        bool StartsOnEnter => true;
+    }
+
+    /// <summary>
+    /// A game with physical START buttons built into it. Pressing one from the arcade starts the game right
+    /// where you stand; button i is seat i (seat 1 = player two's side, where a game has one).
+    /// </summary>
+    public interface IHasStartButtons
+    {
+        PokeButton[] StartButtons { get; }
     }
 
     /// <summary>
@@ -53,6 +64,7 @@ namespace ViR
         GameContext ctx;
 
         public void Register(string machineId, IArcadeGame game) => games[machineId] = game;
+        public IArcadeGame Get(string machineId) => games.TryGetValue(machineId, out var g) ? g : null;
 
         public void Begin(GameContext context)
         {
@@ -66,6 +78,7 @@ namespace ViR
         public void Tick() => Active?.Tick();
         public void SetPaused(bool paused) => Active?.SetPaused(paused);
         public void StartPressed() => (Active as IStartable)?.StartPressed();
+        public bool StartsOnEnter => !(Active is IStartable s) || s.StartsOnEnter;
         public void FriendJoined() => (Active as ISharedGame)?.FriendJoined();
         public void FriendLeft() => (Active as ISharedGame)?.FriendLeft();
 

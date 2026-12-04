@@ -189,7 +189,7 @@ namespace ViR
             backClip = ProceduralAudio.Back();
 
             // Main arcade environment (decor + all cabinets)
-            var arcade = MakeEnvRoot(EnvironmentId.Arcade, world, ProceduralAudio.ArcadeAmbience(), 0.3f,
+            var arcade = MakeEnvRoot(EnvironmentId.Arcade, world, ProceduralAudio.ArcadeAmbience(), 0.4f,
                 new Color(1.0f, 0.92f, 1.1f), new Color(0.35f, 0.22f, 0.6f));
             var trackCenter = HoverTrack.CenterFor(machines);
             EnvironmentBuilders.BuildArcade(kit, arcade.transform, trackCenter, HoverTrack.RadiusFor(machines.Count), machines.Count, BoothGap(machines.Count));
@@ -208,9 +208,7 @@ namespace ViR
             }
             Track = arcade.gameObject.AddComponent<HoverTrack>();
             Track.Build(kit, arcade.transform, machineViews);
-            Track.PlayPressed += OnPlayPressed;
-            Track.StartPressed += bay => { if (Current == State.InGame && bay == myBay) games.StartPressed(); };
-            Track.ExitPressed += bay => { if ((Current == State.InGame || Current == State.ConfirmReturn) && bay == myBay) StartCoroutine(ReturnToArcade(share: true)); };
+            Track.PlayPressed += OnPlayPressed; // keyboard Enter / debug panel only: in VR you press a game's own START
 
             // Your avatar (and your friend's), and the photo booth where you style it.
             // Avatars live in origin space (your real body), the booth in the arcade world (it moves with it).
@@ -257,7 +255,7 @@ namespace ViR
                     EnvironmentBuilders.BuildClaw(kit, env.transform);
                     gameStations[cfg.id] = env.transform;
                     var clawGame = env.gameObject.AddComponent<Claw.ClawGame>();
-                    clawGame.Build(kit, env.transform); // joystick, drop button, chute
+                    clawGame.Build(kit, env.transform, Avatars); // joystick, START + DROP, physics prizes, accessory capsules
                     games.Register(cfg.id, clawGame);
                 }
                 else if (cfg.environment == EnvironmentId.ZapAZorb)
@@ -288,6 +286,17 @@ namespace ViR
                 env.transform.SetLocalPositionAndRotation(pose.position, pose.rotation);
             }
 
+            // Every game's own START buttons: press one from the arcade and that game starts right there.
+            for (int mi = 0; mi < machines.Count; mi++)
+            {
+                if (!(games.Get(machines[mi].id) is IHasStartButtons hs) || hs.StartButtons == null) continue;
+                for (int seat = 0; seat < hs.StartButtons.Length; seat++)
+                {
+                    int bay = mi, st = seat;
+                    if (hs.StartButtons[seat] != null) hs.StartButtons[seat].Pressed += () => OnStartButton(bay, st);
+                }
+            }
+
             // UI + transition FX (always visible, never dissolved)
             var uiRoot = new GameObject("UI").transform;
             uiRoot.SetParent(transform, false);
@@ -303,7 +312,7 @@ namespace ViR
             palm.Pressed += label =>
             {
                 if (label == "EXIT" && Current == State.InGame) OnGameRequestsExit();
-                else if (label == "HOP" && Current == State.Lobby) move.StartHandHop();
+                else if (label == "HOP" && (Current == State.Lobby || Current == State.InGame)) move.StartHandHop();
                 else if (label == "SETTINGS" && (Current == State.Lobby || Current == State.Welcome)) { if (settings.IsOpen) settings.Close(); else settings.Open(); }
             };
             settings.LinedUp += ApplyLineUp;
@@ -385,11 +394,11 @@ namespace ViR
         {
             Current = s;
             if (Track != null) Track.SetControlsEnabled(s == State.Lobby);
-            if (move != null) move.InputEnabled = s == State.Lobby;
+            if (move != null) move.InputEnabled = s == State.Lobby || s == State.InGame; // hop away to leave a game
             ControllerPointer.HandRays = s != State.InGame;   // in games, pinch grabs things
             if (palm != null)
             {
-                if (s == State.InGame) palm.SetButtons("EXIT");
+                if (s == State.InGame) palm.SetButtons(GameSettings.MoveMode != (int)Locomotion.Mode.Off ? new[] { "HOP" } : new string[0]);
                 else if (s == State.Lobby && GameSettings.MoveMode != (int)Locomotion.Mode.Off) palm.SetButtons("HOP", "SETTINGS");
                 else if (s == State.Lobby || s == State.Welcome) palm.SetButtons("SETTINGS");
                 else palm.SetButtons();
@@ -418,7 +427,21 @@ namespace ViR
         void OnPlayPressed(int bay)
         {
             if (Current != State.Lobby || bay < 0 || bay >= machineViews.Count) return;
-            StartCoroutine(EnterGame(bay, snap: true));
+            EnterGame(bay, 0);
+        }
+
+        /// <summary>
+        /// A game's own START button. From the arcade it starts that game right where you stand (nothing moves
+        /// you); in the game it's START / play again. Pressing another game's START switches to it.
+        /// </summary>
+        void OnStartButton(int bay, int seat)
+        {
+            if (bay < 0 || bay >= machineViews.Count) return;
+            if (Current == State.Welcome) { ui.HideAll(); SetState(State.Lobby); }
+            if (Current == State.InGame && bay == myBay) { games.StartPressed(); return; }
+            if (Current == State.InGame) LeaveGame(share: true);
+            if (Current != State.Lobby) return;
+            EnterGame(bay, seat);
         }
 
         /// <summary>The other headset browsed, pressed PLAY, or left a game: do the same here.</summary>
@@ -481,7 +504,13 @@ namespace ViR
             if ((short)(seq - peerWorldSeq) <= 0 && peerWorldSeq != 0) return; // old or repeated packet
             peerWorldSeq = seq;
             var pose = new Pose(new Vector3(r.ReadSingle(), 0, r.ReadSingle()), Quaternion.Euler(0, r.ReadSingle(), 0));
-            if (InGameStates && !(Session?.IsHost ?? true)) move.SetWorldImmediate(pose); // only line up for games
+            // Line up once when you join a game your friend (the host) is on, so you both see the same table;
+            // never again mid-game (being dragged around while you play is horrible).
+            if (Current == State.InGame && friendBay == myBay && !(Session?.IsHost ?? true) && !worldSyncedThisGame)
+            {
+                move.SetWorldImmediate(pose);
+                worldSyncedThisGame = true;
+            }
         }
 
         void UpdateLobbyStatus()
@@ -515,6 +544,7 @@ namespace ViR
 
                 case State.InGame:
                     games.Tick();
+                    if (Current == State.InGame) CheckWalkedAway();
                     break;
 
                 case State.ConfirmReturn:
@@ -554,7 +584,17 @@ namespace ViR
                 if (m.config.environment == EnvironmentId.Arcade) continue;
                 var env = Environments.Get(m.config.environment);
                 if (env == null) continue;
-                env.ambienceVolume = 0f;
+                // Its music plays from the game itself: you hear it as you walk up, not across the arcade.
+                if (env.ambience != null)
+                {
+                    var src = env.ambience;
+                    src.spatialBlend = 1f;
+                    src.rolloffMode = AudioRolloffMode.Linear;
+                    src.minDistance = 1.5f;
+                    src.maxDistance = 7f;
+                    src.dopplerLevel = 0f;
+                    env.ambienceVolume = 0.6f;
+                }
                 m.gameObject.SetActive(false);
             }
             Environments.ShowAll();
@@ -576,21 +616,20 @@ namespace ViR
             return new Pose(spot.position + spot.rotation * new Vector3(0.8f, 0, 0), spot.rotation);
         }
 
-        IEnumerator EnterGame(int bay, bool snap)
+        void EnterGame(int bay, int seat)
         {
             var machine = machineViews[bay];
-            SetState(State.Transitioning);
-            sfx.PlayOneShot(confirmClip, 0.7f);
+            sfx.PlayOneShot(confirmClip, 0.5f);
             ui.HideAll();
-            // Stand on the play spot, facing the game. If your friend is already playing it, you take the
-            // second player's place (the far end of the air hockey table, the rival saucer).
-            bool secondPlayer = Session != null && Session.Connected && friendBay == bay;
-            Pose stand = secondPlayer ? PlayerTwoSpot(bay) : Track.SpotOf(bay);
-            if (snap && DesktopRig.XRActive) move.PlaceOn(stand); // instant, like a teleport
+            // You play from where you are: nothing moves or turns you. Seat 1 is player two's side (the second
+            // hoop, the far end of the table); joining a saucer your friend is already on makes you the rival.
+            var style = machine.config.style;
+            bool friendOnIt = Session != null && Session.Connected && friendBay == bay;
+            bool secondPlayer = seat == 1 || (style == CabinetStyle.ZapAZorb && friendOnIt);
             myBay = bay;
+            leaveTimer = 0f;
+            worldSyncedThisGame = false;
             Session?.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)bay);
-            if (machine.gameObject.activeInHierarchy) yield return machine.PowerUp();
-            Track.SetInGame(bay, true); // podium: START / EXIT
 
             SetState(State.InGame);
             games.Begin(new GameContext
@@ -604,28 +643,41 @@ namespace ViR
                 secondPlayer = secondPlayer,
                 friendHere = () => Session != null && Session.Connected && friendBay == myBay,
             });
+            if (games.StartsOnEnter) games.StartPressed();
         }
 
-        void OnGameRequestsExit()
+        float leaveTimer;
+        bool worldSyncedThisGame;
+
+        /// <summary>Walked or hopped away from the game you're playing: it ends by itself.</summary>
+        void CheckWalkedAway()
         {
-            if (Current != State.InGame) return;
-            games.SetPaused(true);
-            SetState(State.ConfirmReturn);
-            ui.ShowReturnConfirm();
+            if (myBay < 0 || cam == null) return;
+            var cfg = machines[myBay];
+            Vector3 me = Track.transform.InverseTransformPoint(cam.transform.position);
+            Vector3 d = me - Track.MachinePoseOf(myBay).position; d.y = 0;
+            float reach = StandDistance(cfg) + (cfg.style == CabinetStyle.HoopShot ? 2.6f : 1.9f);
+            leaveTimer = d.magnitude > reach ? leaveTimer + Time.deltaTime : 0f;
+            if (leaveTimer > 0.6f) LeaveGame(share: true);
         }
+
+        void LeaveGame(bool share)
+        {
+            if (share) Session?.Send(AirHockey.AirHockeyNet.EventKind.ExitToArcade, (byte)Mathf.Max(0, myBay));
+            sfx.PlayOneShot(backClip, 0.4f);
+            games.End();
+            ui.HideAll();
+            myBay = -1;
+            SetState(State.Lobby);
+        }
+
+        /// <summary>Games no longer have an EXIT: you leave by walking or hopping away. (B does nothing.)</summary>
+        void OnGameRequestsExit() { }
 
         IEnumerator ReturnToArcade(bool share)
         {
-            if (share) Session?.Send(AirHockey.AirHockeyNet.EventKind.ExitToArcade, (byte)Mathf.Max(0, myBay));
-            SetState(State.Transitioning);
-            sfx.PlayOneShot(backClip, 0.6f);
-            games.End();
-            ui.HideAll();
-            int was = myBay;
-            Track.SetInGame(was, false);
-            myBay = -1;
-            if (was >= 0) yield return LightUp(was, false); // stays lit if your friend is still playing it
-            SetState(State.Lobby);
+            if (Current == State.InGame || Current == State.ConfirmReturn) LeaveGame(share);
+            yield break;
         }
 
         // ---------------------------------------------------------------- debug hooks

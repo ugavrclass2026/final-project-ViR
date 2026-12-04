@@ -7,11 +7,9 @@ using UnityEngine.InputSystem;
 namespace ViR
 {
     /// <summary>
-    /// The hover-track: a big glowing monorail loop with the arcade's games spread out around it, each
-    /// hovering at its own bay. Every bay has a glowing PLAY SPOT on the floor and a console:
-    ///   ◀ / ▶  ride the track to the previous / next game (you glide there, see <see cref="Locomotion"/>)
-    ///   PLAY   start this game
-    /// You can also walk, hop or glide anywhere (Locomotion). The bay you're standing at lights up.
+    /// The track: a big glowing monorail loop on the floor with the arcade's games standing around it.
+    /// Every bay has a PLAY SPOT on the floor; each game has its own START button built into it.
+    /// You walk or hop anywhere (Locomotion). The bay you're standing at lights up.
     ///
     /// Coordinates are local to the arcade world. The first game's play spot is where you started
     /// (the origin, facing +Z); the loop's centre is behind you.
@@ -31,10 +29,8 @@ namespace ViR
         public int Nearest { get; private set; }
         public IReadOnlyList<ArcadeMachineInteraction> Machines => machines;
 
-        /// <summary>PLAY pressed at a bay (index).</summary>
+        /// <summary>Enter on the keyboard at a bay (editor only; in VR you press a game's own START).</summary>
         public event Action<int> PlayPressed;
-        /// <summary>START / EXIT on the podium of the bay whose game you're playing.</summary>
-        public event Action<int> StartPressed, ExitPressed;
         /// <summary>◀ / ▶ or a thumbstick flick: ride to this bay.</summary>
         public event Action<int> RideRequested;
 
@@ -49,9 +45,6 @@ namespace ViR
 
         class Bay
         {
-            public PokeButton prev, play, next, start, exit;
-            public bool inGame;
-            public TextMeshPro status;
             public bool live = true;
         }
 
@@ -120,12 +113,7 @@ namespace ViR
             for (int i = 0; i < machines.Count; i++)
             {
                 var m = machines[i];
-                m.transform.SetLocalPositionAndRotation(machinePoses[i].position, machinePoses[i].rotation);
-
-                // Thruster glow under every machine (they hover)
-                var glow = VisualKit.Primitive(PrimitiveType.Quad, m.transform, "Thrusters", new Vector3(0, 0.005f, -0.25f), new Vector3(1.3f, 1.3f, 1f),
-                    kit.Additive(m.config.secondaryColor, VisualKit.GlowShape.SoftCircle, E, 0.7f), Quaternion.Euler(90, 0, 0));
-                glow.AddComponent<Pulse>().speed = 9f;
+                m.transform.SetLocalPositionAndRotation(machinePoses[i].position, machinePoses[i].rotation); // standing on the floor
 
                 bays[i] = BuildBay(kit, arcadeRoot, i, m.config);
             }
@@ -140,57 +128,10 @@ namespace ViR
             // The bay's frame: origin on the play spot, +Z toward the machine (same as where you start).
             var g = VisualKit.Group(arcadeRoot, "Bay_" + m.id, spots[i].position, spots[i].rotation);
 
-            var spot = kit.Ring(g, "PlaySpot", new Vector3(0, 0.012f, 0), 0.32f, Palette.Lemon, E, 0.012f);
-            spot.AddComponent<Pulse>().amount = 0.05f;
-            var spotLabel = VisualKit.Text(g, "PLAY SPOT", new Vector3(0, 0.02f, -0.45f), 0.06f, Palette.Lemon, 0.6f, true, Palette.Warm);
-            spotLabel.transform.localRotation = Quaternion.Euler(90, 0, 0);
-            var nameLabel = VisualKit.Text(g, m.displayName, new Vector3(0, 0.02f, -0.58f), 0.08f, m.primaryColor, 1.4f, true, m.secondaryColor);
+            kit.Ring(g, "PlaySpot", new Vector3(0, 0.012f, 0), 0.32f, Palette.Lemon, E, 0.012f);
+            var nameLabel = VisualKit.Text(g, m.displayName, new Vector3(0, 0.02f, -0.5f), 0.08f, m.primaryColor, 1.4f, true, m.secondaryColor);
             nameLabel.transform.localRotation = Quaternion.Euler(90, 0, 0);
-
-            // Podium at your left hand, turned to face you, its panel tipped up toward you like a lectern.
-            // PLAY in the arcade; START and EXIT while you're playing this game.
-            var podiumPos = new Vector3(-0.55f, 0f, 0.3f);
-            var podium = VisualKit.Group(g, "Podium", podiumPos, Quaternion.LookRotation(new Vector3(-podiumPos.x, 0f, -podiumPos.z))); // +Z points at you
-            var podBody = kit.Surface(Palette.Plum, Color.black, E, 0.7f, m.primaryColor);
-            VisualKit.Box(podium, "Base", new Vector3(0, 0.03f, 0), new Vector3(0.4f, 0.06f, 0.34f), podBody);
-            VisualKit.Box(podium, "Column", new Vector3(0, 0.47f, 0), new Vector3(0.2f, 0.86f, 0.18f), podBody);
-            kit.NeonTube(podium, new Vector3(-0.1f, 0.06f, 0.091f), new Vector3(-0.1f, 0.88f, 0.091f), m.secondaryColor, E, 0.008f, halo: false);
-            kit.NeonTube(podium, new Vector3(0.1f, 0.06f, 0.091f), new Vector3(0.1f, 0.88f, 0.091f), m.secondaryColor, E, 0.008f, halo: false);
-            var console = VisualKit.Group(podium, "Panel", new Vector3(0, 0.98f, 0), Quaternion.Euler(35f, 0f, 0f)); // top tilts toward you
-            VisualKit.Box(console, "Top", Vector3.zero, new Vector3(0.44f, 0.03f, 0.26f), kit.Surface(Palette.Deep, Color.black, E, 0.6f, Palette.Purple));
-            kit.NeonTube(console, new Vector3(-0.22f, 0.017f, 0.13f), new Vector3(0.22f, 0.017f, 0.13f), Palette.Cyan, E, 0.008f, halo: false);
-            VisualKit.Box(podium, "Neck", new Vector3(0, 0.92f, -0.02f), new Vector3(0.18f, 0.1f, 0.14f), podBody);
-            // The panel faces you (its +Z points at you), so your left is its +X.
-            bay.play = Pad(kit, console, "PLAY", new Vector3(0f, 0.02f, 0f), Palette.Lemon, 0.12f);
-            bay.start = Pad(kit, console, "START", new Vector3(0.1f, 0.02f, 0f), Palette.Mint, 0.1f);
-            bay.exit = Pad(kit, console, "EXIT", new Vector3(-0.1f, 0.02f, 0f), Palette.Warm, 0.1f);
-            bay.prev = bay.next = null;
-            int n = machines.Count, me = i;
-            bay.play.Pressed += () => { if (controlsEnabled && !bay.inGame) PlayPressed?.Invoke(me); };
-            bay.start.Pressed += () => { if (bay.inGame) StartPressed?.Invoke(me); };
-            bay.exit.Pressed += () => { if (bay.inGame) ExitPressed?.Invoke(me); };
-            ShowPad(bay.start, false);
-            ShowPad(bay.exit, false);
-
-            var screen = VisualKit.Group(g, "TrackScreen", new Vector3(-0.55f, 1.32f, 0.38f), Quaternion.Euler(0, 200, 0));
-            VisualKit.Box(screen, "Backing", new Vector3(0, 0, -0.012f), new Vector3(0.62f, 0.3f, 0.01f), kit.Surface(Palette.Deep, Color.black, E, 0.6f, Palette.Pink));
-            kit.NeonFrame(screen, Vector3.zero, 0.62f, 0.3f, Palette.Pink, E, 0.007f);
-            var title = VisualKit.Text(screen, m.displayName, new Vector3(0, 0.07f, 0), 0.05f, Palette.White, 0.58f, true, Palette.Pink);
-            var subtitle = VisualKit.Text(screen, m.tagline + "\n<size=85%>" + Players(m) + "</size>", new Vector3(0, -0.02f, 0), 0.026f, Palette.Cyan, 0.56f, false);
-            bay.status = VisualKit.Text(screen, "", new Vector3(0, -0.105f, 0), 0.022f, Palette.Lemon, 0.58f, false);
-            foreach (var t in new[] { title, subtitle, bay.status }) t.transform.localRotation = Quaternion.Euler(0, 180, 0);
             return bay;
-        }
-
-        PokeButton Pad(VisualKit kit, Transform parent, string text, Vector3 pos, Color col, float size)
-        {
-            var go = VisualKit.Primitive(PrimitiveType.Cylinder, parent, "Pad_" + text, pos, new Vector3(size, 0.01f, size), kit.Neon(col, EnvironmentId.Arcade, 0.9f));
-            var b = go.AddComponent<PokeButton>();
-            b.radius = size * 0.6f;
-            var label = VisualKit.Text(parent, text, pos + new Vector3(0, 0.012f, 0f), text.Length > 4 ? 0.022f : text.Length > 1 ? 0.028f : 0.05f, Palette.Deep, 0.2f, true);
-            label.transform.localRotation = Quaternion.Euler(90, 180, 0); // top of the text points away from you
-            b.label = label;
-            return b;
         }
 
         List<MachineConfig> Configs()
@@ -200,25 +141,10 @@ namespace ViR
             return list;
         }
 
-        static string Players(MachineConfig m) => m.style switch
-        {
-            CabinetStyle.AirHockey => "1-2 PLAYERS",
-            CabinetStyle.ZapAZorb => "1-2 PLAYERS (VERSUS)",
-            CabinetStyle.HoopShot => "1-2 PLAYERS (VERSUS) · 45 SECONDS",
-            CabinetStyle.TargetBlaster => "1 PLAYER · 45 SECONDS",
-            CabinetStyle.SkeeBall => "1 PLAYER · 9 BALLS",
-            CabinetStyle.Dance => "1 PLAYER · 4 SONGS · 3 LEVELS",
-            CabinetStyle.Claw => "1 PLAYER · GRAB THE JOYSTICK",
-            _ => "PREVIEW - GAMEPLAY COMING SOON",
-        };
-
         // ---------------------------------------------------------------- runtime
 
-        public void SetStatus(string text)
-        {
-            if (bays == null) return;
-            foreach (var b in bays) b.status.text = text;
-        }
+        /// <summary>(The bay info cards are gone; status lives in Settings.)</summary>
+        public void SetStatus(string text) { }
 
         /// <summary>Lock the controls (e.g. while entering a game).</summary>
         public void SetControlsEnabled(bool on) => controlsEnabled = on;
@@ -251,10 +177,6 @@ namespace ViR
                 SetCurrent(bestD < BayReach * BayReach ? best : -1);
             }
 
-            // Hover bob
-            for (int i = 0; i < machines.Count; i++)
-                machines[i].transform.localPosition = machinePoses[i].position + Vector3.up * (0.06f + Mathf.Sin(Time.time * 1.7f + i) * 0.015f);
-
             if (!controlsEnabled) return;
             // Thumbstick flick left/right on either controller, arrow keys in the editor
             for (int h = 0; h < 2; h++)
@@ -282,29 +204,8 @@ namespace ViR
                 bool live = i == bay;
                 machines[i].SetSpotlight(live);
                 var b = bays[i];
-                if (b.live == live && !force) continue;
                 b.live = live;
-                // Only the console you're standing at takes presses (so a far-away one never steals your pointer).
-                b.play.enabled = b.start.enabled = b.exit.enabled = live || b.inGame;
             }
-        }
-
-        /// <summary>Switch a bay's podium between PLAY (arcade) and START / EXIT (you're playing its game).</summary>
-        public void SetInGame(int bay, bool on)
-        {
-            if (bays == null || bay < 0 || bay >= bays.Length) return;
-            var b = bays[bay];
-            b.inGame = on;
-            ShowPad(b.play, !on);
-            ShowPad(b.start, on);
-            ShowPad(b.exit, on);
-            b.play.enabled = b.start.enabled = b.exit.enabled = true;
-        }
-
-        static void ShowPad(PokeButton p, bool on)
-        {
-            p.gameObject.SetActive(on);
-            if (p.label != null) p.label.gameObject.SetActive(on);
         }
 
         /// <summary>Editor previews: pretend you're at a bay (no camera tracking).</summary>
@@ -315,7 +216,7 @@ namespace ViR
             for (int i = 0; i < machines.Count; i++)
             {
                 machines[i].ApplyVisuals(i == bay ? 1f : 0f);
-                machines[i].transform.localPosition = machinePoses[i].position + Vector3.up * 0.06f;
+                machines[i].transform.localPosition = machinePoses[i].position;
             }
         }
     }

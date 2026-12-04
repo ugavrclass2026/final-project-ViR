@@ -16,8 +16,11 @@ namespace ViR.AirHockey
     /// headset takes over from the latest state. Mallets are streamed every frame; goals, serves and
     /// game over are reliable events.
     /// </summary>
-    public class AirHockeyGame : MonoBehaviour, IArcadeGame, ISharedGame, IStartable
+    public class AirHockeyGame : MonoBehaviour, IArcadeGame, ISharedGame, IStartable, IHasStartButtons
     {
+        /// <summary>The START button on each end of the table (seat 0 = cyan end, seat 1 = pink end).</summary>
+        public PokeButton[] StartButtons => view != null ? view.practiceButtons : null;
+
         public AirHockeyTableView view;
         public int winningScore = 7;
         public float grabRadius = 0.12f;
@@ -78,15 +81,9 @@ namespace ViR.AirHockey
                 sfx = view.gameObject.AddComponent<AirHockeyAudio>();
                 sfx.Init(view);
             }
-            foreach (var arr in new[] { view.practiceButtons, view.rematchButtons, view.exitButtons })
+            // Only START buttons now (the arcade routes their presses here); no rematch / exit.
+            foreach (var arr in new[] { view.rematchButtons, view.exitButtons })
                 foreach (var b in arr) b.Show(false);
-            for (int s = 0; s < 2 && !buttonsWired; s++)
-            {
-                int side = s;
-                view.practiceButtons[s].Pressed += () => { if ((int)mySide == side) StartPractice(); };
-                view.rematchButtons[s].Pressed += () => { if ((int)mySide == side) RequestRematch(); };
-                view.exitButtons[s].Pressed += () => { if ((int)mySide == side) ctx.requestExit?.Invoke(); };
-            }
             buttonsWired = true;
 
             score[0] = score[1] = 0;
@@ -114,10 +111,9 @@ namespace ViR.AirHockey
             }
             else
             {
-                SetStatus(mySide, "Solo: touch PRACTICE to play the bot.\nA friend in the room can join from the arcade.");
+                SetStatus(mySide, "Press START to play the bot.\nA friend can press START at the far end.");
                 view.practiceButtons[Me].Show(true);
             }
-            view.exitButtons[Me].Show(true);
         }
 
         public void SetPaused(bool p)
@@ -134,6 +130,7 @@ namespace ViR.AirHockey
             HandTracking.suppressMenuPinch = false;
             if (sfx != null) sfx.SetAir(false);
             for (int s = 0; s < 2; s++) SetStatus((Side)s, "");
+            for (int s = 0; s < 2; s++) view.practiceButtons[s].Show(true); // ready for the next player
             if (view.trail != null) view.trail.emitting = false;
             if (sim != null) { sim.ContactHappened -= OnContact; sim.GoalScored -= OnSimGoal; }
         }
@@ -208,9 +205,7 @@ namespace ViR.AirHockey
             isLocal[0] = false; isLocal[1] = true;
             authority = false;
             if (!DesktopRig.XRActive) PutDesktopCameraAtEnd(Side.B);
-            view.exitButtons[0].Show(false);
             view.practiceButtons[0].Show(false);
-            view.exitButtons[1].Show(true);
         }
 
         void OnPeerJoined()
@@ -237,7 +232,7 @@ namespace ViR.AirHockey
             if (mySide == Side.A) view.practiceButtons[Me].Show(true);
         }
 
-        /// <summary>The podium's START: practice against the bot, or start the match with your friend.</summary>
+        /// <summary>START on the table: practice against the bot, or start the match with your friend.</summary>
         public void StartPressed()
         {
             if (phase != Phase.Lobby && phase != Phase.Over) return;
@@ -591,7 +586,7 @@ namespace ViR.AirHockey
                 bool won = winner == Me;
                 SetStatus(mySide, won ? "<size=170%>YOU WIN!</size>" : "<size=150%>YOU LOSE</size>\nGood game.");
                 sfx.Win(won);
-                view.rematchButtons[Me].Show(true);
+                view.practiceButtons[Me].Show(true); // START plays again
                 yield break;
             }
 
@@ -693,7 +688,6 @@ namespace ViR.AirHockey
             if (kb == null) return;
             if (kb.pKey.wasPressedThisFrame) StartPractice();
             if (kb.rKey.wasPressedThisFrame) RequestRematch();
-            if (ctx.nav != null && ctx.nav.BackPressed) ctx.requestExit?.Invoke(); // B button / Esc
         }
 
         void PutDesktopCameraAtEnd(Side side)

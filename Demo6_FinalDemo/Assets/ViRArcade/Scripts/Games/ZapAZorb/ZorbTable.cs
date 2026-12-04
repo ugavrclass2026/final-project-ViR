@@ -141,9 +141,10 @@ namespace ViR.Zorb
 
             if (!interactive) return v;
 
-            // Hologram scoreboard behind the saucer, facing the player
+            // Scoreboard behind the saucer on two posts, facing the player
             var board = VisualKit.Group(root, "Scoreboard", new Vector3(0, 1.62f, -0.62f));
-            board.gameObject.AddComponent<Bobber>().amplitude = 0.02f;
+            foreach (float px in new[] { -0.4f, 0.4f })
+                VisualKit.Box(root, "BoardPost", new Vector3(px, 0.705f, -0.64f), new Vector3(0.04f, 1.41f, 0.04f), kit.Surface(Palette.Deep, Color.black, env, 0.6f, a));
             VisualKit.Box(board, "Backing", new Vector3(0, 0, -0.01f), new Vector3(0.9f, 0.42f, 0.01f), kit.Surface(Palette.Deep, Color.black, env, 0.6f, a));
             kit.NeonFrame(board, Vector3.zero, 0.9f, 0.42f, a, env, 0.009f);
             ArcadeDecor.MarqueeBulbs(kit, VisualKit.Group(board, "Bulbs", new Vector3(0, 0, 0.005f)), Vector3.zero, 0.98f, 0.5f, Palette.Lemon, env, 0.06f);

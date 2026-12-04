@@ -11,8 +11,14 @@ namespace ViR.Zorb
     /// knuckles, head over your thumb) and its head can't pass through the saucer. Let go and it floats
     /// back to the nearest holster. Rules live in <see cref="ZorbSim"/>.
     /// </summary>
-    public class ZorbGame : MonoBehaviour, IArcadeGame, ISharedGame, IStartable
+    public class ZorbGame : MonoBehaviour, IArcadeGame, ISharedGame, IStartable, IHasStartButtons
     {
+        /// <summary>The START pad on your saucer's rim (the rival saucer's is wired here directly).</summary>
+        public PokeButton[] StartButtons => hostView != null ? new[] { hostView.startButton } : null;
+        /// <summary>Which hand the mallet waits for: it rests in the holster on that side (right to start;
+        /// pick it up left-handed once and it comes back to your left).</summary>
+        int restHand = 1;
+
         public ZorbTableView view;            // the saucer you play (set per round)
         public ZorbTableView hostView, friendView;
         public float grabRadius = 0.12f;
@@ -80,8 +86,8 @@ namespace ViR.Zorb
                 foreach (var v in new[] { hostView, friendView })
                 {
                     var vv = v;
-                    v.startButton.Pressed += () => { if (vv == view) StartPressed(); };
-                    v.exitButton.Pressed += () => { if (vv == view) ctx.requestExit?.Invoke(); };
+                    // The host saucer's START goes through the arcade (it also starts the game from the arcade)
+                    if (vv == friendView) v.startButton.Pressed += () => { if (ctx != null && vv == view) StartPressed(); };
                 }
                 wired = true;
             }
@@ -90,8 +96,9 @@ namespace ViR.Zorb
             havePrev = false;
             view.HideAll();
             view.startButton.Show(true);
-            view.exitButton.Show(true);
+            view.exitButton.Show(false);
             view.startButton.label.text = "START";
+            view.mallet.position = RestHolster().position + view.transform.up * 0.02f;
             SetBoard(Versus ? "VERSUS! Grab your mallet. Either of you can touch START" : "Grab the mallet, then touch START");
             if (other != null) { other.HideAll(); other.startButton.Show(false); other.exitButton.Show(false); other.boardText.text = Versus ? "YOUR FRIEND" : ""; }
             UpdateScoreboard();
@@ -116,6 +123,22 @@ namespace ViR.Zorb
             HandTracking.suppressMenuPinch = false;
             holdHand = -1;
             view.HideAll();
+            view.exitButton.Show(false);
+            view.startButton.label.text = "START";
+            view.startButton.Show(true); // ready for the next player
+            ctx = null;
+        }
+
+        /// <summary>The holster on the side of your mallet hand (judged from where you're looking).</summary>
+        Transform RestHolster()
+        {
+            var cam = Camera.main;
+            if (cam == null) return view.holsters[1];
+            Vector3 right = cam.transform.right;
+            float d0 = Vector3.Dot(view.holsters[0].position - cam.transform.position, right);
+            float d1 = Vector3.Dot(view.holsters[1].position - cam.transform.position, right);
+            bool zeroIsRight = d0 > d1;
+            return (restHand == 1) == zeroIsRight ? view.holsters[0] : view.holsters[1];
         }
 
         // ---------------------------------------------------------------- frame
@@ -139,7 +162,6 @@ namespace ViR.Zorb
             CheckButtons();
             if (phase == Phase.Playing) sfx.Hurry(sim.TimeLeft);
             SendBoard();
-            if (ctx.nav != null && ctx.nav.BackPressed) ctx.requestExit?.Invoke();
             if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame && phase != Phase.Playing && phase != Phase.Countdown) StartPressed();
         }
 
@@ -165,7 +187,7 @@ namespace ViR.Zorb
                 if (s.isController && ControllerPointer.OnButton[h]) { closed[h] = nowClosed; continue; } // aiming at a button
                 // With a controller you're holding something real: squeeze grip and the mallet flies to your hand.
                 bool magnet = s.isController && s.grip > 0.5f;
-                if (nowClosed && !closed[h] && holdHand < 0 && (near || magnet)) holdHand = h;
+                if (nowClosed && !closed[h] && holdHand < 0 && (near || magnet)) { holdHand = h; restHand = h; }
                 else if (!nowClosed && closed[h] && holdHand == h) Release();
                 closed[h] = nowClosed;
             }
@@ -181,9 +203,8 @@ namespace ViR.Zorb
             }
             else
             {
-                // Float back to the nearest holster, handle up
-                var hol = Vector3.Distance(view.mallet.position, view.holsters[0].position) < Vector3.Distance(view.mallet.position, view.holsters[1].position)
-                    ? view.holsters[0] : view.holsters[1];
+                // Float back to the holster on your mallet hand's side, handle up
+                var hol = RestHolster();
                 float k = 1f - Mathf.Exp(-8f * dt);
                 view.mallet.position = Vector3.Lerp(view.mallet.position, hol.position + view.transform.up * 0.02f, k);
                 view.mallet.rotation = Quaternion.Slerp(view.mallet.rotation, view.transform.rotation, k);
@@ -487,7 +508,7 @@ namespace ViR.Zorb
                 if (!s.tracked) continue;
                 Vector3 tip = holdHand == h ? view.HeadPosition : s.indexTip; // you can tap START with the mallet too
                 if (!DesktopRig.XRActive && !click) continue;
-                foreach (var b in new[] { view.startButton, view.exitButton })
+                foreach (var b in new[] { view.startButton })
                 {
                     if (DesktopRig.XRActive) b.Check(tip);
                     else if (Vector3.Distance(s.palm, b.transform.position) < 0.12f) b.Check(b.transform.position);

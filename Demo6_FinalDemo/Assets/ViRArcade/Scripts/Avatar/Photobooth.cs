@@ -152,7 +152,6 @@ namespace ViR
         {
             var sign = VisualKit.Group(transform, "BoothSign", new Vector3(0, Height + 0.55f, -Depth - 0.02f)); // high: seen over the track's cabinets
             VisualKit.Box(sign, "SignPost", new Vector3(0, -0.4f, 0.04f), new Vector3(0.05f, 0.4f, 0.05f), kit.Surface(Palette.Plum, Color.black, E, 0.5f, Palette.Purple));
-            sign.gameObject.AddComponent<Bobber>().amplitude = 0.015f;
             VisualKit.Box(sign, "SignBack", new Vector3(0, 0, 0.03f), new Vector3(1.5f, 0.42f, 0.04f), kit.Surface(Palette.Deep, Color.black, E, 0.5f, Palette.Pink));
             VisualKit.Text(sign, "PHOTO BOOTH", new Vector3(0, 0.05f, 0), 0.15f, Palette.White, 1.45f, true, Palette.Pink);
             VisualKit.Text(sign, "make your avatar · strike a pose", new Vector3(0, -0.12f, 0), 0.045f, Palette.Cyan, 1.4f, false);

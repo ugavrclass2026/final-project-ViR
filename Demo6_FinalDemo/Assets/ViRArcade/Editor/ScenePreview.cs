@@ -119,6 +119,7 @@ namespace ViR.Editor
             ZorbShots(env);
             DanceShots(env);
             ClawShots(env);
+            BlasterShots(env);
             SkeeBallShots(env);
             HoopShots(env);
             PhotoboothShots(env);
@@ -353,14 +354,27 @@ namespace ViR.Editor
             var pad = dance.Pad;
             Vector3 eye = pad.TransformPoint(new Vector3(0, 1.6f, 0));
             dance.PreviewSelect(1.6f);
-            Place(eye, pad.TransformPoint(new Vector3(0, 1.3f, -1f)), 80f);
+            Place(pad.TransformPoint(new Vector3(0, 1.6f, 0.1f)), pad.TransformPoint(new Vector3(0, 1.1f, -0.85f)), 70f);
             Shot("dance_song_select");
             dance.PreviewPlay(1.6f);
-            Place(eye, pad.TransformPoint(new Vector3(0, 1.35f, -1.2f)), 90f);
+            Place(pad.TransformPoint(new Vector3(Dance.DanceGame.PadX, 1.6f, 0f)), pad.TransformPoint(new Vector3(0, 1.6f, -2.2f)), 85f);
             Shot("dance_playing");
-            Place(pad.TransformPoint(new Vector3(1.3f, 1.9f, 1.4f)), pad.TransformPoint(new Vector3(0, 1.2f, -0.8f)), 75f);
+            Place(pad.TransformPoint(new Vector3(0, 1.75f, 1.6f)), pad.TransformPoint(new Vector3(0, 1.2f, -1.2f)), 80f);
             Shot("dance_playing_wide");
             env.SetImmediate(EnvironmentId.Arcade);
+        }
+
+        static void BlasterShots(EnvironmentManager env)
+        {
+            var gallery = Object.FindAnyObjectByType<Mini.TargetBlaster>(FindObjectsInactive.Include);
+            if (gallery == null) return;
+            env.SetImmediate(EnvironmentId.Arcade);
+            gallery.PreviewPlaying();
+            var m = gallery.transform;
+            Place(m.TransformPoint(new Vector3(0, 1.6f, 0.75f)), m.TransformPoint(new Vector3(0, 1.4f, -1.5f)), 80f);
+            Shot("blaster_player_view");
+            Place(m.TransformPoint(new Vector3(2.0f, 2.0f, 1.8f)), m.TransformPoint(new Vector3(0, 1.3f, -1.0f)), 70f);
+            Shot("blaster_gallery");
         }
 
         static void HoopShots(EnvironmentManager env)

@@ -652,7 +652,9 @@ namespace ViR.Mini
             if (b.pos.z > LaneStartZ && Mathf.Abs(b.pos.x) <= HalfLane && b.pos.y < LaneY0 + BallR + 0.02f && b.vel.z > 0f
                 && (b.pos.z > DeckFrontZ - BallR || (b.rolling && b.vel.sqrMagnitude < 0.01f)))
             {
-                if (playing) Enqueue(b); else Collect(b);
+                // A ball you rolled that comes back is used up (the machine keeps it): only 9 balls a game.
+                // One that never counted (dropped before a roll) goes back into the trough.
+                if (playing && !b.counted) Enqueue(b); else Resolve(b, 0, -1, playSound: true);
                 return;
             }
             // Flying through the x2 gate

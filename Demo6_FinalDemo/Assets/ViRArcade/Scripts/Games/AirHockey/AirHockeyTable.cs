@@ -146,9 +146,12 @@ namespace ViR.AirHockey
 
             if (!interactive) return view;
 
-            // Holographic scoreboard over the centre line, one face toward each player
+            // Scoreboard hanging over the centre line on two cables, one face toward each player
             var board = VisualKit.Group(root, "Scoreboard", new Vector3(0, 1.5f, 0));
-            board.gameObject.AddComponent<Bobber>().amplitude = 0.02f;
+            var cableMat = kit.Surface(new Color(0.7f, 0.7f, 0.75f), Color.black, env, 1f, Color.white);
+            foreach (float cx in new[] { -0.28f, 0.28f })
+                VisualKit.Primitive(PrimitiveType.Cylinder, board, "Cable", new Vector3(cx, 0.65f, 0), new Vector3(0.006f, 0.5f, 0.006f), cableMat);
+            VisualKit.Box(board, "TopBar", new Vector3(0, 0.165f, 0), new Vector3(0.74f, 0.03f, 0.04f), cableMat);
             kit.NeonFrame(board, Vector3.zero, 0.7f, 0.3f, Palette.Purple, env, 0.008f);
             // Opaque backing: each player must not see the other face's mirrored numbers through it.
             VisualKit.Box(board, "Backing", Vector3.zero, new Vector3(0.7f, 0.3f, 0.01f), kit.Surface(Palette.Deep, Color.black, env, 0.6f, Palette.Purple));
@@ -172,7 +175,7 @@ namespace ViR.AirHockey
                 var console = VisualKit.Group(root, "Console", new Vector3(0, H + 0.02f, dirZ * (L * 0.5f + 0.17f)),
                     Quaternion.Euler(s == 0 ? 25f : -25f, 0, 0));
                 VisualKit.Box(console, "Panel", Vector3.zero, new Vector3(W * 0.9f, 0.025f, 0.12f), body);
-                view.practiceButtons[s] = MakeButton(kit, console, "PRACTICE", new Vector3(-0.28f, 0.02f, 0), Palette.Lemon, env, s);
+                view.practiceButtons[s] = MakeButton(kit, console, "START", new Vector3(-0.28f, 0.02f, 0), Palette.Lemon, env, s);
                 view.rematchButtons[s] = MakeButton(kit, console, "REMATCH", new Vector3(0, 0.02f, 0), Palette.Mint, env, s);
                 view.exitButtons[s] = MakeButton(kit, console, "EXIT", new Vector3(0.28f, 0.02f, 0), Palette.Warm, env, s);
             }
