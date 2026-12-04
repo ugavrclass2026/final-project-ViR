@@ -3,76 +3,55 @@ using UnityEngine;
 namespace ViR.Dance
 {
     /// <summary>
-    /// Where DANCE REVOLUTION reads moves from. The game never touches hardware directly: hands today, and the
-    /// Wii Balance Board later (a BoardDanceInput that turns weight shifts on the four corners into the four
-    /// lanes) plugs in here without changing the game.
+    /// Where DANCE REVOLUTION reads your feet from. Today it's the headset swaying left and right over the pad;
+    /// the Wii Balance Board later (a BoardStepInput that reads which side your weight is on) plugs in here
+    /// without changing the game. -1 = stepped left, 0 = centre, +1 = stepped right (your left and right).
     /// </summary>
-    public interface IDanceInput
+    public interface IStepInput
     {
         string Name { get; }
-        /// <summary>The four targets (Left, Down, Up, Right) in the game's space; called when a song starts.</summary>
-        void Begin(Transform space, Vector3[] targets);
+        /// <summary>Called when a song starts. space = the stage pad; centre = where you stand (pad space).</summary>
+        void Begin(Transform space, Vector3 centre);
         /// <summary>Read this frame's input.</summary>
         void Tick();
-        /// <summary>A move into this lane started this frame.</summary>
-        bool Pressed(Lane lane);
-        /// <summary>Something is in this lane right now (lights the target up).</summary>
-        bool Held(Lane lane);
-        /// <summary>Which hand (0 left, 1 right) made the last press in this lane, or -1 (for rumble).</summary>
-        int PressedBy(Lane lane);
+        /// <summary>Which spot you're on: -1 left, 0 centre, +1 right.</summary>
+        int Step { get; }
+        /// <summary>How far toward your right you are from the centre (m), for the floor lights.</summary>
+        float Offset { get; }
         void End();
     }
 
     /// <summary>
-    /// Hand moves: four glowing targets float around you (left, right, high, low). Punch a controller (or a
-    /// tracked hand) into a target as its arrow arrives. It counts when your hand ENTERS the target, so you
-    /// can't just park your hands there. Either hand can hit any target.
+    /// Steps from the headset: when you step to one side your head goes with you. Past 14 cm counts as a step;
+    /// back within 10 cm counts as centre (the gap in between keeps it from flickering).
     /// </summary>
-    public class HandDanceInput : IDanceInput
+    public class HeadStepInput : IStepInput
     {
-        public string Name => "HANDS";
-        public float enterRadius = 0.19f, exitRadius = 0.25f;
+        public string Name => "HEADSET";
+        public float stepAt = 0.14f, centreAt = 0.10f;
 
         Transform space;
-        Vector3[] targets;
-        readonly bool[,] inside = new bool[2, 4];
-        readonly bool[] pressed = new bool[4], held = new bool[4];
-        readonly int[] by = new int[4];
+        Vector3 centre;
+        int step;
+        float offset;
 
-        public void Begin(Transform s, Vector3[] t)
-        {
-            space = s;
-            targets = t;
-            for (int h = 0; h < 2; h++)
-                for (int l = 0; l < 4; l++) inside[h, l] = true; // nothing counts until a hand has been outside
-        }
+        public int Step => step;
+        public float Offset => offset;
+
+        public void Begin(Transform s, Vector3 c) { space = s; centre = c; step = 0; offset = 0; }
 
         public void Tick()
         {
-            for (int l = 0; l < 4; l++) { pressed[l] = false; held[l] = false; by[l] = -1; }
-            var ht = HandTracking.Instance;
-            if (ht == null || space == null || targets == null) return;
-            for (int h = 0; h < 2; h++)
-            {
-                var s = ht.Get((HandSide)h);
-                if (!s.tracked) { for (int l = 0; l < 4; l++) inside[h, l] = false; continue; }
-                // Controllers: the grip; hands: the middle of the palm.
-                Vector3 p = space.InverseTransformPoint(s.palm);
-                for (int l = 0; l < 4; l++)
-                {
-                    float d = Vector3.Distance(p, targets[l]);
-                    bool was = inside[h, l];
-                    bool now = was ? d < exitRadius : d < enterRadius;
-                    if (now && !was) { pressed[l] = true; by[l] = h; }
-                    if (now) held[l] = true;
-                    inside[h, l] = now;
-                }
-            }
+            var cam = Camera.main;
+            if (space == null || cam == null) return;
+            Vector3 head = space.InverseTransformPoint(cam.transform.position);
+            // You face -Z on the pad, so your right is -X
+            offset = -(head.x - centre.x);
+            if (offset > stepAt) step = 1;
+            else if (offset < -stepAt) step = -1;
+            else if (Mathf.Abs(offset) < centreAt) step = 0;
         }
 
-        public bool Pressed(Lane lane) => pressed[(int)lane];
-        public bool Held(Lane lane) => held[(int)lane];
-        public int PressedBy(Lane lane) => by[(int)lane];
-        public void End() { space = null; }
+        public void End() { space = null; step = 0; offset = 0; }
     }
 }

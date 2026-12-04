@@ -118,7 +118,9 @@ namespace ViR.Editor
             AirHockeyShots(env);
             ZorbShots(env);
             DanceShots(env);
+            ClawShots(env);
             SkeeBallShots(env);
+            HoopShots(env);
             PhotoboothShots(env);
 
             Object.DestroyImmediate(arcade.gameObject);
@@ -358,6 +360,34 @@ namespace ViR.Editor
             Shot("dance_playing");
             Place(pad.TransformPoint(new Vector3(1.3f, 1.9f, 1.4f)), pad.TransformPoint(new Vector3(0, 1.2f, -0.8f)), 75f);
             Shot("dance_playing_wide");
+            env.SetImmediate(EnvironmentId.Arcade);
+        }
+
+        static void HoopShots(EnvironmentManager env)
+        {
+            var hoop = Object.FindAnyObjectByType<Mini.HoopShot>(FindObjectsInactive.Include);
+            if (hoop == null) return;
+            env.SetImmediate(EnvironmentId.Arcade);
+            var m = hoop.transform;
+            Place(m.TransformPoint(new Vector3(0, 1.6f, 0.75f)), m.TransformPoint(new Vector3(0, 1.6f, -1.3f)), 80f);
+            Shot("hoops_player_view");
+            Place(m.TransformPoint(new Vector3(2.4f, 2.1f, 1.6f)), m.TransformPoint(new Vector3(-0.65f, 1.4f, -0.8f)), 70f);
+            Shot("hoops_cage");
+        }
+
+        static void ClawShots(EnvironmentManager env)
+        {
+            var claw = Object.FindAnyObjectByType<Claw.ClawGame>(FindObjectsInactive.Include);
+            if (claw == null || claw.Machine == null) return;
+            var m = claw.Machine;
+            env.SetImmediate(EnvironmentId.Claw);
+            foreach (var ps in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include)) ps.Simulate(5f, true, true);
+            claw.Preview();
+            // You stand ~1.2 m in front of the machine's centre (machine space), facing it
+            Place(m.TransformPoint(new Vector3(0, 1.6f, 1.2f)), m.TransformPoint(new Vector3(0, 1.1f, 0.2f)), 80f);
+            Shot("claw_player_view");
+            Place(m.TransformPoint(new Vector3(1.4f, 1.8f, 1.6f)), m.TransformPoint(new Vector3(0, 1.2f, 0.2f)), 70f);
+            Shot("claw_wide");
             env.SetImmediate(EnvironmentId.Arcade);
         }
 

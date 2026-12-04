@@ -5,33 +5,29 @@ using UnityEngine;
 namespace ViR.Dance
 {
     /// <summary>
-    /// DANCE REVOLUTION. Pick a song and a level on the panel in front of you, then dance with your hands:
-    /// arrows fly out of the big screen toward four glowing targets around you (left, right, high, low).
-    /// Punch into a target as its arrow arrives. PERFECT / GREAT / GOOD by timing, combos, a 1,000,000-point
-    /// scale, a grade, and a best score per song and level. B leaves.
+    /// DANCE REVOLUTION, Just Dance style. Pick a song and a level, press START, and copy the neon dancer on
+    /// the stage: match their arms and step where they step (they mirror you, like a dance mirror). Each move
+    /// lands on the beat; you're judged on how close both hands get to the move's spots and whether you're on
+    /// the right spot (left, centre, right). Glowing rings show where your hands go, floor lights show where
+    /// your feet go. PERFECT / GREAT / GOOD, combos, a 1,000,000-point scale, a grade and a best per song
+    /// and level. B leaves.
     ///
-    /// Moves come through <see cref="IDanceInput"/> (hands now; the balance board can plug in later).
+    /// Steps come through <see cref="IStepInput"/> (the headset now; the balance board can plug in later).
     /// Lives on the dance stage; local space = the stage pad (you stand at its centre facing -Z).
     /// </summary>
-    public class DanceGame : MonoBehaviour, IArcadeGame
+    public class DanceGame : MonoBehaviour, IArcadeGame, IStartable
     {
         const EnvironmentId Env = EnvironmentId.Dance;
         const EnvironmentId UI = EnvironmentId.UI;
         const float AudioLatency = 0.04f;           // what you hear lags the sample clock a little on Quest
-        static readonly float[] TravelTime = { 1.9f, 1.55f, 1.25f };
-        static readonly Color[] LaneCol = { Palette.Pink, Palette.Cyan, Palette.Lemon, Palette.Pink };
+        const float ShowAhead = 1.3f;               // rings appear this long before a move
+        const float CoachLead = 0.12f;              // the dancer hits each pose this much before the beat
+        const float CoachHeadY = 1.5f, StepWidth = 0.3f;
+        static readonly Vector3 CoachAt = new Vector3(0, 0.0f, -1.45f);
+        static readonly Color[] HandCol = { Palette.Pink, Palette.Lemon }; // your left, your right
         static readonly Quaternion FaceYou = Quaternion.Euler(0, 180, 0);
 
-        /// <summary>Targets around your head (field space: origin at eye height, you face -Z).</summary>
-        static readonly Vector3[] TargetAt =
-        {
-            new Vector3(-0.52f, -0.32f, -0.42f), // left
-            new Vector3(0f, -0.82f, -0.40f),     // low
-            new Vector3(0f, 0.14f, -0.45f),      // high
-            new Vector3(0.52f, -0.32f, -0.42f),  // right
-        };
-
-        public IDanceInput input = new HandDanceInput();
+        public IStepInput steps = new HeadStepInput();
 
         // ---- built once
         VisualKit kit;
@@ -41,15 +37,22 @@ namespace ViR.Dance
         readonly List<PokeButton> songButtons = new List<PokeButton>();
         readonly PokeButton[] levelButtons = new PokeButton[3];
         PokeButton startButton, againButton, songsButton;
-        readonly Transform[] receptors = new Transform[4];
-        readonly Renderer[] receptorArrows = new Renderer[4];
-        readonly Material[] receptorDim = new Material[4], receptorLit = new Material[4];
-        readonly float[] receptorFlash = new float[4];
-        readonly List<Transform>[] pool = { new List<Transform>(), new List<Transform>(), new List<Transform>(), new List<Transform>() };
-        TextMeshPro judgeText, comboText, hudTitle, hudScore;
+        TextMeshPro judgeText, comboText, hudTitle, hudScore, hudMove;
         AudioSource music, preview, sfx;
         AudioClip tick, cheer, menuMove;
         List<DanceSong> songs;
+        // the dancer
+        Transform coach, coachHead;
+        Transform spine, shoulders, hips, upperL, foreL, upperR, foreR, thighL, shinL, thighR, shinR;
+        Transform gloveL, gloveR;
+        // your hand rings and floor lights
+        readonly Transform[] ring = new Transform[2], approach = new Transform[2];
+        Vector3 approachScale;
+        readonly Renderer[] ringR = new Renderer[2];
+        readonly Material[] ringDim = new Material[2], ringLit = new Material[2];
+        Transform stepLights;
+        readonly Renderer[] stepDisk = new Renderer[3];
+        Material diskOff, diskHere, diskWant, diskBoth;
 
         // ---- per play
         enum Phase { Idle, Select, Playing, Results }
@@ -58,21 +61,21 @@ namespace ViR.Dance
         bool paused;
         int songIndex, level = 1;
         DanceSong song;
-        DanceChart chart;
-        float songTime;
-        int nextSpawn;                       // next chart index to give an arrow
-        readonly List<Active> live = new List<Active>();
+        List<MoveCue> cues = new List<MoveCue>();
+        readonly List<float> best = new List<float>();
         readonly List<bool> judged = new List<bool>();
+        float songTime;
         float points;
         int combo, maxCombo;
         readonly int[] counts = new int[4];
-        float judgeShow;
+        float judgeShow, ringFlash;
+        Color flashCol;
         float previewUntil;
         readonly float[] rumbleUntil = new float[2];
         readonly Dictionary<Pulse, float> pulseSpeeds = new Dictionary<Pulse, float>();
         float ambienceWas;
-
-        struct Active { public int index; public Transform t; public Lane lane; public float time; }
+        Vector3 centre;     // where you stood when the song started (pad space)
+        float eye = 1.6f, bodyScale = 1f;
 
         static int Selected(int count, int i) => Mathf.Clamp(i, 0, Mathf.Max(0, count - 1));
 
@@ -96,68 +99,142 @@ namespace ViR.Dance
             cheer = Mini.MiniAudio.Arp(new[] { 72, 76, 79, 84, 88 }, 0.07f);
 
             field = VisualKit.Group(pad, "DanceField");
+            BuildCoach();
             BuildPlayfield();
             BuildMenu();
             BuildHud();
             field.gameObject.SetActive(false);
+            PoseCoach(DanceMoves.Rest, 0f, 0f);
         }
+
+        // ---------------------------------------------------------------- the dancer
+
+        void BuildCoach()
+        {
+            coach = VisualKit.Group(pad, "Coach", CoachAt);
+            coach.localScale = Vector3.one * 0.85f;
+            var body = kit.Neon(Palette.Cyan, Env, 1.5f);
+            var joint = kit.Neon(Palette.Purple, Env, 1.2f);
+            Transform Limb(string n, float thick, Material m) =>
+                VisualKit.Primitive(PrimitiveType.Cylinder, coach, n, Vector3.zero, new Vector3(thick, 0.1f, thick), m).transform;
+            spine = Limb("Spine", 0.1f, body);
+            shoulders = Limb("Shoulders", 0.07f, body);
+            hips = Limb("Hips", 0.07f, body);
+            upperL = Limb("UpperArmL", 0.065f, body); foreL = Limb("ForearmL", 0.055f, body);
+            upperR = Limb("UpperArmR", 0.065f, body); foreR = Limb("ForearmR", 0.055f, body);
+            thighL = Limb("ThighL", 0.08f, body); shinL = Limb("ShinL", 0.07f, body);
+            thighR = Limb("ThighR", 0.08f, body); shinR = Limb("ShinR", 0.07f, body);
+            coachHead = VisualKit.Primitive(PrimitiveType.Sphere, coach, "Head", Vector3.zero, Vector3.one * 0.24f, joint).transform;
+            kit.Halo(coachHead, Vector3.zero, 2.2f, Palette.Cyan, Env, 0.5f);
+            // Gloves in your hand colours: the one on your left of the stage is the hand you use on your left
+            gloveL = VisualKit.Primitive(PrimitiveType.Sphere, coach, "GloveL", Vector3.zero, Vector3.one * 0.12f, kit.Neon(HandCol[0], Env, 2f)).transform;
+            gloveR = VisualKit.Primitive(PrimitiveType.Sphere, coach, "GloveR", Vector3.zero, Vector3.one * 0.12f, kit.Neon(HandCol[1], Env, 2f)).transform;
+            kit.Halo(gloveL, Vector3.zero, 2.5f, HandCol[0], Env, 0.7f);
+            kit.Halo(gloveR, Vector3.zero, 2.5f, HandCol[1], Env, 0.7f);
+        }
+
+        static void SetLimb(Transform t, Vector3 a, Vector3 b)
+        {
+            Vector3 d = b - a;
+            float len = d.magnitude;
+            t.localPosition = (a + b) * 0.5f;
+            t.localRotation = len > 1e-4f ? Quaternion.FromToRotation(Vector3.up, d / len) : Quaternion.identity;
+            var s = t.localScale;
+            t.localScale = new Vector3(s.x, len * 0.5f, s.z);
+        }
+
+        /// <summary>
+        /// Pose the dancer. They face you and mirror you, so a point in your frame (x = your right) goes to the
+        /// same side of the stage as you see it: x flips (you face -Z, they face +Z), forward stays toward you.
+        /// </summary>
+        void PoseCoach(DanceMove m, float stepX, float bob)
+        {
+            Vector3 headC = new Vector3(-stepX * StepWidth, CoachHeadY - bob, 0f);
+            Vector3 C(Vector3 v) => headC + new Vector3(-v.x, v.y, v.z);
+            Vector3 neck = C(new Vector3(0, -0.2f, 0)), pelvis = C(new Vector3(0, -0.78f, 0));
+            Vector3 sL = C(new Vector3(-0.19f, -0.27f, 0)), sR = C(new Vector3(0.19f, -0.27f, 0));
+            Vector3 hL = C(new Vector3(-0.11f, -0.8f, 0)), hR = C(new Vector3(0.11f, -0.8f, 0));
+            // Feet stay planted at shoulder width; the body leans over them when stepping
+            Vector3 fL = new Vector3(headC.x + 0.16f, 0.02f, 0f), fR = new Vector3(headC.x - 0.16f, 0.02f, 0f);
+            coachHead.localPosition = headC;
+            SetLimb(spine, neck, pelvis);
+            SetLimb(shoulders, sL, sR);
+            SetLimb(hips, hL, hR);
+            Arm(sL, C(m.left), -1f, upperL, foreL, gloveL);
+            Arm(sR, C(m.right), 1f, upperR, foreR, gloveR);
+            Leg(hL, fL, thighL, shinL);
+            Leg(hR, fR, thighR, shinR);
+        }
+
+        void Arm(Vector3 shoulder, Vector3 hand, float side, Transform upper, Transform fore, Transform glove)
+        {
+            const float seg = 0.31f;
+            Vector3 d = hand - shoulder;
+            if (d.magnitude > seg * 2f * 0.98f) { d = d.normalized * seg * 2f * 0.98f; hand = shoulder + d; }
+            // Elbow bends down and out (out = away from the body, which is -x for your right side on the dancer)
+            Vector3 bend = Vector3.ProjectOnPlane(new Vector3(-side * 0.7f, -1f, -0.2f), d.normalized).normalized;
+            float h = Mathf.Sqrt(Mathf.Max(0f, seg * seg - d.sqrMagnitude * 0.25f));
+            Vector3 elbow = shoulder + d * 0.5f + bend * h;
+            SetLimb(upper, shoulder, elbow);
+            SetLimb(fore, elbow, hand);
+            glove.localPosition = hand;
+        }
+
+        static void Leg(Vector3 hip, Vector3 foot, Transform thigh, Transform shin)
+        {
+            const float seg = 0.42f;
+            Vector3 d = foot - hip;
+            float h = Mathf.Sqrt(Mathf.Max(0f, seg * seg - d.sqrMagnitude * 0.25f));
+            Vector3 knee = hip + d * 0.5f + Vector3.forward * h; // knees bend toward you
+            SetLimb(thigh, hip, knee);
+            SetLimb(shin, knee, foot);
+        }
+
+        // ---------------------------------------------------------------- rings + floor lights
 
         void BuildPlayfield()
         {
-            var arrow = MeshFactory.Arrow();
-            var guide = kit.Additive(Palette.Purple, VisualKit.GlowShape.Trail, Env, 0.5f);
-            for (int l = 0; l < 4; l++)
+            for (int h = 0; h < 2; h++)
             {
-                Color c = LaneCol[l];
-                // Target: a ring with a dim arrow that lights up when your hand is in it
-                var r = VisualKit.Group(field, "Target_" + (Lane)l, TargetAt[l]);
-                var ring = kit.Ring(r, "Ring", Vector3.zero, 0.15f, c, Env, 0.012f);
-                ring.transform.localRotation = Quaternion.Euler(90, 0, 0);
-                receptorDim[l] = kit.Neon(c * 0.4f, Env, 0.6f);
-                receptorLit[l] = kit.Neon(c, Env, 2.2f);
-                receptorArrows[l] = VisualKit.MeshObject(r, "Arrow", arrow, receptorDim[l], Vector3.zero, LaneRot((Lane)l), Vector3.one * 0.17f).GetComponent<Renderer>();
-                receptors[l] = r;
-
-                // Faint guide line from the screen to the target
-                var lr = new GameObject("Guide").AddComponent<LineRenderer>();
-                lr.transform.SetParent(field, false);
-                lr.useWorldSpace = false;
-                lr.positionCount = 2;
-                lr.SetPosition(0, SpawnAt(l));
-                lr.SetPosition(1, TargetAt[l]);
-                lr.widthMultiplier = 0.02f;
-                lr.sharedMaterial = guide;
-                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-
-                // Arrow pool
-                var mat = kit.Neon(c, Env, 1.8f);
-                for (int i = 0; i < 18; i++)
-                {
-                    var n = VisualKit.MeshObject(field, "Note", arrow, mat, Vector3.zero, LaneRot((Lane)l), Vector3.one * 0.19f);
-                    kit.Halo(n.transform, Vector3.zero, 1.6f, c, Env, 0.5f);
-                    n.SetActive(false);
-                    pool[l].Add(n.transform);
-                }
+                ringDim[h] = kit.Neon(HandCol[h] * 0.55f, Env, 0.8f);
+                ringLit[h] = kit.Neon(HandCol[h], Env, 2.4f);
+                ring[h] = VisualKit.Group(pad, h == 0 ? "RingL" : "RingR");
+                var r = kit.Ring(ring[h], "Ring", Vector3.zero, 0.11f, HandCol[h], Env, 0.012f);
+                r.transform.localRotation = Quaternion.Euler(90, 0, 0);
+                ringR[h] = r.GetComponent<Renderer>();
+                kit.Halo(ring[h], Vector3.zero, 0.3f, HandCol[h], Env, 0.6f);
+                var ap = kit.Ring(ring[h], "Approach", Vector3.zero, 0.11f, Palette.White, Env, 0.006f);
+                ap.transform.localRotation = Quaternion.Euler(90, 0, 0);
+                approach[h] = ap.transform;
+                approachScale = ap.transform.localScale;
+                ring[h].gameObject.SetActive(false);
             }
-            judgeText = VisualKit.Text(field, "", new Vector3(0, -0.28f, -0.8f), 0.07f, Palette.White, 0.8f, true, Palette.Purple);
+
+            stepLights = VisualKit.Group(pad, "StepLights", new Vector3(0, 0.083f, 0));
+            diskOff = kit.Neon(Palette.Deep, Env, 0.4f);
+            diskHere = kit.Neon(Palette.Cyan * 0.6f, Env, 0.9f);
+            diskWant = kit.Neon(Palette.Lemon, Env, 2f);
+            diskBoth = kit.Neon(Palette.Mint, Env, 2.2f);
+            for (int k = 0; k < 3; k++)
+            {
+                var d = VisualKit.Primitive(PrimitiveType.Cylinder, stepLights, "Spot", new Vector3(-(k - 1) * StepWidth, 0, 0), new Vector3(0.26f, 0.004f, 0.26f), diskOff);
+                stepDisk[k] = d.GetComponent<Renderer>();
+            }
+            stepLights.gameObject.SetActive(false);
+
+            judgeText = VisualKit.Text(field, "", new Vector3(0, -0.22f, -0.8f), 0.07f, Palette.White, 0.8f, true, Palette.Purple);
             judgeText.transform.localRotation = FaceYou;
-            comboText = VisualKit.Text(field, "", new Vector3(0, -0.4f, -0.8f), 0.05f, Palette.Lemon, 0.8f, true);
+            comboText = VisualKit.Text(field, "", new Vector3(0, -0.33f, -0.8f), 0.05f, Palette.Lemon, 0.8f, true);
             comboText.transform.localRotation = FaceYou;
         }
 
-        /// <summary>Arrows stand facing you, pointing their lane's way.</summary>
-        static Quaternion LaneRot(Lane l)
-        {
-            // The arrow mesh lies flat pointing +Z; standing it up (normal toward you) points it down, then roll.
-            float roll = l switch { Lane.Left => -90f, Lane.Right => 90f, Lane.Up => 180f, _ => 0f };
-            return Quaternion.Euler(0, 0, roll) * Quaternion.Euler(90, 0, 0);
-        }
+        /// <summary>A point in your frame (relative to your head, x = your right) in pad space.</summary>
+        Vector3 YouToPad(Vector3 head, Vector3 v) => new Vector3(head.x - v.x * bodyScale, eye + v.y * bodyScale, head.z - v.z * bodyScale);
 
-        /// <summary>Where a lane's arrows come out of the big screen.</summary>
-        static Vector3 SpawnAt(int l)
+        Vector3 HeadOnPad()
         {
-            var t = TargetAt[l];
-            return new Vector3(t.x * 2.2f, (t.y + 0.32f) * 1.25f + 0.05f, -2.05f);
+            var cam = Camera.main;
+            return cam != null ? pad.InverseTransformPoint(cam.transform.position) : new Vector3(centre.x, eye, centre.z);
         }
 
         void BuildMenu()
@@ -203,10 +280,13 @@ namespace ViR.Dance
         void BuildHud()
         {
             // On the big screen behind the stage (pad space: the backdrop is ~2.2 m ahead)
-            hudTitle = VisualKit.Text(pad, "", new Vector3(0, 1.98f, -2.17f), 0.11f, Palette.White, 2.8f, true, Palette.Pink);
+            // (the dancer stands in the middle, so the HUD goes to the screen's sides)
+            hudTitle = VisualKit.Text(pad, "", new Vector3(0.92f, 1.98f, -2.17f), 0.07f, Palette.White, 1.1f, true, Palette.Pink);
             hudTitle.transform.localRotation = FaceYou;
-            hudScore = VisualKit.Text(pad, "", new Vector3(0, 1.72f, -2.17f), 0.16f, Palette.Lemon, 2.8f, true, Palette.Purple);
+            hudScore = VisualKit.Text(pad, "", new Vector3(0.92f, 1.76f, -2.17f), 0.13f, Palette.Lemon, 1.1f, true, Palette.Purple);
             hudScore.transform.localRotation = FaceYou;
+            hudMove = VisualKit.Text(pad, "", new Vector3(-0.95f, 1.8f, -2.17f), 0.085f, Palette.White, 1.1f, true, Palette.Cyan);
+            hudMove.transform.localRotation = FaceYou;
         }
 
         // ---------------------------------------------------------------- IArcadeGame
@@ -217,7 +297,7 @@ namespace ViR.Dance
             paused = false;
             // Fit the targets to you: the field sits at your eye height, centred on the pad
             var cam = Camera.main;
-            float eye = cam != null ? Mathf.Clamp(pad.InverseTransformPoint(cam.transform.position).y, 1.0f, 2.0f) : 1.6f;
+            eye = cam != null ? Mathf.Clamp(pad.InverseTransformPoint(cam.transform.position).y, 1.0f, 2.0f) : 1.6f;
             field.localPosition = new Vector3(0, eye, 0);
             field.gameObject.SetActive(true);
             if (ctx.environment != null && ctx.environment.ambience != null)
@@ -240,13 +320,21 @@ namespace ViR.Dance
             }
         }
 
+        /// <summary>The podium's START: start the chosen song (or play it again from the results).</summary>
+        public void StartPressed()
+        {
+            if (paused || ctx == null) return;
+            if (phase == Phase.Select || phase == Phase.Results) StartSong();
+        }
+
         public void End()
         {
             StopSong();
             preview.Stop();
             menu.HideImmediate();
             field.gameObject.SetActive(false);
-            hudTitle.text = hudScore.text = "";
+            hudTitle.text = hudScore.text = hudMove.text = "";
+            PoseCoach(DanceMoves.Rest, 0f, 0f);
             if (ctx?.environment != null) ctx.environment.ambienceVolume = ambienceWas;
             phase = Phase.Idle;
             ctx = null;
@@ -266,10 +354,11 @@ namespace ViR.Dance
                     PlayTick(dt);
                     break;
             }
-            for (int l = 0; l < 4; l++)
+            if (phase == Phase.Select || phase == Phase.Results)
             {
-                receptorFlash[l] = Mathf.MoveTowards(receptorFlash[l], 0f, dt * 5f);
-                receptors[l].localScale = Vector3.one * (1f + receptorFlash[l] * 0.35f);
+                // The dancer grooves to the preview while you choose
+                float beat = song != null ? Time.time * song.bpm / 60f : Time.time * 2f;
+                PoseCoach(DanceMoves.Rest, 0f, Mathf.Abs(Mathf.Sin(beat * Mathf.PI)) * 0.04f);
             }
             if (judgeShow > 0) { judgeShow -= dt; if (judgeShow <= 0) judgeText.text = ""; }
             for (int h = 0; h < 2; h++)
@@ -293,8 +382,7 @@ namespace ViR.Dance
             menu.Show();
             judgeText.text = comboText.text = "";
             ShowTargets(false);
-            hudTitle.text = "";
-            hudScore.text = "";
+            hudTitle.text = hudScore.text = hudMove.text = "";
             if (songs.Count == 0) { menu.Set("NO SONGS", "Run Tools/dance_music/make_songs.py", "B: back"); return; }
             Choose(Selected(songs.Count, songIndex));
         }
@@ -323,14 +411,18 @@ namespace ViR.Dance
             if (song == null) return;
             for (int i = 0; i < songButtons.Count; i++) songButtons[i].transform.localScale = new Vector3(i == songIndex ? 0.56f : 0.5f, 0.006f, i == songIndex ? 0.085f : 0.07f);
             for (int i = 0; i < 3; i++) levelButtons[i].transform.localScale = new Vector3(i == level ? 0.34f : 0.3f, 0.006f, i == level ? 0.085f : 0.07f);
-            int best = song.Best(level);
+            int top = song.Best(level);
             menu.Set("PICK A SONG",
                 $"<b>{song.title}</b>  ·  {song.bpm:0} BPM  ·  LEVEL {song.Rating(level)}\n" +
-                $"<size=80%>{song.Chart(level).Count} arrows  ·  " + (best > 0 ? $"BEST {best:N0} ({song.BestGrade(level)})" : "not played yet") + "</size>",
-                "Punch the targets as the arrows arrive  ·  B: exit");
+                $"<size=80%>{DanceMoves.Cues(song.Chart(level), level).Count} moves  ·  " + (top > 0 ? $"BEST {top:N0} ({song.BestGrade(level)})" : "not played yet") + "</size>",
+                "Copy the dancer: arms to the rings, feet to the lit spot  ·  START");
         }
 
-        void ShowTargets(bool on) { foreach (var r in receptors) r.gameObject.SetActive(on); }
+        void ShowTargets(bool on)
+        {
+            stepLights.gameObject.SetActive(on);
+            if (!on) foreach (var r in ring) r.gameObject.SetActive(false);
+        }
 
         // ---------------------------------------------------------------- playing
 
@@ -339,23 +431,26 @@ namespace ViR.Dance
             if (song == null) return;
             preview.Stop();
             menu.Hide();
-            ShowTargets(true);
-            chart = song.Chart(level);
-            judged.Clear();
-            for (int i = 0; i < chart.Count; i++) judged.Add(false);
-            nextSpawn = 0;
+            cues = DanceMoves.Cues(song.Chart(level), level);
+            judged.Clear(); best.Clear();
+            for (int i = 0; i < cues.Count; i++) { judged.Add(false); best.Add(0f); }
             points = 0; combo = maxCombo = 0;
             for (int i = 0; i < 4; i++) counts[i] = 0;
             songTime = 0f;
-            Vector3[] targets = new Vector3[4];
-            for (int l = 0; l < 4; l++) targets[l] = field.localPosition + TargetAt[l];
-            input.Begin(pad, targets);
+            // Calibrate to you: where you stand is the centre spot, your eye height sizes the moves
+            Vector3 head = HeadOnPad();
+            eye = Mathf.Clamp(head.y, 1.0f, 2.0f);
+            bodyScale = Mathf.Clamp(eye / 1.6f, 0.8f, 1.15f);
+            centre = new Vector3(head.x, 0, head.z);
+            stepLights.localPosition = new Vector3(centre.x, 0.083f, centre.z);
+            steps.Begin(pad, centre);
+            ShowTargets(true);
             music.clip = song.clip;
             music.volume = 1f;
             music.time = 0f;
             music.Play();
             SetBeat(song.bpm);
-            hudTitle.text = song.title + "  ·  " + DanceSong.LevelNames[level];
+            hudTitle.text = song.title + "\n<size=70%>" + DanceSong.LevelNames[level] + "</size>";
             hudScore.text = "0";
             phase = Phase.Playing;
         }
@@ -368,84 +463,130 @@ namespace ViR.Dance
             if (Mathf.Abs(audioT - songTime) > 0.06f) songTime = audioT;
             else songTime += (audioT - songTime) * 0.1f;
 
-            input.Tick();
-            float travel = TravelTime[level];
-
-            // Spawn arrows that are now within reach
-            while (nextSpawn < chart.Count && chart.t[nextSpawn] - songTime <= travel)
+            steps.Tick();
+            Vector3 head = HeadOnPad();
+            var hand = new Vector3[2];
+            var tracked = new bool[2];
+            for (int h = 0; h < 2; h++)
             {
-                var lane = (Lane)Mathf.Clamp(chart.l[nextSpawn], 0, 3);
-                var t = Take(lane);
-                if (t != null) live.Add(new Active { index = nextSpawn, t = t, lane = lane, time = chart.t[nextSpawn] });
-                nextSpawn++;
+                var s = Hand(h);
+                tracked[h] = s.tracked;
+                hand[h] = s.tracked ? pad.InverseTransformPoint(s.palm) : Vector3.zero;
             }
 
-            // Hits
-            for (int l = 0; l < 4; l++)
+            // Judge: your best pose inside each move's window
+            int focus = -1;
+            for (int i = 0; i < cues.Count; i++)
             {
-                var lane = (Lane)l;
-                receptorArrows[l].sharedMaterial = input.Held(lane) ? receptorLit[l] : receptorDim[l];
-                if (!input.Pressed(lane)) continue;
-                int best = -1; float bestErr = 99f;
-                for (int i = 0; i < live.Count; i++)
-                {
-                    var a = live[i];
-                    if (a.lane != lane || judged[a.index]) continue;
-                    float err = songTime - a.time;
-                    if (Mathf.Abs(err) < Mathf.Abs(bestErr)) { bestErr = err; best = i; }
-                }
-                if (best < 0) continue;
-                var j = DanceRules.Judge(bestErr);
-                if (j == DanceRules.Judgement.None) continue; // too early: no penalty, just nothing
-                Hit(best, j, input.PressedBy(lane));
+                if (judged[i]) continue;
+                float dtc = songTime - cues[i].t;
+                if (dtc < -ShowAhead) break;
+                if (focus < 0) focus = i;
+                if (dtc < -DanceMoves.Early) continue;
+                var m = DanceMoves.All[cues[i].move];
+                float q = DanceMoves.Quality(Score(hand[0], tracked[0], head, m.left), Score(hand[1], tracked[1], head, m.right), steps.Step == m.step);
+                best[i] = Mathf.Max(best[i], q);
+                // A clean pose near the beat counts right away; otherwise you get your best when the window closes
+                if ((best[i] >= 0.8f && dtc > -0.2f) || dtc > DanceMoves.Late) Judge(i);
             }
 
-            // Move arrows; late ones are misses
-            for (int i = live.Count - 1; i >= 0; i--)
-            {
-                var a = live[i];
-                float u = 1f - (a.time - songTime) / travel;           // 0 at the screen, 1 at the target
-                int l = (int)a.lane;
-                Vector3 p = u <= 1f ? Vector3.LerpUnclamped(SpawnAt(l), TargetAt[l], u)
-                                    : TargetAt[l] + (TargetAt[l] - SpawnAt(l)).normalized * (u - 1f) * 1.2f; // sail past
-                a.t.localPosition = p;
-                a.t.localScale = Vector3.one * 0.19f * Mathf.Lerp(0.6f, 1f, Mathf.Clamp01(u));
-                if (!judged[a.index] && songTime - a.time > DanceRules.Good)
-                {
-                    judged[a.index] = true;
-                    combo = 0;
-                    counts[(int)DanceRules.Judgement.Miss]++;
-                    ShowJudge("MISS", new Color(0.6f, 0.5f, 0.8f));
-                }
-                if (songTime - a.time > 0.45f) { Give(a); live.RemoveAt(i); }
-            }
+            ShowGuides(focus, head, hand, tracked);
+            AnimateCoach();
 
             hudScore.text = Mathf.RoundToInt(points).ToString("N0");
             comboText.text = combo >= 4 ? combo + " COMBO" : "";
 
-            if (nextSpawn >= chart.Count && live.Count == 0 && (songTime > song.length - 0.5f || !music.isPlaying || songTime > chart.t[chart.Count - 1] + 2.5f))
+            bool allDone = cues.Count == 0 || judged[cues.Count - 1];
+            if (allDone && (songTime > song.length - 0.5f || !music.isPlaying || songTime > (cues.Count > 0 ? cues[cues.Count - 1].t : 0f) + 2.5f))
                 Results();
         }
 
-        void Hit(int liveIndex, DanceRules.Judgement j, int hand)
+        float Score(Vector3 handPad, bool tracked, Vector3 head, Vector3 target) =>
+            tracked ? DanceMoves.HandScore(Vector3.Distance(handPad, YouToPad(head, target))) : 0f;
+
+        void Judge(int i)
         {
-            var a = live[liveIndex];
-            judged[a.index] = true;
-            points += DanceRules.Points(j, chart.Count);
+            judged[i] = true;
+            var j = DanceMoves.Judge(best[i]);
+            counts[(int)j]++;
+            points += DanceRules.Points(j, cues.Count);
+            if (j == DanceRules.Judgement.Miss)
+            {
+                combo = 0;
+                ShowJudge("MISS", new Color(0.6f, 0.5f, 0.8f));
+                return;
+            }
             combo++;
             maxCombo = Mathf.Max(maxCombo, combo);
-            counts[(int)j]++;
-            receptorFlash[(int)a.lane] = 1f;
-            Give(a);
-            live.RemoveAt(liveIndex);
-            ShowJudge(j == DanceRules.Judgement.Perfect ? "PERFECT!" : j == DanceRules.Judgement.Great ? "GREAT" : "GOOD",
-                j == DanceRules.Judgement.Perfect ? Palette.Lemon : j == DanceRules.Judgement.Great ? Palette.Mint : Palette.Cyan);
+            var col = j == DanceRules.Judgement.Perfect ? Palette.Lemon : j == DanceRules.Judgement.Great ? Palette.Mint : Palette.Cyan;
+            ShowJudge(j == DanceRules.Judgement.Perfect ? "PERFECT!" : j == DanceRules.Judgement.Great ? "GREAT" : "GOOD", col);
+            ringFlash = 0.3f; flashCol = col;
             sfx.PlayOneShot(tick, j == DanceRules.Judgement.Perfect ? 0.35f : 0.2f);
-            if (hand >= 0 && Hand(hand).isController)
+            for (int h = 0; h < 2; h++)
+                if (Hand(h).isController)
+                {
+                    OVRInput.SetControllerVibration(0.6f, j == DanceRules.Judgement.Perfect ? 0.8f : 0.45f, h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch);
+                    rumbleUntil[h] = Time.time + 0.06f;
+                }
+        }
+
+        /// <summary>Rings where your hands go, a shrinking ring for timing, the floor spot, the move names.</summary>
+        void ShowGuides(int focus, Vector3 head, Vector3[] hand, bool[] tracked)
+        {
+            ringFlash = Mathf.Max(0f, ringFlash - Time.deltaTime);
+            bool show = focus >= 0;
+            DanceMove m = show ? DanceMoves.All[cues[focus].move] : DanceMoves.Rest;
+            float until = show ? cues[focus].t - songTime : 0f;
+            for (int h = 0; h < 2; h++)
             {
-                OVRInput.SetControllerVibration(0.6f, j == DanceRules.Judgement.Perfect ? 0.8f : 0.45f, hand == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch);
-                rumbleUntil[hand] = Time.time + 0.06f;
+                ring[h].gameObject.SetActive(show);
+                if (!show) continue;
+                Vector3 target = YouToPad(head, h == 0 ? m.left : m.right);
+                ring[h].localPosition = target;
+                bool on = tracked[h] && Vector3.Distance(hand[h], target) < 0.15f;
+                ringR[h].sharedMaterial = on ? ringLit[h] : ringDim[h];
+                approach[h].localScale = approachScale * Mathf.Lerp(1f, 3.2f, Mathf.Clamp01(until / ShowAhead));
+                approach[h].gameObject.SetActive(until > 0f);
+                ring[h].localScale = Vector3.one * (1f + Mathf.Max(0f, -until) * 0.6f);
             }
+
+            int here = steps.Step, want = show && until < ShowAhead ? m.step : 99;
+            for (int k = 0; k < 3; k++)
+            {
+                int spot = k - 1;
+                stepDisk[k].sharedMaterial = spot == want && spot == here ? diskBoth : spot == want ? diskWant : spot == here ? diskHere : diskOff;
+            }
+
+            if (show)
+            {
+                string Step(int st) => st < 0 ? "  <size=70%>STEP LEFT</size>" : st > 0 ? "  <size=70%>STEP RIGHT</size>" : "";
+                int after = focus + 1;
+                string next = after < cues.Count ? $"\n<size=60%><color=#B9A6FF>next: {DanceMoves.All[cues[after].move].name}</color></size>" : "";
+                hudMove.text = m.name + Step(m.step) + next;
+            }
+            else hudMove.text = "";
+        }
+
+        /// <summary>The dancer flows from move to move, landing each pose just before its beat.</summary>
+        void AnimateCoach()
+        {
+            int nextI = 0;
+            while (nextI < cues.Count && cues[nextI].t - CoachLead <= songTime) nextI++;
+            DanceMove from = nextI > 0 ? DanceMoves.All[cues[nextI - 1].move] : DanceMoves.Rest;
+            float fromT = nextI > 0 ? cues[nextI - 1].t - CoachLead : 0f;
+            DanceMove pose = from;
+            float stepX = from.step;
+            if (nextI < cues.Count)
+            {
+                var to = DanceMoves.All[cues[nextI].move];
+                float toT = cues[nextI].t - CoachLead;
+                float trans = Mathf.Min(0.35f, (toT - fromT) * 0.6f);
+                float u = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(toT - trans, toT, songTime));
+                pose = new DanceMove("", Vector3.Lerp(from.left, to.left, u), Vector3.Lerp(from.right, to.right, u), 0);
+                stepX = Mathf.Lerp(from.step, to.step, u);
+            }
+            float beat = songTime * song.bpm / 60f;
+            PoseCoach(pose, stepX, Mathf.Abs(Mathf.Sin(beat * Mathf.PI)) * 0.05f);
         }
 
         static HandSample Hand(int i) => HandTracking.Instance != null ? HandTracking.Instance.Get((HandSide)i) : default;
@@ -457,24 +598,14 @@ namespace ViR.Dance
             judgeShow = 0.5f;
         }
 
-        Transform Take(Lane lane)
-        {
-            foreach (var t in pool[(int)lane])
-                if (!t.gameObject.activeSelf) { t.gameObject.SetActive(true); return t; }
-            return null;
-        }
-
-        static void Give(Active a) => a.t.gameObject.SetActive(false);
-
         void StopSong()
         {
             music.Stop();
-            foreach (var a in live) Give(a);
-            live.Clear();
-            input.End();
+            steps.End();
             RestoreBeat();
             for (int h = 0; h < 2; h++) OVRInput.SetControllerVibration(0, 0, h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch);
-            for (int l = 0; l < 4; l++) receptorArrows[l].sharedMaterial = receptorDim[l];
+            foreach (var r in ring) r.gameObject.SetActive(false);
+            if (hudMove != null) hudMove.text = "";
         }
 
         // ---------------------------------------------------------------- results
@@ -485,18 +616,18 @@ namespace ViR.Dance
             phase = Phase.Results;
             ShowTargets(false);
             int score = Mathf.RoundToInt(points);
-            if (counts[0] == chart.Count) score = 1_000_000; // rounding: a perfect run is exactly a million
+            if (counts[0] == cues.Count) score = 1_000_000; // rounding: a perfect run is exactly a million
             string grade = DanceRules.Grade(score);
-            bool best = song.SaveBest(level, score, grade);
+            bool newBest = song.SaveBest(level, score, grade);
             sfx.PlayOneShot(cheer, 0.7f);
             foreach (var b in songButtons) { b.gameObject.SetActive(false); if (b.label) b.label.gameObject.SetActive(false); }
             foreach (var b in levelButtons) { b.gameObject.SetActive(false); if (b.label) b.label.gameObject.SetActive(false); }
             SetShown(startButton, false); SetShown(againButton, true); SetShown(songsButton, true);
             menu.body.transform.localPosition = new Vector3(0, 0.05f, -0.005f);
             menu.Set($"GRADE {grade}   ·   {score:N0}",
-                (best ? "<color=#FFE45C>NEW BEST!</color>\n" : "") +
+                (newBest ? "<color=#FFE45C>NEW BEST!</color>\n" : "") +
                 $"PERFECT {counts[0]}   GREAT {counts[1]}   GOOD {counts[2]}   MISS {counts[3]}\nMAX COMBO {maxCombo}",
-                "B: exit");
+                "START: play again  ·  EXIT: leave");
             menu.Show();
             hudScore.text = $"{score:N0}  ·  {grade}";
             judgeText.text = comboText.text = "";
@@ -520,28 +651,33 @@ namespace ViR.Dance
             menu.ShowImmediate();
         }
 
-        /// <summary>Editor stills: mid-song, arrows on the way in.</summary>
+        /// <summary>Editor stills: mid-song, the dancer in a move and your rings and floor spot lit.</summary>
         public void PreviewPlay(float eye)
         {
+            this.eye = eye;
+            bodyScale = eye / 1.6f;
             field.localPosition = new Vector3(0, eye, 0);
             field.gameObject.SetActive(true);
             menu.HideImmediate();
+            centre = Vector3.zero;
+            stepLights.localPosition = new Vector3(0, 0.083f, 0);
             ShowTargets(true);
-            (int lane, float u)[] arrows = { (0, 0.93f), (3, 0.62f), (2, 0.4f), (1, 0.2f), (0, 0.08f), (3, 0.05f) };
-            int[] used = new int[4];
-            foreach (var (lane, u) in arrows)
+            var m = System.Array.Find(DanceMoves.All, x => x.name == "DISCO RIGHT");
+            PoseCoach(m, m.step, 0.02f);
+            Vector3 head = new Vector3(0, eye, 0);
+            for (int h = 0; h < 2; h++)
             {
-                var t = pool[lane][used[lane]++];
-                t.gameObject.SetActive(true);
-                t.localPosition = Vector3.LerpUnclamped(SpawnAt(lane), TargetAt[lane], u);
-                t.localScale = Vector3.one * 0.19f * Mathf.Lerp(0.6f, 1f, u);
+                ring[h].gameObject.SetActive(true);
+                ring[h].localPosition = YouToPad(head, h == 0 ? m.left : m.right);
+                ringR[h].sharedMaterial = h == 1 ? ringLit[h] : ringDim[h];
+                approach[h].localScale = approachScale * 1.6f;
             }
-            receptorArrows[3].sharedMaterial = receptorLit[3];
-            receptors[3].localScale = Vector3.one * 1.25f;
+            for (int k = 0; k < 3; k++) stepDisk[k].sharedMaterial = k == 2 ? diskWant : k == 1 ? diskHere : diskOff;
             judgeText.text = "PERFECT!"; judgeText.color = Palette.Lemon;
             comboText.text = "23 COMBO";
-            hudTitle.text = (songs.Count > 1 ? songs[1].title : "SONG") + "  ·  NORMAL";
+            hudTitle.text = (songs.Count > 1 ? songs[1].title : "SONG") + "\n<size=70%>NORMAL</size>";
             hudScore.text = "412,550";
+            hudMove.text = "DISCO RIGHT  <size=70%>STEP RIGHT</size>\n<size=60%><color=#B9A6FF>next: HANDS UP</color></size>";
         }
 
         // ---------------------------------------------------------------- stage

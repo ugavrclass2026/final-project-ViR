@@ -27,6 +27,12 @@ namespace ViR
         void FriendLeft();
     }
 
+    /// <summary>A game that waits for START (the podium's START button, or its own) before a round begins.</summary>
+    public interface IStartable
+    {
+        void StartPressed();
+    }
+
     /// <summary>
     /// A playable game. Dance (Milestone 2) and Claw (Milestone 3) will implement this.
     /// Games must not reference specific hardware: they read IDanceInputProvider / IClawInputProvider.
@@ -59,6 +65,7 @@ namespace ViR
 
         public void Tick() => Active?.Tick();
         public void SetPaused(bool paused) => Active?.SetPaused(paused);
+        public void StartPressed() => (Active as IStartable)?.StartPressed();
         public void FriendJoined() => (Active as ISharedGame)?.FriendJoined();
         public void FriendLeft() => (Active as ISharedGame)?.FriendLeft();
 

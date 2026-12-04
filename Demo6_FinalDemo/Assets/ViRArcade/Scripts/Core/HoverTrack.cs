@@ -33,6 +33,8 @@ namespace ViR
 
         /// <summary>PLAY pressed at a bay (index).</summary>
         public event Action<int> PlayPressed;
+        /// <summary>START / EXIT on the podium of the bay whose game you're playing.</summary>
+        public event Action<int> StartPressed, ExitPressed;
         /// <summary>◀ / ▶ or a thumbstick flick: ride to this bay.</summary>
         public event Action<int> RideRequested;
 
@@ -47,7 +49,8 @@ namespace ViR
 
         class Bay
         {
-            public PokeButton prev, play, next;
+            public PokeButton prev, play, next, start, exit;
+            public bool inGame;
             public TextMeshPro status;
             public bool live = true;
         }
@@ -144,22 +147,30 @@ namespace ViR
             var nameLabel = VisualKit.Text(g, m.displayName, new Vector3(0, 0.02f, -0.58f), 0.08f, m.primaryColor, 1.4f, true, m.secondaryColor);
             nameLabel.transform.localRotation = Quaternion.Euler(90, 0, 0);
 
-            // Console at your left hand: ◀  PLAY  ▶
-            // Turned to face you on the play spot and tilted toward you, like a real control panel
-            var consolePos = new Vector3(-0.55f, 0.95f, 0.25f);
-            var consoleRot = Quaternion.LookRotation(new Vector3(-consolePos.x, 0f, -consolePos.z)) * Quaternion.Euler(30f, 0f, 0f);
-            var console = VisualKit.Group(g, "TrackConsole", consolePos, consoleRot);
-            VisualKit.Box(console, "Panel", Vector3.zero, new Vector3(0.5f, 0.02f, 0.26f), kit.Surface(Palette.Deep, Color.black, E, 0.6f, Palette.Purple));
-            kit.NeonTube(console, new Vector3(-0.25f, 0.012f, 0.13f), new Vector3(0.25f, 0.012f, 0.13f), Palette.Cyan, E, 0.008f, halo: false);
-            // The console faces you (its +Z points at you), so your left is its +X.
-            bay.prev = Pad(kit, console, "<", new Vector3(0.17f, 0.015f, 0.03f), Palette.Cyan, 0.07f);
-            bay.play = Pad(kit, console, "PLAY", new Vector3(0f, 0.015f, 0.03f), Palette.Lemon, 0.1f);
-            bay.next = Pad(kit, console, ">", new Vector3(-0.17f, 0.015f, 0.03f), Palette.Cyan, 0.07f);
+            // Podium at your left hand, turned to face you, its panel tipped up toward you like a lectern.
+            // PLAY in the arcade; START and EXIT while you're playing this game.
+            var podiumPos = new Vector3(-0.55f, 0f, 0.3f);
+            var podium = VisualKit.Group(g, "Podium", podiumPos, Quaternion.LookRotation(new Vector3(-podiumPos.x, 0f, -podiumPos.z))); // +Z points at you
+            var podBody = kit.Surface(Palette.Plum, Color.black, E, 0.7f, m.primaryColor);
+            VisualKit.Box(podium, "Base", new Vector3(0, 0.03f, 0), new Vector3(0.4f, 0.06f, 0.34f), podBody);
+            VisualKit.Box(podium, "Column", new Vector3(0, 0.47f, 0), new Vector3(0.2f, 0.86f, 0.18f), podBody);
+            kit.NeonTube(podium, new Vector3(-0.1f, 0.06f, 0.091f), new Vector3(-0.1f, 0.88f, 0.091f), m.secondaryColor, E, 0.008f, halo: false);
+            kit.NeonTube(podium, new Vector3(0.1f, 0.06f, 0.091f), new Vector3(0.1f, 0.88f, 0.091f), m.secondaryColor, E, 0.008f, halo: false);
+            var console = VisualKit.Group(podium, "Panel", new Vector3(0, 0.98f, 0), Quaternion.Euler(35f, 0f, 0f)); // top tilts toward you
+            VisualKit.Box(console, "Top", Vector3.zero, new Vector3(0.44f, 0.03f, 0.26f), kit.Surface(Palette.Deep, Color.black, E, 0.6f, Palette.Purple));
+            kit.NeonTube(console, new Vector3(-0.22f, 0.017f, 0.13f), new Vector3(0.22f, 0.017f, 0.13f), Palette.Cyan, E, 0.008f, halo: false);
+            VisualKit.Box(podium, "Neck", new Vector3(0, 0.92f, -0.02f), new Vector3(0.18f, 0.1f, 0.14f), podBody);
+            // The panel faces you (its +Z points at you), so your left is its +X.
+            bay.play = Pad(kit, console, "PLAY", new Vector3(0f, 0.02f, 0f), Palette.Lemon, 0.12f);
+            bay.start = Pad(kit, console, "START", new Vector3(0.1f, 0.02f, 0f), Palette.Mint, 0.1f);
+            bay.exit = Pad(kit, console, "EXIT", new Vector3(-0.1f, 0.02f, 0f), Palette.Warm, 0.1f);
+            bay.prev = bay.next = null;
             int n = machines.Count, me = i;
-            // No riding between games: walk or teleport there yourself.
-            bay.prev.gameObject.SetActive(false); bay.prev.label.gameObject.SetActive(false);
-            bay.next.gameObject.SetActive(false); bay.next.label.gameObject.SetActive(false);
-            bay.play.Pressed += () => { if (controlsEnabled) PlayPressed?.Invoke(me); };
+            bay.play.Pressed += () => { if (controlsEnabled && !bay.inGame) PlayPressed?.Invoke(me); };
+            bay.start.Pressed += () => { if (bay.inGame) StartPressed?.Invoke(me); };
+            bay.exit.Pressed += () => { if (bay.inGame) ExitPressed?.Invoke(me); };
+            ShowPad(bay.start, false);
+            ShowPad(bay.exit, false);
 
             var screen = VisualKit.Group(g, "TrackScreen", new Vector3(-0.55f, 1.32f, 0.38f), Quaternion.Euler(0, 200, 0));
             VisualKit.Box(screen, "Backing", new Vector3(0, 0, -0.012f), new Vector3(0.62f, 0.3f, 0.01f), kit.Surface(Palette.Deep, Color.black, E, 0.6f, Palette.Pink));
@@ -176,7 +187,7 @@ namespace ViR
             var go = VisualKit.Primitive(PrimitiveType.Cylinder, parent, "Pad_" + text, pos, new Vector3(size, 0.01f, size), kit.Neon(col, EnvironmentId.Arcade, 0.9f));
             var b = go.AddComponent<PokeButton>();
             b.radius = size * 0.6f;
-            var label = VisualKit.Text(parent, text, pos + new Vector3(0, 0.012f, 0f), text.Length > 1 ? 0.03f : 0.05f, Palette.Deep, 0.2f, true);
+            var label = VisualKit.Text(parent, text, pos + new Vector3(0, 0.012f, 0f), text.Length > 4 ? 0.022f : text.Length > 1 ? 0.028f : 0.05f, Palette.Deep, 0.2f, true);
             label.transform.localRotation = Quaternion.Euler(90, 180, 0); // top of the text points away from you
             b.label = label;
             return b;
@@ -197,6 +208,7 @@ namespace ViR
             CabinetStyle.TargetBlaster => "1 PLAYER · 45 SECONDS",
             CabinetStyle.SkeeBall => "1 PLAYER · 9 BALLS",
             CabinetStyle.Dance => "1 PLAYER · 4 SONGS · 3 LEVELS",
+            CabinetStyle.Claw => "1 PLAYER · GRAB THE JOYSTICK",
             _ => "PREVIEW - GAMEPLAY COMING SOON",
         };
 
@@ -273,8 +285,26 @@ namespace ViR
                 if (b.live == live && !force) continue;
                 b.live = live;
                 // Only the console you're standing at takes presses (so a far-away one never steals your pointer).
-                b.prev.enabled = b.play.enabled = b.next.enabled = live;
+                b.play.enabled = b.start.enabled = b.exit.enabled = live || b.inGame;
             }
+        }
+
+        /// <summary>Switch a bay's podium between PLAY (arcade) and START / EXIT (you're playing its game).</summary>
+        public void SetInGame(int bay, bool on)
+        {
+            if (bays == null || bay < 0 || bay >= bays.Length) return;
+            var b = bays[bay];
+            b.inGame = on;
+            ShowPad(b.play, !on);
+            ShowPad(b.start, on);
+            ShowPad(b.exit, on);
+            b.play.enabled = b.start.enabled = b.exit.enabled = true;
+        }
+
+        static void ShowPad(PokeButton p, bool on)
+        {
+            p.gameObject.SetActive(on);
+            if (p.label != null) p.label.gameObject.SetActive(on);
         }
 
         /// <summary>Editor previews: pretend you're at a bay (no camera tracking).</summary>

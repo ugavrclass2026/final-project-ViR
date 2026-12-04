@@ -9,7 +9,7 @@ namespace ViR.Mini
     /// again". Everything lives on the machine itself (they play in place, in the arcade's own channel), so
     /// a friend walking by sees you play. B / the palm EXIT leaves.
     /// </summary>
-    public abstract class MiniGame : MonoBehaviour, IArcadeGame
+    public abstract class MiniGame : MonoBehaviour, IArcadeGame, IStartable
     {
         protected const EnvironmentId Env = EnvironmentId.Arcade;
         static readonly Quaternion FaceFront = Quaternion.Euler(0, 180, 0);
@@ -23,7 +23,7 @@ namespace ViR.Mini
         protected float timeLeft;
         protected bool playing;   // a round is running (after the countdown)
 
-        enum Phase { Idle, Countdown, Playing, Over }
+        enum Phase { Idle, Ready, Countdown, Playing, Over }
         Phase phase = Phase.Idle;
         float countdown;
         bool paused;
@@ -129,8 +129,31 @@ namespace ViR.Mini
             ctx = c;
             paused = false;
             exitButton?.Show(true);
-            StartCountdown();
+            OnEnter();
+            EnterReady();
         }
+
+        /// <summary>You just walked up and pressed PLAY (before START).</summary>
+        protected virtual void OnEnter() { }
+
+        /// <summary>START (on the podium): a round only ever begins when you press it.</summary>
+        public void StartPressed()
+        {
+            if (ctx == null || paused) return;
+            if (phase == Phase.Ready || phase == Phase.Over) StartCountdown();
+        }
+
+        /// <summary>Waiting for START.</summary>
+        protected void EnterReady()
+        {
+            if (playing) OnRoundStop();
+            playing = false;
+            phase = Phase.Ready;
+            scoreText.text = "READY";
+            infoText.text = HowTo + "\n<color=#FFE45C>Press START</color>";
+        }
+
+        protected bool IsReady => phase == Phase.Ready;
 
         public void Tick()
         {
@@ -162,8 +185,7 @@ namespace ViR.Mini
                     ShowScore();
                     break;
                 case Phase.Over:
-                    if (TriggerDown(0) || TriggerDown(1)) StartCountdown();
-                    break;
+                    break; // START plays again
             }
             TrackTriggers();
         }
@@ -205,7 +227,7 @@ namespace ViR.Mini
             bool best = score > HighScore;
             if (best) HighScore = score;
             scoreText.text = score.ToString();
-            infoText.text = OverLine(best) + "\nTrigger: play again  ·  EXIT or B: leave";
+            infoText.text = OverLine(best) + "\nSTART: play again  ·  EXIT: leave";
         }
 
         protected virtual string OverLine(bool best) => best ? "<color=#FFE45C>NEW HIGH SCORE!</color>" : $"HIGH SCORE {HighScore}";

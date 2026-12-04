@@ -64,6 +64,13 @@ namespace ViR
             foreach (var kv in roots) kv.Value.ApplyDissolve(dissolve[(int)kv.Key]);
         }
 
+        /// <summary>Show every environment at once (the arcade with all its games standing ready).</summary>
+        public void ShowAll()
+        {
+            foreach (var kv in roots) dissolve[(int)kv.Key] = 0f;
+            Apply();
+        }
+
         /// <summary>Instantly show one environment (used at startup and by debug tools).</summary>
         public void SetImmediate(EnvironmentId target)
         {

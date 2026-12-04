@@ -51,5 +51,37 @@ namespace ViR.Tests
                 Assert.LessOrEqual(s.normal.Count, s.hard.Count, s.id + ": hard has the most");
             }
         }
+
+        [Test]
+        public void MovesFollowTheChartAtTheLevelsPace()
+        {
+            foreach (var s in DanceSong.LoadAll())
+                for (int level = 0; level < 3; level++)
+                {
+                    var cues = DanceMoves.Cues(s.Chart(level), level);
+                    Assert.Greater(cues.Count, 20, $"{s.id} level {level} has moves");
+                    for (int i = 1; i < cues.Count; i++)
+                        Assert.GreaterOrEqual(cues[i].t - cues[i - 1].t, DanceMoves.MinGap[level] - 1e-4f, $"{s.id} paced");
+                    var kinds = new System.Collections.Generic.HashSet<int>();
+                    foreach (var c in cues) kinds.Add(c.move);
+                    Assert.GreaterOrEqual(kinds.Count, 6, $"{s.id} level {level}: a varied routine");
+                }
+        }
+
+        [Test]
+        public void PoseScoring()
+        {
+            Assert.AreEqual(1f, DanceMoves.HandScore(0.05f));
+            Assert.AreEqual(0f, DanceMoves.HandScore(0.5f));
+            Assert.AreEqual(DanceRules.Judgement.Perfect, DanceMoves.Judge(DanceMoves.Quality(1f, 0.9f, true)));
+            // Right arms, wrong spot: no better than GOOD
+            Assert.AreEqual(DanceRules.Judgement.Good, DanceMoves.Judge(DanceMoves.Quality(1f, 1f, false)));
+            Assert.AreEqual(DanceRules.Judgement.Miss, DanceMoves.Judge(DanceMoves.Quality(0f, 0.3f, true)));
+            // Mirrored moves step the other way with the hands swapped
+            foreach (var m in DanceMoves.All)
+                if (m.name.EndsWith("RIGHT")) Assert.AreEqual(1, m.step, m.name);
+                else if (m.name.EndsWith("LEFT")) Assert.AreEqual(-1, m.step, m.name);
+                else Assert.AreEqual(0, m.step, m.name);
+        }
     }
 }

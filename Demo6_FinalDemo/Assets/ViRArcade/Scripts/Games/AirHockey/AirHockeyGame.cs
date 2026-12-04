@@ -16,7 +16,7 @@ namespace ViR.AirHockey
     /// headset takes over from the latest state. Mallets are streamed every frame; goals, serves and
     /// game over are reliable events.
     /// </summary>
-    public class AirHockeyGame : MonoBehaviour, IArcadeGame, ISharedGame
+    public class AirHockeyGame : MonoBehaviour, IArcadeGame, ISharedGame, IStartable
     {
         public AirHockeyTableView view;
         public int winningScore = 7;
@@ -235,6 +235,15 @@ namespace ViR.AirHockey
             sfx.SetAir(false);
             SetStatus(mySide, "The other player left.");
             if (mySide == Side.A) view.practiceButtons[Me].Show(true);
+        }
+
+        /// <summary>The podium's START: practice against the bot, or start the match with your friend.</summary>
+        public void StartPressed()
+        {
+            if (phase != Phase.Lobby && phase != Phase.Over) return;
+            if (!versus) StartPractice();
+            else if (mySide == Side.A) StartMatch(sendEvent: true);
+            else Net?.SendEvent(AirHockeyNet.EventKind.Countdown, 1);
         }
 
         void StartPractice()

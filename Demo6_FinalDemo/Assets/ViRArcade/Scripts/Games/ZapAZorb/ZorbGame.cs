@@ -11,7 +11,7 @@ namespace ViR.Zorb
     /// knuckles, head over your thumb) and its head can't pass through the saucer. Let go and it floats
     /// back to the nearest holster. Rules live in <see cref="ZorbSim"/>.
     /// </summary>
-    public class ZorbGame : MonoBehaviour, IArcadeGame, ISharedGame
+    public class ZorbGame : MonoBehaviour, IArcadeGame, ISharedGame, IStartable
     {
         public ZorbTableView view;            // the saucer you play (set per round)
         public ZorbTableView hostView, friendView;
@@ -305,7 +305,7 @@ namespace ViR.Zorb
 
         // ---------------------------------------------------------------- flow
 
-        void StartPressed()
+        public void StartPressed()
         {
             if (phase == Phase.Countdown || phase == Phase.Playing) return;
             int seed = Random.Range(1, 65535);

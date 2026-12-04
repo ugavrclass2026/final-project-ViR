@@ -100,5 +100,56 @@ namespace ViR
             cache[key] = m;
             return m;
         }
+
+        /// <summary>
+        /// A diamond-mesh net in the local XY plane, centred on the origin: thin strands on both faces so it reads
+        /// from either side. One mesh per net, so a whole cage is a handful of draw calls.
+        /// </summary>
+        public static Mesh Net(float width, float height, float cell = 0.12f, float strand = 0.006f)
+        {
+            string key = $"net{width}x{height}c{cell}s{strand}";
+            if (cache.TryGetValue(key, out var cached)) return cached;
+            var v = new List<Vector3>();
+            var n = new List<Vector3>();
+            var tri = new List<int>();
+            float w = width * 0.5f, h = height * 0.5f;
+            void Strand(Vector2 a, Vector2 b)
+            {
+                Vector2 d = (b - a).normalized;
+                Vector2 side = new Vector2(-d.y, d.x) * strand * 0.5f;
+                for (int face = 0; face < 2; face++)
+                {
+                    int i = v.Count;
+                    float z = face == 0 ? -0.001f : 0.001f;
+                    v.Add(new Vector3(a.x - side.x, a.y - side.y, z));
+                    v.Add(new Vector3(a.x + side.x, a.y + side.y, z));
+                    v.Add(new Vector3(b.x + side.x, b.y + side.y, z));
+                    v.Add(new Vector3(b.x - side.x, b.y - side.y, z));
+                    var nn = face == 0 ? Vector3.back : Vector3.forward;
+                    for (int k = 0; k < 4; k++) n.Add(nn);
+                    if (face == 0) tri.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });
+                    else tri.AddRange(new[] { i, i + 2, i + 1, i, i + 3, i + 2 });
+                }
+            }
+            // Clip a diagonal line x - y = c (or x + y = c) to the rectangle
+            void Diagonal(float c, float slope)
+            {
+                var pts = new List<Vector2>();
+                foreach (float x in new[] { -w, w }) { float y = slope * (x - c); if (y >= -h - 1e-4f && y <= h + 1e-4f) pts.Add(new Vector2(x, y)); }
+                foreach (float y in new[] { -h, h }) { float x = y / slope + c; if (x > -w + 1e-4f && x < w - 1e-4f) pts.Add(new Vector2(x, y)); }
+                if (pts.Count >= 2 && (pts[0] - pts[1]).sqrMagnitude > 1e-4f) Strand(pts[0], pts[1]);
+            }
+            float span = w + h;
+            for (float c = -span; c <= span; c += cell) { Diagonal(c, 1f); Diagonal(c, -1f); }
+            var m = new Mesh { name = "Net" };
+            m.indexFormat = v.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
+            m.SetVertices(v);
+            m.SetNormals(n);
+            m.SetUVs(0, new Vector2[v.Count]);
+            m.SetTriangles(tri, 0);
+            m.RecalculateBounds();
+            cache[key] = m;
+            return m;
+        }
     }
 }

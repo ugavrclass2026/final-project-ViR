@@ -209,6 +209,8 @@ namespace ViR
             Track = arcade.gameObject.AddComponent<HoverTrack>();
             Track.Build(kit, arcade.transform, machineViews);
             Track.PlayPressed += OnPlayPressed;
+            Track.StartPressed += bay => { if (Current == State.InGame && bay == myBay) games.StartPressed(); };
+            Track.ExitPressed += bay => { if ((Current == State.InGame || Current == State.ConfirmReturn) && bay == myBay) StartCoroutine(ReturnToArcade(share: true)); };
 
             // Your avatar (and your friend's), and the photo booth where you style it.
             // Avatars live in origin space (your real body), the booth in the arcade world (it moves with it).
@@ -254,6 +256,9 @@ namespace ViR
                         new Color(1.15f, 1.0f, 0.85f), new Color(0.55f, 0.3f, 0.25f));
                     EnvironmentBuilders.BuildClaw(kit, env.transform);
                     gameStations[cfg.id] = env.transform;
+                    var clawGame = env.gameObject.AddComponent<Claw.ClawGame>();
+                    clawGame.Build(kit, env.transform); // joystick, drop button, chute
+                    games.Register(cfg.id, clawGame);
                 }
                 else if (cfg.environment == EnvironmentId.ZapAZorb)
                 {
@@ -307,6 +312,7 @@ namespace ViR
 
             foreach (var r in GetComponentsInChildren<EnvironmentRoot>(true)) Environments.Register(r);
             Environments.SetImmediate(EnvironmentId.Arcade);
+            ShowAllGames();
 
             gameObject.AddComponent<ArcadeDebugPanel>().Init(this);
 
@@ -363,13 +369,13 @@ namespace ViR
                 CabinetStyle.ZapAZorb, EnvironmentId.ZapAZorb, Palette.Mint, Palette.Purple, Vector3.zero, 0f),
             MachineConfig.CreateDefault("hoops", "HOOP SHOT", "Grab a ball. Sink it. Beat your friend.",
                 CabinetStyle.HoopShot, EnvironmentId.Arcade, Palette.Warm, Palette.Cyan, Vector3.zero, 0f),
-            MachineConfig.CreateDefault("dance", "DANCE REVOLUTION", "Pick a song. Dance with your hands!",
+            MachineConfig.CreateDefault("dance", "DANCE REVOLUTION", "Pick a song. Copy the dancer, arms and feet!",
                 CabinetStyle.Dance, EnvironmentId.Dance, Palette.Pink, Palette.Cyan, Vector3.zero, 0f),
             MachineConfig.CreateDefault("blaster", "TARGET BLASTER", "Aim. Pull the trigger. Pew pew.",
                 CabinetStyle.TargetBlaster, EnvironmentId.Arcade, Palette.Cyan, Palette.Pink, Vector3.zero, 0f),
             MachineConfig.CreateDefault("skeeball", "SKEE-BALL", "Roll it up the lane. Aim for the 100s.",
                 CabinetStyle.SkeeBall, EnvironmentId.Arcade, Palette.Pink, Palette.Lemon, Vector3.zero, 0f),
-            MachineConfig.CreateDefault("claw", "CLAW MACHINE", "Steer the claw. Grab a prize. Glory awaits.",
+            MachineConfig.CreateDefault("claw", "CLAW MACHINE", "Grab the joystick. Steer the claw. Win a prize!",
                 CabinetStyle.Claw, EnvironmentId.Claw, Palette.Cyan, Palette.Lemon, Vector3.zero, 0f),
         };
 
@@ -532,12 +538,26 @@ namespace ViR
         /// </summary>
         IEnumerator LightUp(int bay, bool on)
         {
-            if (!on && (bay == myBay || bay == friendBay)) yield break;
-            var m = machineViews[bay];
-            if (m.config.environment == EnvironmentId.Arcade) yield break; // booth games play right on the machine
-            if (on) m.gameObject.SetActive(false);
-            yield return Environments.Fade(m.config.environment, on, 0.8f, on ? world.TransformPoint(Track.SpotOf(bay).position) : (Vector3?)null);
-            if (!on) m.gameObject.SetActive(true);
+            // Nothing transforms any more: every game is always set up at its machine and just starts.
+            yield break;
+        }
+
+        /// <summary>
+        /// Every game stands ready at its spot, all the time (the dance stage, the air hockey table, the saucer,
+        /// the claw machine): selecting one just starts it. Their display cabinets are replaced by the real
+        /// thing, and their background music stays off until a game plays it.
+        /// </summary>
+        void ShowAllGames()
+        {
+            foreach (var m in machineViews)
+            {
+                if (m.config.environment == EnvironmentId.Arcade) continue;
+                var env = Environments.Get(m.config.environment);
+                if (env == null) continue;
+                env.ambienceVolume = 0f;
+                m.gameObject.SetActive(false);
+            }
+            Environments.ShowAll();
         }
 
         /// <summary>Where the second player stands at a two-player game (the far end of the air hockey table,
@@ -569,8 +589,8 @@ namespace ViR
             if (snap && DesktopRig.XRActive) move.PlaceOn(stand); // instant, like a teleport
             myBay = bay;
             Session?.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)bay);
-            yield return machine.PowerUp();
-            yield return LightUp(bay, true);
+            if (machine.gameObject.activeInHierarchy) yield return machine.PowerUp();
+            Track.SetInGame(bay, true); // podium: START / EXIT
 
             SetState(State.InGame);
             games.Begin(new GameContext
@@ -602,6 +622,7 @@ namespace ViR
             games.End();
             ui.HideAll();
             int was = myBay;
+            Track.SetInGame(was, false);
             myBay = -1;
             if (was >= 0) yield return LightUp(was, false); // stays lit if your friend is still playing it
             SetState(State.Lobby);
