@@ -40,7 +40,8 @@ namespace ViR.Mini
         const float WallH = 0.07f, WallT = 0.006f;                              // ring walls: height off the board, half thickness
         static readonly Vector2[] Corner = { new Vector2(-0.34f, 0.40f), new Vector2(0.34f, 0.40f) };
         const float CornerWallR = 0.058f;
-        const float Restitution = 0.35f;
+        // Soft, padded target: balls settle into a ring instead of bouncing back out (tuned by simulation)
+        const float FaceBounce = 0.15f, WallBounce = 0.1f;
         // Real ball physics: a rolling sphere gets 5/7 of gravity along a slope (the rest spins it up), rolling
         // resistance slows it a little, it bounces off the lane when it lands hard, and the hump costs it height.
         const float DeckFrontZ = 0.35f;                          // the flat deck over the counter, in front of the foul line
@@ -749,7 +750,7 @@ namespace ViR.Mini
                 if (vn < 0f)
                 {
                     if (vn < -1.5f) Play(thunk, Mathf.Clamp01(-vn * 0.08f));
-                    b.vel -= BoardN * vn * (1f + Restitution);
+                    b.vel -= BoardN * vn * (1f + FaceBounce);
                 }
                 Vector3 tang = b.vel - BoardN * Vector3.Dot(b.vel, BoardN);
                 Vector3 gAlong = Vector3.down * Gravity;
@@ -779,7 +780,7 @@ namespace ViR.Mini
                 if (vn < 0f)
                 {
                     if (vn < -0.8f) Play(clack, Mathf.Clamp01(-vn * 0.12f));
-                    b.vel -= nrm * vn * (1f + Restitution);
+                    b.vel -= nrm * vn * (1f + WallBounce);
                 }
             }
         }
