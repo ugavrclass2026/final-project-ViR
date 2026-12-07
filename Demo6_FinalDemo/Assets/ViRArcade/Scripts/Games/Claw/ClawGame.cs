@@ -84,6 +84,8 @@ namespace ViR.Claw
         int prizesWon;
         float freezeAt = -1f;
         bool physicsOn;
+        Matrix4x4 lastMachinePose;   // where the machine was last frame, to carry awake prizes along when it moves
+        bool haveMachinePose;
         readonly float[] rumbleUntil = new float[2];
         float ambienceWas = -1f;
         Transform shelf;
@@ -429,6 +431,9 @@ namespace ViR.Claw
                 if (rb == null || rb == won) continue;
                 if (!InCabinet(machine.InverseTransformPoint(rb.position))) Restock(rb); // never leave one lying about the arcade
                 rb.isKinematic = !on;
+                // Frozen prizes just ride along in the machine. Interpolation would keep pulling them back to where
+                // the physics last saw them, so it's only on while they simulate.
+                rb.interpolation = on ? RigidbodyInterpolation.Interpolate : RigidbodyInterpolation.None;
                 if (on) rb.WakeUp();
             }
         }
@@ -582,6 +587,35 @@ namespace ViR.Claw
             UpdateGantry();
             for (int h = 0; h < 2; h++)
                 if (rumbleUntil[h] > 0 && Time.time > rumbleUntil[h]) Rumble(h, 0f, 0f);
+        }
+
+        /// <summary>
+        /// You never move in the arcade: the world moves around you (Locomotion), and the machine with it. Physics
+        /// keeps awake prizes where they are in the room, so after any move this carries them along with the machine.
+        /// Runs after Update, when hops and rides have moved the world.
+        /// </summary>
+        void LateUpdate()
+        {
+            if (machine == null || !Application.isPlaying) return;
+            Matrix4x4 now = machine.localToWorldMatrix;
+            if (haveMachinePose && now != lastMachinePose)
+            {
+                Matrix4x4 delta = now * lastMachinePose.inverse;
+                Quaternion turn = delta.rotation;
+                foreach (var rb in prizes)
+                {
+                    if (rb == null || rb.isKinematic) continue;   // kinematic ones already follow their parent
+                    Vector3 pos = delta.MultiplyPoint3x4(rb.position);
+                    Quaternion rot = turn * rb.rotation;
+                    rb.position = pos;
+                    rb.rotation = rot;
+                    rb.transform.SetPositionAndRotation(pos, rot);
+                    rb.linearVelocity = turn * rb.linearVelocity;
+                    rb.angularVelocity = turn * rb.angularVelocity;
+                }
+            }
+            lastMachinePose = now;
+            haveMachinePose = true;
         }
 
         void Update()
