@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using ViR.Tower;
 
 namespace ViR.Claw
 {
@@ -9,11 +10,15 @@ namespace ViR.Claw
     /// its own tune starts. GRAB THE JOYSTICK (squeeze grip on the ball or the shaft) and lean it: the claw
     /// moves the way the stick leans. Press the big DROP button (or wait out the 25-second timer).
     ///
-    /// It's real physics: the prizes are rigid bodies that tumble and pile up; the claw drops until it
-    /// touches something, closes, and holds whatever's between its prongs with a joint whose strength
-    /// depends on how centred and how big the grab is (and a little arcade luck). Lifting and swinging to
-    /// the chute can break a weak grip. Anything that falls through the chute hole is yours: it comes out
-    /// of the prize door. Some prizes are accessory capsules: win one and you're wearing it.
+    /// It's real physics: the prizes are rigid bodies that rest in a pile (laid out so nothing starts
+    /// inside anything else). The claw drops with its prongs open until its palm or a prong lands on
+    /// something, then each prong closes until it touches the prize and stops there: it wraps round it.
+    /// Two or three prongs on a prize lift it; how centred and how deep the wrap is (and a little arcade
+    /// luck) decides whether it holds all the way or slips out on the way up. Anything that falls through
+    /// the chute hole is yours: it comes out of the prize door, glowing, and you can pick it up.
+    /// Capsules hold claw-only accessories (necklace, crown, cat ears, earrings, bow tie): put it on your
+    /// head and you're wearing it, and a little you on the MY PRIZES shelf shows off the new look.
+    /// Won plushies go up on that shelf when you play again.
     ///
     /// Local space = the prize-room root (the machine faces +Z; you stand at about z 0.75, facing -Z).
     /// </summary>
@@ -30,6 +35,11 @@ namespace ViR.Claw
         static readonly Vector3 Door = new Vector3(-0.5f, 0.3f, 0.62f), Tray = new Vector3(-0.5f, 0.24f, 0.74f);
         static readonly Vector3 StickPivot = new Vector3(0.2f, 1.03f, 0.74f);   // front-left, under your left hand
         const float StickLen = 0.17f;
+        // Prong angles (the upper segment's swing): open to drop, resting, and fully shut
+        const float OpenAng = 50f, RestAng = 30f, ShutAng = 8f, ProngSpeed = 70f;
+        static readonly Vector3 ShelfAt = new Vector3(0.98f, 0f, 0.32f);         // MY PRIZES, beside the machine on your left
+        /// <summary>Claw accessories you've won (one bit per AvatarAppearance.Accessory), saved.</summary>
+        public const string WonKey = "ViR.ClawWon";
 
         enum Phase { Idle, Ready, Move, Drop, Close, Rise, Carry, Release, Result }
         Phase phase = Phase.Idle;
@@ -42,27 +52,44 @@ namespace ViR.Claw
         Material stickIdle, stickHot;
         Rigidbody grabBody;
         readonly List<Transform> uppers = new List<Transform>();
+        readonly List<Transform> lowers = new List<Transform>();
+        readonly float[] prongAng = { RestAng, RestAng, RestAng };
+        readonly bool[] prongStop = new bool[3];
+        readonly Rigidbody[] prongHit = new Rigidbody[3];
+        readonly Collider[] overlaps = new Collider[24];
         readonly List<Rigidbody> prizes = new List<Rigidbody>();
+        readonly HashSet<Rigidbody> prizeSet = new HashSet<Rigidbody>();
+        /// <summary>Prizes the claw has picked up this go: only one of these dropping down the chute is a win.</summary>
+        readonly HashSet<Rigidbody> carried = new HashSet<Rigidbody>();
         readonly Dictionary<Rigidbody, AvatarAppearance.Accessory> capsules = new Dictionary<Rigidbody, AvatarAppearance.Accessory>();
         PokeButton startButton, dropButton;
         public PokeButton[] StartButtons => startButton != null ? new[] { startButton } : null;
-        TextMeshPro info, sign;
+        TextMeshPro info, sign, trayLabel, lookLabel;
+        GameObject trayGlow;
         AudioSource sfx, music, motor;
-        AudioClip coinClip, dropClip, upClip, winClip, loseClip, grabClip, clunkClip;
+        AudioClip coinClip, dropClip, upClip, winClip, loseClip, grabClip, clunkClip, popClip;
         ClawIdleMover idle;
         GameContext ctx;
         bool paused;
         int holder = -1;                 // hand on the stick, or -1
         Vector3 clawVel;
-        SpringJoint joint;
+        FixedJoint grip;
         Rigidbody held, won;
-        float wonAnim = -1f;
+        float slipAt = -1f;
+        float wonAnim = -1f, wonSince, wonFly = -1f;
+        bool wonBack;                    // the won prize is floating back into the tray (you let go of it)
         Vector3 wonFrom;
+        int wonHand = -1;                // hand holding the won prize, or -1
+        bool wonWorn;
         int prizesWon;
         float freezeAt = -1f;
         bool physicsOn;
         readonly float[] rumbleUntil = new float[2];
         float ambienceWas = -1f;
+        Transform shelf;
+        readonly List<Transform> shelfPrizes = new List<Transform>();
+        TowerMini me;
+        float showLookUntil = -1f;
 
         // ---------------------------------------------------------------- build
 
@@ -74,7 +101,8 @@ namespace ViR.Claw
             if (machine == null) { Debug.LogWarning("ViR: no claw machine in the prize room"); return; }
             claw = machine.Find("Claw");
             idle = claw.GetComponent<ClawIdleMover>();
-            foreach (var t in claw.GetComponentsInChildren<Transform>(true)) if (t.name == "Upper") uppers.Add(t);
+            foreach (var t in claw.GetComponentsInChildren<Transform>(true))
+                if (t.name == "Upper") { uppers.Add(t); lowers.Add(t.Find("Lower")); }
             foreach (var t in machine.GetComponentsInChildren<TextMeshPro>(true)) if (t.text == "PRIZE CLAW") sign = t;
             if (sign != null)
             {
@@ -128,6 +156,16 @@ namespace ViR.Claw
             stickTag.transform.localRotation = Quaternion.Euler(90, 180, 0);
 
             startButton = StartButton.Build(kit, deck, new Vector3(0, 0.05f, 0.02f), Quaternion.identity, Env, Palette.Mint, "START");
+            HowToPlay.AttachAt(kit, machine, deck, new Vector3(-0.35f, 0.037f, 0.04f), Quaternion.Euler(-90, 0, 0),
+                new Vector3(-1.05f, 1.55f, 0.75f), new Vector3(0, 0, 1.3f), Env, Palette.Pink, "PRIZE CLAW", () => new[]
+                {
+                    "Press START to drop in a coin",
+                    "Squeeze grip on the joystick and lean it to steer the claw (25 seconds)",
+                    "Press DROP when it's over a prize: the claw drops, closes and lifts",
+                    "Two or three prongs round a prize hold it best; centre it for a strong grip",
+                    "Only a prize the claw carries into the chute (front corner) is yours",
+                    "Capsules hold things to wear: lift one to your head to open it",
+                });
 
             // DROP: a big red arcade dome on a ring
             VisualKit.Primitive(PrimitiveType.Cylinder, deck, "DropBezel", new Vector3(-0.22f, 0.033f, 0), new Vector3(0.12f, 0.004f, 0.12f), chrome);
@@ -143,7 +181,16 @@ namespace ViR.Claw
             info = VisualKit.Text(machine, "", new Vector3(0, 0.88f, 0.896f), 0.032f, Palette.White, 0.76f, true, Palette.Pink);
             info.transform.localRotation = Quaternion.Euler(0, 180, 0);
 
-            SetProngs(30f);
+            // The prize door lights up when there's something in it for you
+            trayGlow = kit.Halo(machine, Tray + new Vector3(0, 0.08f, 0.02f), 0.55f, Palette.Mint, Env, 1.6f);
+            trayGlow.AddComponent<Pulse>().amount = 0.18f;
+            trayGlow.SetActive(false);
+            trayLabel = VisualKit.Text(machine, "GRAB YOUR PRIZE!", new Vector3(Door.x, Door.y + 0.26f, 0.68f), 0.04f, Palette.Mint, 0.5f, true, Palette.Mint);
+            trayLabel.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            trayLabel.gameObject.SetActive(false);
+            BuildShelf(dark, chrome);
+
+            SetProngs(RestAng);
             ShowAttract();
         }
 
@@ -168,6 +215,9 @@ namespace ViR.Claw
             loseClip = Mini.MiniAudio.Arp(new[] { 67, 63, 60, 55 }, 0.16f);
             grabClip = Mini.MiniAudio.Tone(64, 0.12f, 18f);
             clunkClip = Mini.MiniAudio.Bonk();
+            popClip = Mini.MiniAudio.Make("Pop", 0.5f, t =>
+                0.4f * Mathf.Sin(2 * Mathf.PI * (300f + 1600f * t) * t) * Mathf.Exp(-t * 25f) +
+                0.18f * Mathf.Sin(2 * Mathf.PI * Mini.MiniAudio.Midi(t < 0.12f ? 84 : t < 0.24f ? 88 : 91) * t) * Mathf.Exp(-(t % 0.12f) * 12f));
         }
 
         void Spatial(AudioSource s)
@@ -213,25 +263,88 @@ namespace ViR.Claw
             foreach (Transform t in machine)
             {
                 if (t.name != "Prize") continue;
-                var p = t.localPosition;
-                if (InHole(p, 0.08f)) p.x = HoleX + 0.12f;  // keep the chute corner clear
-                t.localPosition = p;
                 if (t.GetComponent<Collider>() == null) t.gameObject.AddComponent<BoxCollider>();
                 prizes.Add(MakeBody(t.gameObject, 0.25f));
             }
-            // Accessory capsules: win one and you're wearing it
-            var accs = new[] { AvatarAppearance.Accessory.headband, AvatarAppearance.Accessory.glasses, AvatarAppearance.Accessory.sunglasses,
-                               AvatarAppearance.Accessory.bow, AvatarAppearance.Accessory.partyhat };
-            var cols = new[] { Palette.Pink, Palette.Cyan, Palette.Lemon, Palette.Mint, Palette.Purple };
-            var rng = new System.Random(5);
+            // Accessory capsules: claw-only accessories you can't get anywhere else
+            var accs = new[] { AvatarAppearance.Accessory.necklace, AvatarAppearance.Accessory.crown, AvatarAppearance.Accessory.catears,
+                               AvatarAppearance.Accessory.earrings, AvatarAppearance.Accessory.bowtie };
+            var cols = new[] { Palette.Pink, Palette.Lemon, Palette.Purple, Palette.Cyan, Palette.Mint };
             for (int i = 0; i < accs.Length; i++)
             {
-                var pos = new Vector3(-0.4f + i * 0.2f + (float)rng.NextDouble() * 0.06f, FloorY + 0.056f, (float)rng.NextDouble() * 0.5f - 0.35f); // resting on the pit floor
-                var cap = BuildCapsule(accs[i], cols[i], pos);
+                var cap = BuildCapsule(accs[i], cols[i], Vector3.zero);
                 capsules[cap] = accs[i];
                 prizes.Add(cap);
             }
+            foreach (var rb in prizes) prizeSet.Add(rb);
+            LayOutPrizes();
             SetPhysics(false);
+        }
+
+        /// <summary>
+        /// Lay the prizes out in a resting pile, none of them inside another or in the floor: each one is set
+        /// down (upright, a random turn) on the lowest of a few spots, on top of whatever is already there.
+        /// Overlapping bodies are what made the pile explode and fly about when the physics woke up.
+        /// </summary>
+        void LayOutPrizes()
+        {
+            const float cell = 0.02f;
+            int nx = Mathf.CeilToInt(PitX * 2f / cell), nz = Mathf.CeilToInt(PitZ * 2f / cell);
+            var height = new float[nx, nz];
+            for (int i = 0; i < nx; i++) for (int k = 0; k < nz; k++) height[i, k] = FloorY;
+            var rng = new System.Random(7);
+            float R() => (float)rng.NextDouble();
+            var order = new List<Rigidbody>(prizes);
+            order.Sort((p, q) => Footprint(q).CompareTo(Footprint(p))); // big ones first
+            foreach (var rb in order)
+            {
+                var t = rb.transform;
+                t.localRotation = Quaternion.Euler(0, R() * 360f, 0);
+                t.localPosition = Vector3.zero;
+                var b = LocalBounds(t);
+                Vector3 off = b.center; // bounds centre relative to the pivot (at the origin)
+                float hx = b.extents.x + 0.008f, hz = b.extents.z + 0.008f;
+                float bestBase = float.MaxValue; Vector2 bestXZ = Vector2.zero;
+                for (int tries = 0; tries < 14; tries++)
+                {
+                    float x = Mathf.Lerp(-PitX + hx, PitX - hx, R()), z = Mathf.Lerp(-PitZ + hz, PitZ - hz, R());
+                    if (x - hx < HoleX + 0.04f && z + hz > HoleZ - 0.04f) continue; // keep the chute corner clear
+                    float baseY = FloorY;
+                    ForCells(x, z, hx, hz, (i, k) => baseY = Mathf.Max(baseY, height[i, k]));
+                    if (baseY < bestBase - 0.005f) { bestBase = baseY; bestXZ = new Vector2(x, z); }
+                }
+                if (bestBase == float.MaxValue) { bestBase = FloorY + 0.4f; bestXZ = new Vector2(0.2f, -0.2f); }
+                float top = bestBase + 0.003f + b.size.y;
+                t.localPosition = new Vector3(bestXZ.x - off.x, bestBase + 0.003f + b.extents.y - off.y, bestXZ.y - off.z);
+                ForCells(bestXZ.x, bestXZ.y, hx - 0.008f, hz - 0.008f, (i, k) => height[i, k] = top);
+            }
+
+            void ForCells(float x, float z, float hx, float hz, System.Action<int, int> f)
+            {
+                int i0 = Mathf.Clamp(Mathf.FloorToInt((x - hx + PitX) / cell), 0, nx - 1), i1 = Mathf.Clamp(Mathf.FloorToInt((x + hx + PitX) / cell), 0, nx - 1);
+                int k0 = Mathf.Clamp(Mathf.FloorToInt((z - hz + PitZ) / cell), 0, nz - 1), k1 = Mathf.Clamp(Mathf.FloorToInt((z + hz + PitZ) / cell), 0, nz - 1);
+                for (int i = i0; i <= i1; i++) for (int k = k0; k <= k1; k++) f(i, k);
+            }
+        }
+
+        float Footprint(Rigidbody rb) { var b = LocalBounds(rb.transform); return b.size.x * b.size.z; }
+
+        /// <summary>A prize's box in machine space (from its mesh or sphere, not the physics engine).</summary>
+        Bounds LocalBounds(Transform t)
+        {
+            var mf = t.GetComponent<MeshFilter>();
+            Bounds src;
+            if (mf != null && mf.sharedMesh != null) src = mf.sharedMesh.bounds;
+            else if (t.GetComponent<SphereCollider>() is SphereCollider sc) src = new Bounds(sc.center, Vector3.one * sc.radius * 2f);
+            else if (t.GetComponent<BoxCollider>() is BoxCollider bc) src = new Bounds(bc.center, bc.size);
+            else src = new Bounds(Vector3.zero, Vector3.one * 0.1f);
+            var b = new Bounds(machine.InverseTransformPoint(t.TransformPoint(src.min)), Vector3.zero);
+            for (int i = 0; i < 8; i++)
+            {
+                var c = new Vector3((i & 1) == 0 ? src.min.x : src.max.x, (i & 2) == 0 ? src.min.y : src.max.y, (i & 4) == 0 ? src.min.z : src.max.z);
+                b.Encapsulate(machine.InverseTransformPoint(t.TransformPoint(c)));
+            }
+            return b;
         }
 
         Rigidbody MakeBody(GameObject go, float mass)
@@ -243,28 +356,69 @@ namespace ViR.Claw
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             rb.sleepThreshold = 0.02f;
+            rb.maxDepenetrationVelocity = 0.25f; // if two ever do overlap, they ease apart instead of flying off
             var col = go.GetComponent<Collider>();
             if (col != null) col.material = new PhysicsMaterial("Plush") { dynamicFriction = 0.8f, staticFriction = 0.9f, bounciness = 0.05f };
             return rb;
         }
 
-        /// <summary>A gacha capsule: a coloured bottom half, a clear top half and the accessory's name inside.</summary>
+        /// <summary>A gacha capsule: a coloured bottom half, a clear top half, and a little model of the accessory inside.</summary>
         Rigidbody BuildCapsule(AvatarAppearance.Accessory acc, Color col, Vector3 pos)
         {
-            const float r = 0.055f;
+            const float r = 0.06f;
             var go = new GameObject("Capsule_" + acc);
             go.transform.SetParent(machine, false);
             go.transform.localPosition = pos;
-            VisualKit.Primitive(PrimitiveType.Sphere, go.transform, "Shell", Vector3.zero, Vector3.one * r * 2f, kit.Glass(Palette.WithAlpha(Color.white, 0.25f), col, Env, 1.2f));
+            VisualKit.Primitive(PrimitiveType.Sphere, go.transform, "Shell", Vector3.zero, Vector3.one * r * 2f, kit.Glass(Palette.WithAlpha(Color.white, 0.18f), col, Env, 1.2f));
             VisualKit.Primitive(PrimitiveType.Sphere, go.transform, "Bottom", new Vector3(0, -r * 0.35f, 0), new Vector3(r * 1.96f, r * 1.3f, r * 1.96f), kit.Surface(col, col * 0.35f, Env, 0.9f, Color.white));
             VisualKit.Primitive(PrimitiveType.Cylinder, go.transform, "Band", Vector3.zero, new Vector3(r * 2.04f, 0.004f, r * 2.04f), kit.Neon(Palette.White, Env, 1f));
-            var label = VisualKit.Text(go.transform, acc.ToString().ToUpper(), new Vector3(0, r * 0.25f, r * 0.75f), 0.014f, Palette.White, 0.12f, true, col);
+            var model = Photobooth.DisplayModel(kit, acc, Env);
+            model.SetParent(go.transform, false);
+            model.localPosition = new Vector3(0, r * 0.3f, 0);
+            model.localScale *= 0.45f;
+            var label = VisualKit.Text(go.transform, Name(acc), new Vector3(0, -r * 0.45f, r * 1.0f), 0.013f, Palette.White, 0.12f, true, col);
             label.transform.localRotation = Quaternion.Euler(0, 180, 0);
             go.AddComponent<SphereCollider>().radius = r;
             return MakeBody(go, 0.12f);
         }
 
+        static string Name(AvatarAppearance.Accessory acc) => acc switch
+        {
+            AvatarAppearance.Accessory.catears => "CAT EARS",
+            AvatarAppearance.Accessory.bowtie => "BOW TIE",
+            _ => acc.ToString().ToUpper(),
+        };
+
+        /// <summary>MY PRIZES: a little display shelf beside the machine for what you've won, with a tiny you on top.</summary>
+        void BuildShelf(Material dark, Material chrome)
+        {
+            shelf = VisualKit.Group(machine, "MyPrizes", ShelfAt);
+            var wood = kit.Surface(new Color(0.12f, 0.06f, 0.2f), Color.black, Env, 0.8f, Palette.Pink);
+            VisualKit.Box(shelf, "Back", new Vector3(0, 0.75f, -0.17f), new Vector3(0.38f, 1.5f, 0.03f), wood);
+            foreach (float sx in new[] { -0.18f, 0.18f })
+                VisualKit.Box(shelf, "Side", new Vector3(sx, 0.75f, 0), new Vector3(0.02f, 1.5f, 0.36f), wood);
+            foreach (float y in new[] { 0.02f, 0.5f, 0.95f, 1.42f })
+            {
+                VisualKit.Box(shelf, "Plank", new Vector3(0, y, 0), new Vector3(0.36f, 0.025f, 0.36f), wood);
+                kit.NeonTube(shelf, new Vector3(-0.18f, y + 0.015f, 0.18f), new Vector3(0.18f, y + 0.015f, 0.18f), Palette.Mint, Env, 0.006f, halo: false);
+            }
+            var title = VisualKit.Text(shelf, "MY PRIZES", new Vector3(0, 1.385f, 0.185f), 0.032f, Palette.Mint, 0.34f, true, Palette.Mint);
+            title.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            // A tiny you on top, wearing whatever you've got on (it cheers when you win something new)
+            if (AvatarRig.Available)
+            {
+                me = new TowerMini(kit, shelf, "MiniMe", 0.42f, Env);
+                me.Pose(new Vector3(0, 1.435f, 0), 0f, MiniPose.Idle, 0f, 0f);
+            }
+            lookLabel = VisualKit.Text(shelf, "NEW LOOK!", new Vector3(0, 1.95f, 0.05f), 0.045f, Palette.Lemon, 0.4f, true, Palette.Warm);
+            lookLabel.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            lookLabel.gameObject.SetActive(false);
+        }
+
         static bool InHole(Vector3 p, float margin = 0f) => p.x < HoleX + margin && p.z > HoleZ - margin;
+        /// <summary>Inside the glass, above the pit floor (or down the chute).</summary>
+        static bool InCabinet(Vector3 p) => Mathf.Abs(p.x) < PitX + 0.04f && Mathf.Abs(p.z) < PitZ + 0.04f && p.y < GlassTop + 0.06f
+                                            && (p.y > FloorY - 0.06f || (InHole(p, 0.03f) && p.y > 0.3f));
 
         /// <summary>Prizes only simulate while the machine is in use (and a moment after): otherwise they're frozen.</summary>
         void SetPhysics(bool on)
@@ -273,6 +427,7 @@ namespace ViR.Claw
             foreach (var rb in prizes)
             {
                 if (rb == null || rb == won) continue;
+                if (!InCabinet(machine.InverseTransformPoint(rb.position))) Restock(rb); // never leave one lying about the arcade
                 rb.isKinematic = !on;
                 if (on) rb.WakeUp();
             }
@@ -287,6 +442,7 @@ namespace ViR.Claw
             paused = false;
             if (idle != null) idle.enabled = false;
             clawVel = Vector3.zero;
+            me?.SetLook(avatars?.Local?.Export() ?? "");
             if (ctx.environment != null && ctx.environment.ambience != null)
             {
                 ambienceWas = ctx.environment.ambienceVolume;
@@ -304,7 +460,9 @@ namespace ViR.Claw
             if (ctx == null || paused) return;
             if (phase != Phase.Ready && phase != Phase.Result) return;
             ReturnWonPrize();
+            carried.Clear();
             SetPhysics(true);
+            slipAt = -1f;
             freezeAt = -1f;
             sfx.PlayOneShot(coinClip, 0.6f);
             if (!music.isPlaying) music.Play();
@@ -318,7 +476,9 @@ namespace ViR.Claw
             Release();
             holder = -1;
             stick.localRotation = Quaternion.identity;
-            SetProngs(30f);
+            SetProngs(RestAng);
+            if (won != null && wonHand >= 0) { wonHand = -1; wonAnim = 1f; } // put it back in the tray
+            if (won != null && capsules.ContainsKey(won) && !wonWorn) WearWon(); // don't walk off without it
             music.Stop();
             motor.volume = 0f;
             if (idle != null) { claw.localPosition = new Vector3(0, TopY, 0); idle.enabled = true; }
@@ -358,32 +518,53 @@ namespace ViR.Claw
                     if (timeLeft <= 0f) DoDrop();
                     break;
                 case Phase.Drop:
-                    SetProngs(Mathf.Lerp(30f, 50f, phaseTime / 0.3f));
+                    SetProngs(Mathf.Lerp(RestAng, OpenAng, Mathf.Clamp01(phaseTime / 0.3f)));
                     want = Vector3.down * 0.3f;
-                    // Stop on whatever the prongs touch (a prize, or the floor)
-                    if (phaseTime > 0.2f && (Touching() || p.y - TipBelow < FloorY + 0.03f)) { clawVel = Vector3.zero; Go(Phase.Close); }
+                    // Stop when the palm sits on a prize, a prong lands on one, or the prongs reach the floor
+                    if (phaseTime > 0.3f && (PalmOnPrize() || TipOnPrize() || LowestTip() < FloorY + 0.012f))
+                    {
+                        clawVel = Vector3.zero;
+                        for (int i = 0; i < 3; i++) { prongStop[i] = false; prongHit[i] = null; }
+                        Go(Phase.Close);
+                    }
                     break;
                 case Phase.Close:
-                    SetProngs(Mathf.Lerp(50f, 14f, phaseTime / 0.6f));
-                    if (phaseTime >= 0.6f) { TryGrab(); sfx.PlayOneShot(upClip, 0.4f); Go(Phase.Rise); }
+                {
+                    // Each prong swings in until it touches a prize, and stays there: wrapped round it
+                    bool done = true;
+                    for (int i = 0; i < uppers.Count; i++)
+                    {
+                        if (prongStop[i]) continue;
+                        prongAng[i] = Mathf.Max(ShutAng, prongAng[i] - ProngSpeed * dt);
+                        ApplyProng(i);
+                        var hit = ProngTouch(i);
+                        if (hit != null) { prongHit[i] = hit; prongStop[i] = true; prongAng[i] += 1.5f; ApplyProng(i); }
+                        else if (prongAng[i] <= ShutAng) prongStop[i] = true;
+                        done &= prongStop[i];
+                    }
+                    if (done || phaseTime >= 1.1f) { TryGrab(); sfx.PlayOneShot(upClip, 0.4f); Go(Phase.Rise); }
                     break;
+                }
                 case Phase.Rise:
                     want = Vector3.up * 0.28f;
+                    CheckSlip();
                     if (p.y >= TopY) { p.y = TopY; clawVel.y = 0f; Go(Phase.Carry); }
                     break;
                 case Phase.Carry:
                     Vector3 to = new Vector3(Chute.x - p.x, 0, Chute.z - p.z);
                     want = to.normalized * Mathf.Min(ClawSpeed, to.magnitude * 2f);
+                    CheckSlip();
                     if (to.magnitude < 0.005f) { clawVel = Vector3.zero; Go(Phase.Release); }
                     break;
                 case Phase.Release:
-                    SetProngs(Mathf.Lerp(14f, 42f, phaseTime / 0.3f));
+                    for (int i = 0; i < uppers.Count; i++) { prongAng[i] = Mathf.MoveTowards(prongAng[i], OpenAng, 110f * dt); ApplyProng(i); }
                     if (phaseTime > 0.15f) Release();
                     if (phaseTime > 2.2f) Finish();
                     break;
                 case Phase.Result:
-                    SetProngs(Mathf.MoveTowards(uppers.Count > 0 ? uppers[0].localEulerAngles.z : 30f, 30f, 40f * dt));
-                    info.text = "Press START to play again";
+                    for (int i = 0; i < uppers.Count; i++) { prongAng[i] = Mathf.MoveTowards(prongAng[i], RestAng, 40f * dt); ApplyProng(i); }
+                    info.text = won != null && !wonWorn && wonHand < 0 ? (capsules.ContainsKey(won) ? "Grab your prize and put it on your head!" : "Grab your prize from the prize door!")
+                        : "Press START to play again";
                     break;
             }
 
@@ -398,8 +579,6 @@ namespace ViR.Claw
             motor.pitch = clawVel.y > 0.02f ? 1.15f : clawVel.y < -0.02f ? 0.85f : 1f;
             if (!motor.isPlaying && motor.volume > 0f) motor.Play();
 
-            // A held prize that slipped (the joint broke)
-            if (held != null && joint == null) { sfx.PlayOneShot(loseClip, 0.35f); held = null; }
             UpdateGantry();
             for (int h = 0; h < 2; h++)
                 if (rumbleUntil[h] > 0 && Time.time > rumbleUntil[h]) Rumble(h, 0f, 0f);
@@ -409,16 +588,20 @@ namespace ViR.Claw
         {
             if (machine == null) return;
             if (!Application.isPlaying) return;
-            // Prizes that fall through the chute hole are won (even one you knocked in)
+            // A prize the claw carried that drops down the chute is won. One that only tumbled in (nudged off the
+            // pile) goes back in the pit, and anything that's got out of the cabinet is put straight back inside.
             if (physicsOn)
                 foreach (var rb in prizes)
                 {
                     if (rb == null || rb == won || rb.isKinematic) continue;
                     Vector3 lp = machine.InverseTransformPoint(rb.position);
-                    if (lp.y < FloorY - 0.12f && InHole(lp)) Captured(rb);
-                    else if (lp.y < 0.3f) Restock(rb); // fell out somewhere it shouldn't: put it back
+                    bool inChute = lp.x < HoleX + 0.03f && lp.x > -PitX - 0.03f && lp.z > HoleZ - 0.03f && lp.z < PitZ + 0.03f;
+                    if (lp.y < FloorY - 0.12f && inChute) { if (carried.Contains(rb) && ctx != null) Captured(rb); else Restock(rb); }
+                    else if (!InCabinet(lp)) Restock(rb);
                 }
             if (won != null && wonAnim >= 0f) AnimateWon();
+            else if (won != null) HandleWon();
+            UpdateLook();
             if (freezeAt > 0f && Time.time > freezeAt && ctx == null) { SetPhysics(false); freezeAt = -1f; }
             if (ctx == null && railX != null) UpdateGantry();
         }
@@ -493,64 +676,116 @@ namespace ViR.Claw
             Go(Phase.Drop);
         }
 
-        bool Touching() => Physics.CheckSphere(grabPoint.position, 0.05f, ~0, QueryTriggerInteraction.Ignore);
+        // ---------------------------------------------------------------- prongs
+
+        void ApplyProng(int i) { if (i < uppers.Count) uppers[i].localRotation = Quaternion.Euler(0, 0, prongAng[i]); }
+
+        void SetProngs(float angle)
+        {
+            for (int i = 0; i < uppers.Count; i++) { prongAng[i] = angle; ApplyProng(i); }
+        }
+
+        Vector3 Tip(int i) => lowers[i] != null ? lowers[i].TransformPoint(new Vector3(0, -0.07f, 0)) : uppers[i].position;
+
+        float LowestTip()
+        {
+            float y = float.MaxValue;
+            for (int i = 0; i < lowers.Count; i++) y = Mathf.Min(y, machine.InverseTransformPoint(Tip(i)).y);
+            return y;
+        }
+
+        /// <summary>A prize (a moving one) touching this sphere, or null.</summary>
+        Rigidbody PrizeAt(Vector3 world, float r)
+        {
+            int n = Physics.OverlapSphereNonAlloc(world, r, overlaps, ~0, QueryTriggerInteraction.Ignore);
+            for (int k = 0; k < n; k++)
+            {
+                var rb = overlaps[k].attachedRigidbody;
+                if (rb != null && !rb.isKinematic && prizeSet.Contains(rb)) return rb;
+            }
+            return null;
+        }
+
+        bool PalmOnPrize() => PrizeAt(claw.TransformPoint(new Vector3(0, -0.36f, 0)), 0.035f) != null;
+
+        bool TipOnPrize()
+        {
+            for (int i = 0; i < lowers.Count; i++) if (PrizeAt(Tip(i), 0.012f) != null) return true;
+            return false;
+        }
+
+        /// <summary>What this prong's tip or inside edge is touching.</summary>
+        Rigidbody ProngTouch(int i)
+        {
+            if (lowers[i] == null) return null;
+            return PrizeAt(Tip(i), 0.014f) ?? PrizeAt(lowers[i].TransformPoint(new Vector3(0, -0.035f, 0)), 0.013f) ?? PrizeAt(lowers[i].position, 0.012f);
+        }
 
         /// <summary>
-        /// The prongs have closed: whatever is between them hangs from the claw on a spring joint. How hard it
-        /// holds depends on how centred the grab is and how big the prize is, times a little arcade luck.
+        /// The prongs have closed round something. A prize touched by two or three prongs is lifted just where it
+        /// is (it doesn't jump to the claw). How well it's held: how many prongs, how centred, and whether the
+        /// tips got under its middle, times a little arcade luck. A weak grip slips out on the way up.
         /// </summary>
         void TryGrab()
         {
             Rigidbody best = null;
-            float bestD = 0.11f;
-            foreach (var col in Physics.OverlapSphere(grabPoint.position, 0.11f, ~0, QueryTriggerInteraction.Ignore))
+            int bestN = 0;
+            for (int i = 0; i < 3; i++)
             {
-                var rb = col.attachedRigidbody;
-                if (rb == null || rb.isKinematic || !prizes.Contains(rb)) continue;
-                Vector3 c = col.bounds.center - grabPoint.position; c.y = 0;
-                if (c.magnitude < bestD) { bestD = c.magnitude; best = rb; }
+                var rb = prongHit[i];
+                if (rb == null) continue;
+                int n = 0;
+                for (int k = 0; k < 3; k++) if (prongHit[k] == rb) n++;
+                if (n > bestN) { bestN = n; best = rb; }
             }
-            if (best == null) { sfx.PlayOneShot(clunkClip, 0.3f); return; }
+            if (best == null || bestN < 2) { sfx.PlayOneShot(clunkClip, 0.3f); return; }
 
             var bounds = best.GetComponent<Collider>().bounds;
-            float size = Mathf.Max(bounds.size.x, bounds.size.z);
-            float centred = 1f - bestD / 0.11f;
-            float fit = size < 0.06f ? 0.6f : size > 0.24f ? 0.45f : 1f;
-            float luck = Random.Range(0.8f, 1.2f);
-            float strength = Mathf.Clamp01(centred * fit) * luck;
-            float weight = best.mass * Physics.gravity.magnitude;
+            Vector3 c = machine.InverseTransformPoint(bounds.center), axis = machine.InverseTransformPoint(grabPoint.position);
+            float off = new Vector2(c.x - axis.x, c.z - axis.z).magnitude;
+            float tips = 0f;
+            for (int i = 0; i < lowers.Count; i++) tips += machine.InverseTransformPoint(Tip(i)).y / lowers.Count;
+            float cradle = Mathf.Clamp01((c.y - tips) / Mathf.Max(0.02f, bounds.extents.y) * 0.5f + 0.5f); // tips under its middle
+            float centred = Mathf.Clamp01(1f - off / 0.09f);
+            float strength = bestN / 3f * (0.4f + 0.6f * centred) * (0.35f + 0.65f * cradle) * Random.Range(0.8f, 1.25f);
 
-            joint = best.gameObject.AddComponent<SpringJoint>();
-            joint.connectedBody = grabBody;
-            joint.autoConfigureConnectedAnchor = false;
-            joint.anchor = best.transform.InverseTransformPoint(new Vector3(bounds.center.x, bounds.max.y - 0.01f, bounds.center.z));
-            joint.connectedAnchor = Vector3.zero;
-            joint.spring = 900f * best.mass;
-            joint.damper = 18f * best.mass;
-            joint.maxDistance = 0.015f;
-            joint.breakForce = weight * (1.05f + 2.6f * strength);
-            joint.breakTorque = Mathf.Infinity;
-            joint.enableCollision = false;
+            grip = best.gameObject.AddComponent<FixedJoint>();
+            grip.connectedBody = grabBody;
+            grip.enableCollision = false;
             held = best;
-            SetProngs(24f);
+            carried.Add(best);
+            best.WakeUp();
+            // A good wrap holds all the way; a fair one slips near the top; a poor one slips straight away
+            slipAt = strength >= 0.5f ? -1f : Time.time + (strength >= 0.28f ? Random.Range(1.4f, 2.8f) : Random.Range(0.3f, 0.9f));
             sfx.PlayOneShot(grabClip, 0.5f);
+        }
+
+        void CheckSlip()
+        {
+            if (grip == null || slipAt < 0f || Time.time < slipAt) return;
+            // The prongs give a little and it slides out
+            for (int i = 0; i < uppers.Count; i++) { prongAng[i] = Mathf.Min(OpenAng, prongAng[i] + 9f); ApplyProng(i); }
+            Release();
+            sfx.PlayOneShot(loseClip, 0.35f);
         }
 
         void Release()
         {
-            if (joint != null) Destroy(joint);
-            joint = null;
+            if (grip != null) Destroy(grip);
+            grip = null;
             held = null;
+            slipAt = -1f;
         }
 
         void Captured(Rigidbody rb)
         {
-            if (joint != null && held == rb) Release();
+            if (held == rb) Release();
             if (won != null && won != rb) ReturnWonPrize(); // only one prize in the tray at a time
             won = rb;
             rb.isKinematic = true;
             wonFrom = machine.InverseTransformPoint(rb.position);
             wonAnim = 0f;
+            wonBack = false;
             sfx.PlayOneShot(clunkClip, 0.5f);
         }
 
@@ -560,9 +795,10 @@ namespace ViR.Claw
             wonAnim += Time.deltaTime;
             float u = Mathf.Clamp01(wonAnim / 0.8f);
             Vector3 bottom = new Vector3(Chute.x, Door.y, Chute.z);
-            Vector3 p = u < 0.6f ? Vector3.Lerp(wonFrom, bottom, (u / 0.6f) * (u / 0.6f)) : Vector3.Lerp(bottom, Tray, (u - 0.6f) / 0.4f);
+            Vector3 p = wonBack ? Vector3.Lerp(wonFrom, Tray, Mathf.SmoothStep(0f, 1f, u))
+                : u < 0.6f ? Vector3.Lerp(wonFrom, bottom, (u / 0.6f) * (u / 0.6f)) : Vector3.Lerp(bottom, Tray, (u - 0.6f) / 0.4f);
             won.transform.localPosition = p;
-            if (u >= 1f) wonAnim = -1f;
+            if (u >= 1f) { wonAnim = -1f; wonBack = false; }
         }
 
         void Finish()
@@ -572,13 +808,9 @@ namespace ViR.Claw
             {
                 prizesWon++;
                 sfx.PlayOneShot(winClip, 0.8f);
-                string what = "A PRIZE";
-                if (capsules.TryGetValue(won, out var acc))
-                {
-                    what = acc.ToString().ToUpper();
-                    avatars?.ChangeLook(a => a.Wear(acc, true)); // you're wearing it now
-                }
-                if (sign != null) sign.text = "YOU WON " + what + "!";
+                wonSince = Time.time;
+                wonWorn = false;
+                if (sign != null) sign.text = capsules.TryGetValue(won, out var acc) ? "YOU WON " + ArticleFor(acc) + Name(acc) + "!" : "YOU WON A PRIZE!";
                 for (int h = 0; h < 2; h++) Rumble(h, 0.8f, 0.25f);
             }
             else
@@ -589,29 +821,152 @@ namespace ViR.Claw
             Go(Phase.Result);
         }
 
+        static string ArticleFor(AvatarAppearance.Accessory acc) =>
+            acc == AvatarAppearance.Accessory.catears || acc == AvatarAppearance.Accessory.earrings ? "" : "A ";
+
+        /// <summary>
+        /// The won prize sits glowing in the prize door. Squeeze grip on it to pick it up; let go and it goes
+        /// back. A capsule you bring up to your head pops open and you're wearing what was inside (if you leave
+        /// it, it flies onto your head by itself after a while).
+        /// </summary>
+        void HandleWon()
+        {
+            bool waiting = !wonWorn && wonHand < 0 && wonFly < 0f;
+            if (trayGlow.activeSelf != waiting) trayGlow.SetActive(waiting);
+            if (trayLabel.gameObject.activeSelf != waiting) trayLabel.gameObject.SetActive(waiting);
+            if (wonWorn) return;
+            bool capsule = capsules.TryGetValue(won, out var acc);
+            var cam = Camera.main;
+            if (wonFly >= 0f)
+            {
+                // Flying up onto your head
+                wonFly += Time.deltaTime / 0.9f;
+                if (cam != null) won.transform.position = Vector3.Lerp(won.transform.position, cam.transform.position + cam.transform.up * 0.12f, Mathf.Clamp01(wonFly));
+                if (wonFly >= 1f) WearWon();
+                return;
+            }
+            var ht = HandTracking.Instance;
+            if (wonHand < 0 && ht != null)
+            {
+                for (int h = 0; h < 2; h++)
+                {
+                    var s = ht.Get((HandSide)h);
+                    if (s.tracked && s.grip > 0.6f && Vector3.Distance(s.palm, won.position) < 0.16f)
+                    {
+                        wonHand = h;
+                        sfx.PlayOneShot(grabClip, 0.5f);
+                        Rumble(h, 0.6f, 0.08f);
+                        break;
+                    }
+                }
+            }
+            if (wonHand >= 0 && ht != null)
+            {
+                var s = ht.Get((HandSide)wonHand);
+                if (!s.tracked || s.grip < 0.3f)
+                {
+                    // Let go: back to the tray
+                    wonHand = -1;
+                    wonFrom = machine.InverseTransformPoint(won.transform.position);
+                    wonBack = true;
+                    wonAnim = 0f;
+                    return;
+                }
+                won.transform.position = s.palm;
+                won.transform.rotation = Quaternion.Slerp(won.transform.rotation, Quaternion.LookRotation(cam != null ? cam.transform.position - s.palm : Vector3.forward), Time.deltaTime * 6f);
+                if (capsule && cam != null && Vector3.Distance(s.palm, cam.transform.position) < 0.26f) WearWon();
+                return;
+            }
+            if (capsule && Time.time - wonSince > 12f && cam != null) { wonFly = 0f; sfx.PlayOneShot(upClip, 0.5f); }
+        }
+
+        /// <summary>Pop: the capsule's accessory goes on you, and the tiny you on the shelf shows it off.</summary>
+        void WearWon()
+        {
+            if (won == null || !capsules.TryGetValue(won, out var acc)) return;
+            wonWorn = true;
+            wonFly = -1f;
+            wonHand = -1;
+            avatars?.ChangeLook(a => a.Wear(acc, true));
+            PlayerPrefs.SetInt(WonKey, PlayerPrefs.GetInt(WonKey, 0) | (1 << (int)acc));
+            PlayerPrefs.Save();
+            won.gameObject.SetActive(false);
+            trayGlow.SetActive(false);
+            trayLabel.gameObject.SetActive(false);
+            sfx.PlayOneShot(popClip, 0.8f);
+            if (sign != null) sign.text = "LOOKING GOOD!";
+            if (info != null) info.text = "You're wearing the " + Name(acc).ToLower() + "  ·  see it on the shelf";
+            for (int h = 0; h < 2; h++) Rumble(h, 0.5f, 0.15f);
+            me?.SetLook(avatars?.Local?.Export() ?? "");
+            showLookUntil = Time.time + 10f;
+        }
+
+        /// <summary>The tiny you idles on the shelf, and cheers and turns about for a while after a new look.</summary>
+        void UpdateLook()
+        {
+            if (me == null) return;
+            bool cheer = Time.time < showLookUntil;
+            float t = Time.time;
+            me.Pose(new Vector3(0, 1.435f, 0), cheer ? Mathf.Sin(t * 1.3f) * 70f : Mathf.Sin(t * 0.4f) * 20f, cheer ? MiniPose.Cheer : MiniPose.Idle, 0f, t);
+            if (lookLabel.gameObject.activeSelf != cheer) lookLabel.gameObject.SetActive(cheer);
+        }
+
+        /// <summary>A copy of a won plushie goes up on the MY PRIZES shelf (six spots; the oldest makes room).</summary>
+        void AddToShelf(Rigidbody rb)
+        {
+            var copy = Instantiate(rb.gameObject, shelf).transform;
+            foreach (var j in copy.GetComponentsInChildren<Joint>()) Destroy(j);
+            foreach (var r in copy.GetComponentsInChildren<Rigidbody>()) Destroy(r);
+            foreach (var c in copy.GetComponentsInChildren<Collider>()) Destroy(c);
+            copy.name = "Won_" + rb.name;
+            var b = LocalBounds(rb.transform);
+            float fit = Mathf.Min(1f, 0.2f / Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)));
+            copy.localScale = rb.transform.localScale * fit;
+            copy.localRotation = Quaternion.Euler(0, 180f + Random.Range(-20f, 20f), 0);
+            if (shelfPrizes.Count >= 6) { Destroy(shelfPrizes[0].gameObject); shelfPrizes.RemoveAt(0); }
+            shelfPrizes.Add(copy);
+            for (int i = 0; i < shelfPrizes.Count; i++)
+            {
+                var t = shelfPrizes[i];
+                float y = new[] { 0.035f, 0.515f, 0.965f }[i / 2];
+                t.localPosition = new Vector3(i % 2 == 0 ? -0.08f : 0.08f, y, 0.02f);
+                // sit it on the plank: lift by how far its bottom hangs below the pivot
+                var lb = new Bounds(t.position, Vector3.zero);
+                foreach (var r in t.GetComponentsInChildren<Renderer>()) lb.Encapsulate(r.bounds);
+                t.position += Vector3.up * (shelf.TransformPoint(new Vector3(0, y, 0)).y - lb.min.y + 0.002f);
+            }
+        }
+
         /// <summary>Back into the pit, dropped in from above.</summary>
         void Restock(Rigidbody rb)
         {
             if (rb == null) return;
             rb.isKinematic = false;
-            rb.transform.localPosition = new Vector3(Random.Range(-0.4f, 0.5f), FloorY + 0.5f, Random.Range(-0.45f, 0.1f));
-            rb.transform.localRotation = Random.rotation;
+            // Dropped back in from up by the lid, somewhere clear of the chute corner
+            rb.transform.localPosition = new Vector3(Random.Range(-0.2f, 0.5f), FloorY + 0.6f, Random.Range(-0.4f, 0.1f));
+            rb.transform.localRotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
             rb.linearVelocity = rb.angularVelocity = Vector3.zero;
             if (!physicsOn) rb.isKinematic = true;
         }
 
+        /// <summary>
+        /// Playing again: a plushie you won goes up on your shelf (and a fresh one drops into the pit); a capsule
+        /// you never opened goes on you first. Then it's restocked from the top.
+        /// </summary>
         void ReturnWonPrize()
         {
             if (won == null) return;
             var w = won;
+            if (capsules.ContainsKey(w)) { if (!wonWorn) WearWon(); }
+            else AddToShelf(w);
             won = null;
             wonAnim = -1f;
+            wonHand = -1;
+            wonFly = -1f;
+            trayGlow.SetActive(false);
+            trayLabel.gameObject.SetActive(false);
+            w.gameObject.SetActive(true);
             Restock(w);
-        }
-
-        void SetProngs(float angle)
-        {
-            foreach (var u in uppers) u.localRotation = Quaternion.Euler(0, 0, angle);
         }
 
         void UpdateGantry()
@@ -652,7 +1007,7 @@ namespace ViR.Claw
             if (idle != null) idle.enabled = false;
             var target = prizes.Count > 0 ? prizes[prizes.Count / 2].transform.localPosition : Vector3.zero;
             claw.localPosition = new Vector3(target.x, 1.85f, target.z);
-            SetProngs(45f);
+            SetProngs(OpenAng);
             stick.localRotation = Quaternion.Euler(-18f, 0, 14f);
             info.text = "Press DROP when you're lined up  ·  14";
             UpdateGantry();

@@ -170,9 +170,19 @@ namespace ViR.Zorb
 
             // Start / exit pads on the rim in front of you
             var console = VisualKit.Group(root, "Console", new Vector3(0, H + 0.01f, R + 0.06f), Quaternion.Euler(28, 0, 0));
-            VisualKit.Box(console, "Panel", Vector3.zero, new Vector3(0.42f, 0.02f, 0.1f), dark);
+            VisualKit.Box(console, "Panel", Vector3.zero, new Vector3(interactive ? 0.6f : 0.42f, 0.02f, 0.1f), dark);
             v.startButton = Pad(kit, console, "START", new Vector3(-0.1f, 0.015f, 0), Palette.Mint, env);
             v.exitButton = Pad(kit, console, "EXIT", new Vector3(0.1f, 0.015f, 0), Palette.Warm, env);
+            if (interactive)
+                HowToPlay.AttachAt(kit, root, console, new Vector3(0.23f, 0.017f, 0), Quaternion.Euler(-90, 0, 0),
+                    new Vector3(R + 0.45f, 1.5f, 0.25f), new Vector3(0, 0, R + 0.6f), env, a, "ZAP-A-ZORB", () => new[]
+                    {
+                        "Grab the mallet, then touch START",
+                        "Zorbs pop up out of the portals: swing DOWN on them before they duck away",
+                        "Hit them fast, one after another, for a combo multiplier",
+                        "Bubbles take two hits; zippy ones are quick; gold ones give bonus time",
+                        "Don't hit the bombs! They cost points and break your combo",
+                    });
 
             v.goo = kit.Burst(root, "Goo", ZorbGreen, Palette.Mint);
             var m = v.goo.main;

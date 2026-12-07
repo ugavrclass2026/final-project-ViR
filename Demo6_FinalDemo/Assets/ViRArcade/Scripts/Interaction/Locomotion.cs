@@ -25,6 +25,10 @@ namespace ViR
 
         /// <summary>Movement input is on (the arcade lobby).</summary>
         public bool InputEnabled { get; set; }
+        /// <summary>Marching on the balance board walks you (the arcade, not games: there the board is the game's).</summary>
+        public bool BoardWalkEnabled { get; set; }
+        /// <summary>Walking pace when marching on the board (steps per second scale it a little).</summary>
+        public const float BoardWalkSpeed = 0.75f;
         /// <summary>The world moved because of this player (to share with a friend).</summary>
         public event Action<Pose> WorldMoved;
         public bool Moving => animating || walkVel.sqrMagnitude > 0.01f;
@@ -115,6 +119,23 @@ namespace ViR
         /// <summary>Instantly (editor previews, joining a friend).</summary>
         public void SetWorldImmediate(Pose p) { StopAnim(); SetWorld(p, false); }
 
+        /// <summary>Raise or lower the arcade under you (the view from above sinks it far below; 0 = normal).</summary>
+        public void SetHeight(float y) => world.localPosition = new Vector3(world.localPosition.x, y, world.localPosition.z);
+        public float Height => world.localPosition.y;
+
+        /// <summary>Glide the world to a pose (origin space), turning about your head, with the comfort fade.</summary>
+        public void GlideTo(Pose worldPose, float seconds)
+        {
+            StopAnim();
+            if (cam == null) cam = Camera.main;
+            if (cam == null || seconds <= 0f) { SetWorld(worldPose, false); return; }
+            anim = StartCoroutine(Animate(worldPose, seconds));
+        }
+
+        /// <summary>Where your head is over the floor, and the way you face (origin space).</summary>
+        public Vector3 HeadFloorPoint { get { if (cam == null) cam = Camera.main; return cam == null ? Vector3.zero : HeadFloor; } }
+        public float HeadYawDeg { get { if (cam == null) cam = Camera.main; return cam == null ? 0f : HeadYaw; } }
+
         Vector3 HeadFloor
         {
             get
@@ -204,6 +225,8 @@ namespace ViR
                 if (animating) vignette.Target = 1f;
                 return;
             }
+            // Marching in place on the balance board walks you the way you're facing
+            if (BoardWalk()) return;
             if (!DesktopRig.XRActive) return;
 
             // Right stick left / right: snap turn 30° (the comfortable way to turn).
@@ -243,6 +266,38 @@ namespace ViR
             if (sfx != null) sfx.PlayOneShot(hopClip, 0.2f);
             SetWorldImmediate(new Pose(pivot + q * (w.position - pivot), q * w.rotation));
         }
+
+        /// <summary>
+        /// The balance board: march in place (stepping up and down, foot to foot) and you walk the way your head
+        /// faces, a bit faster for quicker steps. Stop marching and you ease to a stop. Returns true while it's
+        /// moving you (the sticks wait).
+        /// </summary>
+        bool BoardWalk()
+        {
+            var board = BalanceBoard.Instance;
+            if (!BoardWalkEnabled || board == null || !board.Live) { boardWalking = false; return false; }
+            var m = board.Motion;
+            float now = Time.realtimeSinceStartup;
+            bool marching = m.Marching(now);
+            if (!marching && !boardWalking) return false;
+            Vector3 fwd = cam.transform.forward; fwd.y = 0;
+            Vector3 want = Vector3.zero;
+            if (marching && fwd.sqrMagnitude > 1e-4f)
+            {
+                Vector3 local = origin.InverseTransformDirection(fwd.normalized); local.y = 0;
+                want = local.normalized * BoardWalkSpeed;   // one steady pace: speed changes are what make you queasy
+            }
+            // Quick to start, quicker to stop: no sliding on after your feet stop
+            walkVel = Vector3.MoveTowards(walkVel, want, (want == Vector3.zero ? 8f : 4f) * Time.deltaTime);
+            boardWalking = walkVel.sqrMagnitude > 1e-5f;
+            if (!boardWalking) return false;
+            HideArc();
+            var w = WorldPose;
+            SetWorld(new Pose(KeepInsideHall(w.position - walkVel * Time.deltaTime, w.rotation), w.rotation), share: false);
+            vignette.Target = Mathf.Clamp01(walkVel.magnitude / WalkSpeed);
+            return true;
+        }
+        bool boardWalking;
 
         /// <summary>Left thumbstick: walk the way you're looking, easing in and out.</summary>
         void StickWalk()

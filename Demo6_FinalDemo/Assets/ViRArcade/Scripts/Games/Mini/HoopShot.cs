@@ -26,7 +26,10 @@ namespace ViR.Mini
         const float BoardZ = -1.52f, HalfLane = 0.65f, FarZ = -1.92f, RoofY = 3.1f, RoofFrontZ = -0.55f;
         // The ramp runs from high at the back down to the tray at the front; the gate sits at its foot.
         const float RampTopZ = -1.92f, RampTopY = 1.25f, RampLowZ = -0.25f, TrayY = 0.86f, TrayLip = 0.3f;
-        const float GateZ = -0.3f, GateHeight = 0.22f, BonusTime = 10f;
+        const float GateZ = -0.3f, GateHeight = 0.22f, BonusTime = 10f, SpotZ = 0.85f;
+        // Ball feel: a hollow ball's spin pulls it sideways in the air (Magnus), and contacts trade spin for
+        // speed. Tuned to look like a real basketball, not to be exact.
+        const float MagnusK = 0.006f, SpinDrag = 0.15f, RimTube = 0.012f;
         const byte Channel = 5;
         const byte MsgState = 0, MsgRestart = 1;
 
@@ -37,7 +40,9 @@ namespace ViR.Mini
             public int held = -1;          // hand holding it, or -1
             public bool live, scored;      // thrown this round / already counted
             public int lane, slot;
-            public readonly List<(Vector3 p, float t)> trail = new List<(Vector3, float)>();
+            public Vector3 spin;           // angular velocity, rad/s (machine space)
+            public Quaternion rot = Quaternion.identity;
+            public readonly List<(Vector3 p, Vector3 f, float t)> trail = new List<(Vector3, Vector3, float)>();
         }
 
         readonly Ball[] balls = new Ball[PerLane * 2];
@@ -68,17 +73,20 @@ namespace ViR.Mini
         TMPro.TextMeshPro clockText, periodText;
 
         /// <summary>
-        /// A real arcade scoreboard mounted on the back between the two hoops: P1 score, the clock, P2 score,
-        /// and a message strip. The booth's score and info lines are routed here.
+        /// A real arcade scoreboard on a pole between the two cages, standing on the inner tray railings in
+        /// front of the nets so nothing is in the way: the clock on top, P1 and P2 underneath, and a message
+        /// strip. The booth's score and info lines are routed here.
         /// </summary>
         void BuildScoreboard(Transform root, Material dark)
         {
-            float cx = (LaneX[0] + LaneX[1]) * 0.5f, cz = FarZ + 0.07f, cy = 2.86f;
+            const float W = 0.5f, H = 0.5f;
+            float cx = (LaneX[0] + LaneX[1]) * 0.5f, cz = (RampLowZ + TrayLip) * 0.5f, bottom = TrayY + 0.3f, cy = bottom + H * 0.5f;
             var sb = VisualKit.Group(root, "Scoreboard", new Vector3(cx, cy, cz));
+            sb.localRotation = Quaternion.Euler(-8f, 0, 0); // tipped back a little, toward your eyes
             var face = kit.Surface(new Color(0.03f, 0.02f, 0.05f), Color.black, Env, 0.4f, Palette.Purple);
-            VisualKit.Box(sb, "Case", new Vector3(0, 0, -0.03f), new Vector3(1.22f, 0.44f, 0.06f), dark);
-            VisualKit.Box(sb, "Face", new Vector3(0, 0, 0.001f), new Vector3(1.16f, 0.38f, 0.004f), face);
-            kit.NeonFrame(sb, new Vector3(0, 0, 0.006f), 1.2f, 0.42f, Palette.Lemon, Env, 0.01f);
+            VisualKit.Box(sb, "Case", new Vector3(0, 0, -0.03f), new Vector3(W, H, 0.05f), dark);
+            VisualKit.Box(sb, "Face", new Vector3(0, 0, 0.001f), new Vector3(W - 0.04f, H - 0.04f, 0.004f), face);
+            kit.NeonFrame(sb, new Vector3(0, 0, 0.006f), W - 0.01f, H - 0.01f, Palette.Lemon, Env, 0.008f);
             TMPro.TextMeshPro T(string t, float x, float y, float h, Color c, float w)
             {
                 var tm = VisualKit.Text(sb, t, new Vector3(x, y, 0.01f), h, c, w, true, c);
@@ -86,17 +94,23 @@ namespace ViR.Mini
                 return tm;
             }
             // You face -Z, so +x is your left: P1 (the left cage) on the left.
-            T("P1", 0.42f, 0.13f, 0.045f, cfg.primaryColor, 0.3f);
-            T("TIME", 0f, 0.13f, 0.045f, Palette.White, 0.3f);
-            T("P2", -0.42f, 0.13f, 0.045f, cfg.secondaryColor, 0.3f);
-            boardScore[0] = T("0", 0.42f, -0.01f, 0.13f, Palette.Warm, 0.36f);
-            boardScore[1] = T("0", -0.42f, -0.01f, 0.13f, Palette.Warm, 0.36f);
-            clockText = T("0:45", 0f, -0.01f, 0.12f, Palette.Lemon, 0.4f);
-            periodText = T("", 0f, -0.135f, 0.026f, Palette.Cyan, 1.12f);
+            T("TIME", 0f, 0.19f, 0.035f, Palette.White, 0.3f);
+            clockText = T("0:45", 0f, 0.105f, 0.1f, Palette.Lemon, 0.44f);
+            T("P1", 0.115f, 0.005f, 0.035f, cfg.primaryColor, 0.2f);
+            T("P2", -0.115f, 0.005f, 0.035f, cfg.secondaryColor, 0.2f);
+            boardScore[0] = T("0", 0.115f, -0.085f, 0.1f, Palette.Warm, 0.22f);
+            boardScore[1] = T("0", -0.115f, -0.085f, 0.1f, Palette.Warm, 0.22f);
+            VisualKit.Box(sb, "Divider", new Vector3(0, -0.04f, 0.006f), new Vector3(0.006f, 0.17f, 0.004f), kit.Neon(Palette.Lemon, Env, 0.6f));
+            periodText = T("", 0f, -0.19f, 0.026f, Palette.Cyan, W - 0.06f);
+            periodText.enableAutoSizing = true;
+            periodText.fontSizeMax = 0.26f;
+            periodText.fontSizeMin = 0.1f;
+            periodText.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
             scoreText = clockText;   // countdown / READY / time
             infoText = periodText;   // messages
-            foreach (float bx in new[] { -0.4f, 0.4f })
-                VisualKit.Box(root, "Hanger", new Vector3(cx + bx, (cy + 0.22f + RoofY) * 0.5f, cz - 0.02f), new Vector3(0.03f, Mathf.Max(0.02f, RoofY - cy - 0.22f), 0.03f), dark);
+            // The pole it stands on, between the two railings
+            VisualKit.Primitive(PrimitiveType.Cylinder, root, "ScorePole", new Vector3(cx, (TrayY + bottom) * 0.5f, cz - 0.03f), new Vector3(0.035f, (bottom - TrayY) * 0.5f, 0.035f), dark);
+            VisualKit.Box(root, "ScoreFoot", new Vector3(cx, TrayY + 0.01f, cz - 0.03f), new Vector3(0.06f, 0.02f, TrayLip - RampLowZ), dark);
         }
 
         protected override void ShowAttract()
@@ -139,6 +153,16 @@ namespace ViR.Mini
             var post = root.Find("ScorePost");
             if (post != null) post.gameObject.SetActive(false);
             BuildScoreboard(root, dark);
+
+            // Where each player stands: a glowing circle on the floor in front of each cage
+            for (int lane = 0; lane < 2; lane++)
+            {
+                Color c = lane == 0 ? a : b;
+                var spot = kit.Ring(root, "PlayerSpot", new Vector3(LaneX[lane], 0.014f, SpotZ), 0.28f, c, Env, 0.012f);
+                spot.AddComponent<Pulse>().amount = 0.05f;
+                var lbl = VisualKit.Text(root, lane == 0 ? "P1" : "P2", new Vector3(LaneX[lane], 0.016f, SpotZ), 0.16f, c, 0.4f, true, c);
+                lbl.transform.localRotation = Quaternion.Euler(90, 180, 0);
+            }
 
             float rampLen = new Vector2(RampLowZ - RampTopZ, RampTopY - TrayY).magnitude;
             float rampTilt = Mathf.Atan2(RampTopY - TrayY, RampLowZ - RampTopZ) * Mathf.Rad2Deg;
@@ -254,13 +278,13 @@ namespace ViR.Mini
                 if (holding && !grabWas[h] && mine == null)
                 {
                     var b = Nearest(Local(s.palm), 0.25f);
-                    if (b != null) { b.held = h; b.trail.Clear(); Play(grab, 0.3f); }
+                    if (b != null) { b.held = h; b.trail.Clear(); b.spin = Vector3.zero; Play(grab, 0.3f); }
                 }
                 if (mine != null)
                 {
                     mine.pos = Local(s.palm);
                     mine.vel = Vector3.zero;
-                    mine.trail.Add((mine.pos, Time.time));
+                    mine.trail.Add((mine.pos, transform.InverseTransformDirection(s.fingerAxis), Time.time));
                     while (mine.trail.Count > 0 && Time.time - mine.trail[0].t > 0.1f) mine.trail.RemoveAt(0);
                     if (letGo || !s.tracked) Throw(mine);
                 }
@@ -273,8 +297,9 @@ namespace ViR.Mini
         }
 
         /// <summary>Balls roll, the gates move and the nets swish all the time, not only during a round.</summary>
-        void LateUpdate()
+        protected override void LateUpdate()
         {
+            base.LateUpdate();
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             if (ctx == null && hadCtx)
             {
@@ -301,7 +326,7 @@ namespace ViR.Mini
                     for (int i = 0; i < PerLane; i++) Step(balls[l * PerLane + i], dt / steps);
                     Separate(l);
                 }
-            foreach (var b in balls) b.t.localPosition = b.pos;
+            foreach (var b in balls) { b.t.localPosition = b.pos; b.t.localRotation = b.rot; }
         }
 
         protected override void ShowScore()
@@ -338,28 +363,61 @@ namespace ViR.Mini
             b.held = -1;
             b.live = true;
             b.scored = false;
+            b.spin = Vector3.zero;
             if (b.trail.Count >= 2)
             {
-                var (p0, t0) = b.trail[0];
-                var (p1, t1) = b.trail[b.trail.Count - 1];
-                b.vel = (p1 - p0) / Mathf.Max(0.016f, t1 - t0) * 1.15f;
+                var (p0, f0, t0) = b.trail[0];
+                var (p1, f1, t1) = b.trail[b.trail.Count - 1];
+                float span = Mathf.Max(0.016f, t1 - t0);
+                b.vel = (p1 - p0) / span * 1.15f;
+                // The wrist flick spins it: how far your fingers turned over the last moment
+                if (f0.sqrMagnitude > 0.1f && f1.sqrMagnitude > 0.1f)
+                {
+                    Vector3 axis = Vector3.Cross(f0.normalized, f1.normalized);
+                    float ang = Vector3.Angle(f0, f1) * Mathf.Deg2Rad;
+                    if (axis.sqrMagnitude > 1e-6f) b.spin = axis.normalized * ang / span * 1.5f;
+                }
             }
             else b.vel = Vector3.zero;
             if (b.vel.magnitude > 10f) b.vel = b.vel.normalized * 10f;
+            // No real flick (or a push shot): a shooter's natural backspin, about two turns a second
+            Vector3 flat = new Vector3(b.vel.x, 0f, b.vel.z);
+            if (b.spin.magnitude < 4f && flat.sqrMagnitude > 0.25f) b.spin = Vector3.Cross(flat, Vector3.up) * 3f;
+            if (b.spin.magnitude > 35f) b.spin = b.spin.normalized * 35f;
             b.trail.Clear();
         }
 
-        /// <summary>One physics step for a ball: gravity, the hoop, the cage, the ramp, the gate.</summary>
+        /// <summary>
+        /// The ball touches a surface with outward normal n: it bounces (restitution e) and the surface grips
+        /// it (friction 0..1), which trades spin for speed: backspin kicks it back off the board, topspin
+        /// rolls it on, and on the ramp it ends up rolling instead of sliding.
+        /// </summary>
+        static float Contact(Ball b, Vector3 n, float e, float friction)
+        {
+            float vn = Vector3.Dot(b.vel, n);
+            if (vn < 0f) b.vel -= (1f + e) * vn * n;
+            Vector3 r = -n * BallR;                                // centre → contact point
+            Vector3 slip = b.vel + Vector3.Cross(b.spin, r);
+            slip -= Vector3.Dot(slip, n) * n;
+            Vector3 dv = -0.4f * friction * slip;                  // 0.4 = 1 / (1 + mR²/I) for a hollow ball
+            b.vel += dv;
+            b.spin += Vector3.Cross(r, dv) * (1.5f / (BallR * BallR));
+            return -vn;
+        }
+
+        /// <summary>One physics step for a ball: gravity, spin, the hoop, the cage, the ramp, the gate.</summary>
         void Step(Ball b, float dt)
         {
             if (b.held >= 0) return;
             Vector3 prev = b.pos;
             b.vel += Vector3.down * Gravity * dt;
+            b.vel += MagnusK * Vector3.Cross(b.spin, b.vel) * dt;  // backspin lifts, sidespin curves
+            b.spin *= 1f - SpinDrag * dt;
             b.pos += b.vel * dt;
             Vector3 rim = Rim(b.lane);
             float lx = LaneX[b.lane];
 
-            // Basket: falling through the rim's circle
+            // Basket: the ball's centre drops through the rim's circle
             if (b.live && !b.scored && prev.y >= RimY && b.pos.y < RimY && b.vel.y < 0)
             {
                 Vector2 off = new Vector2(b.pos.x - rim.x, b.pos.z - rim.z);
@@ -368,46 +426,72 @@ namespace ViR.Mini
                     b.scored = true;
                     netFlash[b.lane] = 0.6f;
                     b.vel *= 0.3f;
+                    b.spin *= 0.4f;
                     if (b.lane == myLane && playing)
                     {
                         score += timeLeft <= BonusTime ? 3 : 2;
                         Play(swish, 0.8f);
                     }
                 }
-                else if (off.magnitude < RimR + BallR) { b.vel = new Vector3(-b.vel.x * 0.5f + off.x * 2f, -b.vel.y * 0.4f, -b.vel.z * 0.5f + off.y * 2f); Play(bounce, 0.3f); } // off the rim
+            }
+            // The rim is a ring of steel: bounce off the nearest point of it, from any side
+            {
+                Vector3 d = b.pos - rim;
+                Vector3 flat = new Vector3(d.x, 0f, d.z);
+                if (flat.sqrMagnitude > 1e-6f && Mathf.Abs(d.y) < BallR + RimTube + 0.01f)
+                {
+                    Vector3 cp = rim + flat.normalized * RimR;
+                    Vector3 to = b.pos - cp;
+                    float dist = to.magnitude;
+                    if (dist < BallR + RimTube && dist > 1e-5f)
+                    {
+                        Vector3 n = to / dist;
+                        b.pos = cp + n * (BallR + RimTube);
+                        float hit = Contact(b, n, 0.55f, 0.6f);
+                        if (hit > 0.4f) Play(bounce, Mathf.Clamp01(hit * 0.1f));
+                    }
+                }
             }
             // Backboard
-            if (b.pos.z < BoardZ + BallR && prev.z >= BoardZ + BallR && Mathf.Abs(b.pos.x - lx) < 0.55f && Mathf.Abs(b.pos.y - 2.25f) < 0.38f)
+            if (b.pos.z < BoardZ + BallR && prev.z >= BoardZ + BallR - 0.02f && Mathf.Abs(b.pos.x - lx) < 0.55f && Mathf.Abs(b.pos.y - 2.25f) < 0.38f)
             {
                 b.pos.z = BoardZ + BallR;
-                b.vel.z = -b.vel.z * 0.6f;
-                Play(bounce, 0.25f);
+                float hit = Contact(b, Vector3.forward, 0.6f, 0.5f);
+                if (hit > 0.4f) Play(bounce, 0.25f);
             }
 
             bool inCage = b.pos.z < TrayLip + BallR && b.pos.y < RoofY + 0.2f;
             if (inCage)
             {
-                // Side nets, back net and roof
+                // Side nets, back net and roof: soft, they give a little and barely grip
                 float half = HalfLane - BallR - 0.02f;
-                if (Mathf.Abs(b.pos.x - lx) > half) { b.pos.x = lx + Mathf.Sign(b.pos.x - lx) * half; b.vel.x = -b.vel.x * 0.4f; }
-                if (b.pos.z < FarZ + BallR) { b.pos.z = FarZ + BallR; b.vel.z = Mathf.Abs(b.vel.z) * 0.35f; }
-                if (b.pos.z < RoofFrontZ && b.pos.y > RoofY - BallR) { b.pos.y = RoofY - BallR; b.vel.y = -Mathf.Abs(b.vel.y) * 0.3f; }
-
-                // Ramp and tray: slide down toward the player
-                float g = Ground(b.pos.z) + BallR;
-                if (b.pos.y < g)
+                if (Mathf.Abs(b.pos.x - lx) > half)
                 {
-                    b.pos.y = g;
-                    Vector3 n = b.pos.z < RampLowZ ? RampNormal : Vector3.up;
-                    float vn = Vector3.Dot(b.vel, n);
-                    if (vn < 0f)
-                    {
-                        float e = vn < -1.2f ? 0.35f : 0f; // bounce off hard drops, settle on soft ones
-                        if (-vn > 1.2f) Play(bounce, Mathf.Clamp01(-vn * 0.06f));
-                        b.vel -= (1f + e) * vn * n;
-                    }
-                    b.vel.x *= 1f - 2.5f * dt;  // rolling friction (mostly sideways, so balls run straight down)
-                    b.vel.z *= 1f - 0.4f * dt;
+                    float sx = Mathf.Sign(b.pos.x - lx);
+                    b.pos.x = lx + sx * half;
+                    Contact(b, new Vector3(-sx, 0, 0), 0.4f, 0.15f);
+                }
+                if (b.pos.z < FarZ + BallR) { b.pos.z = FarZ + BallR; Contact(b, Vector3.forward, 0.35f, 0.15f); }
+                if (b.pos.z < RoofFrontZ && b.pos.y > RoofY - BallR) { b.pos.y = RoofY - BallR; Contact(b, Vector3.down, 0.3f, 0.15f); }
+
+                // Ramp and tray: the ball rolls (not slides) down toward the player
+                float g = Ground(b.pos.z) + BallR;
+                if (b.pos.y < g + 0.002f)
+                {
+                    bool onTray = b.pos.z >= RampLowZ;
+                    b.pos.y = Mathf.Max(b.pos.y, g);
+                    Vector3 n = onTray ? Vector3.up : RampNormal;
+                    float vn = -Vector3.Dot(b.vel, n);
+                    float e = vn > 1.2f ? 0.35f : 0f; // bounce off hard drops, settle on soft ones
+                    if (vn > 1.2f) Play(bounce, Mathf.Clamp01(vn * 0.06f));
+                    Contact(b, n, e, 1f);
+                    // Rolling resistance, and much more sideways so balls run straight down the ramp
+                    float roll = onTray ? 2.2f : 0.3f;
+                    b.vel.x *= 1f - 3f * dt;
+                    b.vel.z *= 1f - roll * dt;
+                    b.spin *= 1f - roll * dt;
+                    // Come to rest in the tray instead of creeping about
+                    if (onTray && b.vel.sqrMagnitude < 0.0025f) { b.vel = Vector3.zero; b.spin = Vector3.zero; }
                 }
 
                 // The stopper gate
@@ -415,15 +499,19 @@ namespace ViR.Mini
                 if (gateH[b.lane] > 0.02f && prev.z <= GateZ - BallR + 0.005f && b.pos.z > GateZ - BallR && b.pos.y - BallR < gateTop)
                 {
                     b.pos.z = GateZ - BallR;
-                    b.vel.z = -Mathf.Abs(b.vel.z) * 0.2f;
+                    Contact(b, Vector3.back, 0.1f, 0.3f);
                 }
                 // The tray's front lip
                 if (b.pos.z > TrayLip - BallR && prev.z <= TrayLip - BallR + 0.005f && b.pos.y - BallR < TrayY + 0.08f)
                 {
                     b.pos.z = TrayLip - BallR;
-                    b.vel.z = -Mathf.Abs(b.vel.z) * 0.25f;
+                    Contact(b, Vector3.back, 0.15f, 0.3f);
                 }
             }
+
+            // Turn the ball by its spin
+            float w = b.spin.magnitude;
+            if (w > 1e-3f) b.rot = Quaternion.AngleAxis(w * dt * Mathf.Rad2Deg, b.spin / w) * b.rot;
 
             // Thrown out of the cage (over your shoulder, off the side): it comes back down the ramp
             if (b.pos.y < 0.3f || b.pos.z > 2.5f || Mathf.Abs(b.pos.x - lx) > 2.5f || b.pos.y > 6f) Return(b, b.slot);
@@ -449,7 +537,7 @@ namespace ViR.Mini
                     float rel = Vector3.Dot(p.vel - q.vel, n);
                     if (rel < 0f)
                     {
-                        Vector3 imp = n * rel * 0.75f;
+                        Vector3 imp = n * rel * 0.6f;
                         if (p.held < 0) p.vel -= imp;
                         if (q.held < 0) q.vel += imp;
                     }
@@ -464,6 +552,7 @@ namespace ViR.Mini
             b.trail.Clear();
             b.pos = new Vector3(LaneX[b.lane] + (order - (PerLane - 1) * 0.5f) * 0.24f, RampTopY + 0.15f + order * 0.22f, FarZ + BallR + 0.05f);
             b.vel = Vector3.zero;
+            b.spin = Vector3.zero;
         }
 
         void Release(int lane, bool on) { released[lane] = on; }

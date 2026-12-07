@@ -55,3 +55,44 @@ namespace ViR.Dance
         public void End() { space = null; step = 0; offset = 0; }
     }
 }
+
+namespace ViR.Dance
+{
+    /// <summary>
+    /// Steps from the Wii Balance Board: which side your weight is on, relative to your own calibrated lean.
+    /// A third of the way over counts as stepping there; back within a sixth is centre.
+    /// </summary>
+    public class BoardStepInput : IStepInput
+    {
+        public string Name => "BALANCE BOARD";
+        public float stepAt = 0.33f, centreAt = 0.16f;
+        int step;
+        float offset;
+        public int Step => step;
+        public float Offset => offset;
+
+        public void Begin(Transform space, Vector3 centre) { step = 0; offset = 0; }
+
+        public void Tick()
+        {
+            var board = BalanceBoard.Instance;
+            if (board == null || !board.Live || !board.Motion.OnBoard) return;
+            var m = board.Motion;
+            // Your lean, calibrated to you (-1 all the way left … +1 all the way right; standing straight is 0)
+            float x = m.Calibrated ? m.Tilt.x : m.Cop.x;
+            offset = x * 0.3f;
+            if (x > stepAt) step = 1;
+            else if (x < -stepAt) step = -1;
+            else if (Mathf.Abs(x) < centreAt) step = 0;
+        }
+
+        public void End() { step = 0; offset = 0; }
+
+        /// <summary>The board if it's sending readings, otherwise the headset.</summary>
+        public static IStepInput Best(IStepInput headset)
+        {
+            var b = BalanceBoard.Instance;
+            return b != null && b.Live ? new BoardStepInput() : headset;
+        }
+    }
+}

@@ -14,7 +14,8 @@ namespace ViR.Mini
     public class TargetBlaster : MiniGame
     {
         const float GalleryFront = -0.55f, BackZ = -1.95f, HalfW = 1.3f, TopY = 2.45f;
-        const float RailEnd = 1.15f;   // targets ride the rails between -RailEnd and +RailEnd (hidden by the side flats past that)
+        const float RailEnd = 1.2f;    // targets ride the rails between -RailEnd and +RailEnd, round the back past that
+        const float HoleX = 0.98f;     // the black tunnel holes at each end of the duck and can rails start here
 
         enum Kind { Duck, Plate, Can }
 
@@ -24,6 +25,7 @@ namespace ViR.Mini
             public Transform hinge;     // rotates to knock the target down (around its base, falling away from you)
             public float x, y, z, radius, centreUp;
             public float angle;         // 0 = standing, -90 = knocked flat
+            public float angVel;        // falling: a hinged tin target slaps down and bounces a little
             public bool down = true, wantUp;
             public float upFor;         // plates: how long it stays up
             public int points;
@@ -105,7 +107,30 @@ namespace ViR.Mini
             VisualKit.Box(root, "Shelf", new Vector3(0, PlateY - 0.02f, PlateZ), new Vector3(HalfW * 2f - 0.1f, 0.035f, 0.16f), wood);
             VisualKit.Box(root, "ShelfSkirt", new Vector3(0, PlateY - 0.09f, PlateZ + 0.075f), new Vector3(HalfW * 2f - 0.1f, 0.12f, 0.015f), red);
 
+            // ---- A painted wave board in front of the duck row (hit ducks flip back and drop out of sight behind it),
+            // and a painted fence in front of the cans
+            var waveMat = kit.Surface(new Color(0.12f, 0.35f, 0.85f), new Color(0.01f, 0.03f, 0.08f), Env, 0.6f, Palette.Cyan);
+            var foamMat = kit.Surface(new Color(0.85f, 0.95f, 1f), Color.black, Env, 0.4f, Color.white);
+            VisualKit.Box(root, "WaveBoard", new Vector3(0, DuckY - 0.03f, DuckZ + 0.07f), new Vector3(HalfW * 2f - 0.1f, 0.14f, 0.015f), waveMat);
+            for (float x = -HalfW + 0.12f; x < HalfW - 0.08f; x += 0.16f)
+            {
+                VisualKit.Primitive(PrimitiveType.Sphere, root, "Wave", new Vector3(x, DuckY + 0.04f, DuckZ + 0.07f), new Vector3(0.17f, 0.075f, 0.014f), waveMat);
+                VisualKit.Primitive(PrimitiveType.Sphere, root, "Foam", new Vector3(x + 0.03f, DuckY + 0.065f, DuckZ + 0.072f), new Vector3(0.06f, 0.02f, 0.012f), foamMat);
+            }
+            VisualKit.Box(root, "Fence", new Vector3(0, CanY - 0.05f, CanZ + 0.07f), new Vector3(HalfW * 2f - 0.1f, 0.08f, 0.015f), cream);
+            // ---- Painted scenery flats at both ends of the moving rows: targets glide behind them, go round, and come back
+            foreach (float s in new[] { -1f, 1f })
+            {
+                BuildFlat(root, s, DuckY - 0.12f, DuckY + 0.42f, DuckZ, wood, Palette.Lemon, reeds: true);
+                BuildFlat(root, s, CanY - 0.12f, CanY + 0.26f, CanZ, wood, Palette.Cyan, reeds: false);
+            }
             // ---- Targets
+            // ---- Close the gallery in: back corner posts, a roof, and a top header behind the sign
+            foreach (float s in new[] { -1f, 1f })
+                VisualKit.Box(root, "CornerPost", new Vector3(s * (HalfW - 0.03f), TopY * 0.5f, BackZ + 0.03f), new Vector3(0.12f, TopY, 0.12f), wood);
+            VisualKit.Box(root, "Roof", new Vector3(0, TopY + 0.01f, (GalleryFront + BackZ) * 0.5f), new Vector3(HalfW * 2f + 0.06f, 0.04f, GalleryFront - BackZ + 0.04f), wood);
+            VisualKit.Box(root, "Valance", new Vector3(0, TopY - 0.35f, BackZ + 0.04f), new Vector3(HalfW * 2f, 0.1f, 0.03f), red);
+
             for (int i = 0; i < 6; i++) targets.Add(BuildDuck(root, -RailEnd + i * (RailEnd * 2f / 6f), i));
             float[] plateX = { -0.9f, -0.45f, 0f, 0.45f, 0.9f };
             foreach (var x in plateX) targets.Add(BuildPlate(root, x, red, cream, metal));
@@ -130,6 +155,39 @@ namespace ViR.Mini
             spark = VisualKit.Primitive(PrimitiveType.Sphere, root, "Spark", Vector3.zero, Vector3.one * 0.06f, kit.Neon(Palette.Lemon, Env, 3f)).transform;
             kit.Halo(spark, Vector3.zero, 4f, Palette.Lemon, Env, 0.8f);
             spark.gameObject.SetActive(false);
+        }
+
+
+        /// <summary>A painted plywood flat at one end of a moving row (side = -1 left, +1 right): targets slide behind it
+        /// to go round, so they never just vanish. Reeds and cattails for the pond, stripes for the cans.</summary>
+        void BuildFlat(Transform root, float side, float y0, float y1, float z, Material wood, Color trim, bool reeds)
+        {
+            float w = HalfW - RailEnd + 0.16f, cx = side * (HalfW - w * 0.5f), h = y1 - y0;
+            var g = VisualKit.Group(root, reeds ? "PondFlat" : "FenceFlat", new Vector3(cx, y0, z + 0.09f));
+            VisualKit.Box(g, "Board", new Vector3(0, h * 0.5f, 0), new Vector3(w, h, 0.02f), wood);
+            kit.NeonTube(g, new Vector3(-w * 0.5f, h + 0.004f, 0.012f), new Vector3(w * 0.5f, h + 0.004f, 0.012f), trim, Env, 0.006f, halo: false);
+            if (reeds)
+            {
+                var green = kit.Surface(new Color(0.2f, 0.55f, 0.2f), new Color(0.02f, 0.06f, 0.02f), Env, 0.5f, Palette.Mint);
+                var brown = kit.Surface(new Color(0.42f, 0.22f, 0.1f), Color.black, Env, 0.4f, Palette.Warm);
+                for (int i = 0; i < 6; i++)
+                {
+                    float x = -w * 0.42f + i * (w * 0.84f / 5f), tall = h * (0.75f + 0.25f * Mathf.Sin(i * 2.3f + side));
+                    VisualKit.Box(g, "Reed", new Vector3(x, tall * 0.5f, 0.013f), new Vector3(0.012f, tall, 0.006f), green, Quaternion.Euler(0, 0, (i % 2 == 0 ? 6f : -5f)));
+                    if (i % 2 == 1)
+                        VisualKit.Primitive(PrimitiveType.Capsule, g, "Cattail", new Vector3(x, tall + 0.02f, 0.014f), new Vector3(0.022f, 0.035f, 0.012f), brown);
+                }
+                var water = kit.Surface(new Color(0.12f, 0.35f, 0.85f), new Color(0.01f, 0.03f, 0.08f), Env, 0.6f, Palette.Cyan);
+                VisualKit.Box(g, "Water", new Vector3(0, 0.06f, 0.016f), new Vector3(w, 0.12f, 0.006f), water);
+            }
+            else
+            {
+                var red = kit.Surface(new Color(0.78f, 0.1f, 0.14f), new Color(0.12f, 0.01f, 0.02f), Env, 0.4f, Palette.Pink);
+                for (int i = 0; i < 4; i++)
+                    VisualKit.Box(g, "Stripe", new Vector3(0, h * (0.15f + i * 0.22f), 0.012f), new Vector3(w, h * 0.1f, 0.004f), red);
+                var star = VisualKit.Text(g, "★", new Vector3(0, h * 0.55f, 0.016f), 0.09f, Palette.Lemon, w, true, trim);
+                star.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            }
         }
 
         // ---------------------------------------------------------------- target models (tin cut-outs)
@@ -245,19 +303,40 @@ namespace ViR.Mini
                     t.upFor -= dt;
                     if (t.upFor <= 0f) t.wantUp = false;
                 }
-                float target = t.wantUp ? 0f : -90f;
-                t.angle = Mathf.MoveTowards(t.angle, target, (t.wantUp ? 360f : 540f) * dt);
-                t.down = t.angle < -60f;
+                Swing(t, dt);
                 Pose(t);
             }
         }
 
+        /// <summary>
+        /// The hinge: knocked, a target slaps back flat (gravity: slow to start, fast at the end) and bounces
+        /// once off its stop; standing back up is a steady push from the conveyor's cam.
+        /// </summary>
+        void Swing(Target t, float dt)
+        {
+            if (t.wantUp)
+            {
+                t.angVel = 0f;
+                t.angle = Mathf.MoveTowards(t.angle, 0f, 300f * dt);
+            }
+            else
+            {
+                // falls like a hinged plate: torque grows as it tips
+                t.angVel -= (300f + 2400f * Mathf.Sin(Mathf.Clamp(-t.angle, 2f, 90f) * Mathf.Deg2Rad)) * dt;
+                t.angle += t.angVel * dt;
+                if (t.angle < -90f) { t.angle = -90f; t.angVel = -t.angVel * 0.3f; if (t.angVel < 40f) t.angVel = 0f; }
+            }
+            t.down = t.angle < -60f;
+        }
+
         void Pose(Target t)
         {
-            t.hinge.localPosition = new Vector3(t.x, t.y, t.z);
+            // Lying flat, a duck or a can sinks behind the board in front of its rail (out of sight, like the real thing)
+            float sink = t.kind == Kind.Plate ? 0f : Mathf.Clamp01(-t.angle / 90f) * (t.kind == Kind.Duck ? 0.085f : 0.06f);
+            t.hinge.localPosition = new Vector3(t.x, t.y - sink, t.z);
             t.hinge.localRotation = Quaternion.Euler(t.angle, 0, 0); // negative: falls back, away from you
-            // Off the visible part of the rail: hide (the flats cover the turn-round)
-            bool seen = Mathf.Abs(t.x) < HalfW - 0.16f;
+            // Fully inside a hole: hide it while it goes round the back
+            bool seen = t.kind == Kind.Plate || Mathf.Abs(t.x) < HoleX + 0.15f;
             if (t.hinge.gameObject.activeSelf != seen) t.hinge.gameObject.SetActive(seen);
         }
 
@@ -269,6 +348,7 @@ namespace ViR.Mini
             foreach (var t in targets)
             {
                 if (t.down || !t.wantUp || t.angle < -20f || !t.hinge.gameObject.activeSelf) continue;
+                if (t.kind != Kind.Plate && Mathf.Abs(t.x) > HoleX - 0.04f) continue; // in the dark: out of reach
                 Vector3 c = new Vector3(t.x, t.y + t.centreUp, t.z);
                 float along = Vector3.Dot(c - o, d);
                 if (along <= 0) continue;
@@ -287,6 +367,7 @@ namespace ViR.Mini
             {
                 score += best.points;
                 best.wantUp = false;
+                best.angVel = -60f;   // the hit knocks it back
                 Play(ping, 0.7f);
                 Play(clank, 0.4f);
                 spark.localPosition = end;
@@ -304,6 +385,28 @@ namespace ViR.Mini
         }
         readonly float[] rumbleOff = new float[2];
 
+        protected override float ResetSeconds => 4f;
+
+        /// <summary>After the round the conveyors keep turning: knocked ducks and cans ride round behind the flats and come back standing.</summary>
+        protected override void ResetTick(float t01)
+        {
+            float dt = Time.deltaTime;
+            foreach (var t in targets)
+            {
+                if (t.kind != Kind.Plate)
+                {
+                    t.x += (t.kind == Kind.Duck ? DuckSpeed : -CanSpeed) * 1.6f * dt;
+                    if (t.x > RailEnd) { t.x -= RailEnd * 2f; t.wantUp = true; }
+                    else if (t.x < -RailEnd) { t.x += RailEnd * 2f; t.wantUp = true; }
+                    // the last stragglers: the reset bar lifts them as it passes
+                    if (t01 > 0.75f) t.wantUp = true;
+                }
+                else t.wantUp = false;
+                Swing(t, dt);
+                Pose(t);
+            }
+        }
+
         protected override void OnRoundStop()
         {
             foreach (var t in targets) if (t.kind == Kind.Plate) t.wantUp = false;
@@ -311,8 +414,9 @@ namespace ViR.Mini
         }
 
         /// <summary>The blasters ride in your hands while you're at the booth; flashes fade; the rails keep running.</summary>
-        void LateUpdate()
+        protected override void LateUpdate()
         {
+            base.LateUpdate();
             float dt = Time.deltaTime;
             bool here = ctx != null;
             for (int h = 0; h < 2; h++)
@@ -348,7 +452,7 @@ namespace ViR.Mini
         {
             base.ShowAttract();
             if (targets.Count == 0) return;
-            foreach (var t in targets) t.wantUp = t.kind != Kind.Plate;
+            if (!Resetting) foreach (var t in targets) t.wantUp = t.kind != Kind.Plate;
         }
 
         protected override void ShowScore()
@@ -369,7 +473,7 @@ namespace ViR.Mini
             plates[1].wantUp = plates[3].wantUp = true;
             plates[1].angle = plates[3].angle = 0f;
             var ducks = targets.FindAll(t => t.kind == Kind.Duck);
-            ducks[2].wantUp = false; ducks[2].angle = -55f;
+            ducks[2].wantUp = false; ducks[2].angle = -55f; Pose(ducks[2]);
             foreach (var t in targets) { t.down = t.angle < -60f; Pose(t); }
             scoreText.text = "27";
             infoText.text = "TIME 31\n<size=80%>HIGH 64</size>";

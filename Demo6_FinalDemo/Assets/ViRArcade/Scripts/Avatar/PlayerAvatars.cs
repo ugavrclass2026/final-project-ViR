@@ -33,6 +33,13 @@ namespace ViR
         /// </summary>
         public const int OwnBodyLayer = 30;
         public AvatarRig Remote { get; private set; }
+        /// <summary>Hide your friend's arcade avatar (you're somewhere else: up a life-size tower).</summary>
+        public bool HideRemote { get; set; }
+        /// <summary>
+        /// You're not in the arcade (the start menu, or watching from above): your body isn't streamed, so the
+        /// people playing never see you (their copy of you fades out after a moment without poses).
+        /// </summary>
+        public bool Hidden { get; set; }
         /// <summary>Your look changed (booth buttons, or loaded).</summary>
         public event Action LookChanged;
 
@@ -130,7 +137,7 @@ namespace ViR
             if (Local == null || !Application.isPlaying) return;
             UpdateLocalHands();
             bool connected = session != null && session.Connected;
-            if (connected) Send();
+            if (connected && !Hidden) Send();
             UpdateRemote(connected);
         }
 
@@ -208,7 +215,7 @@ namespace ViR
         void UpdateRemote(bool connected)
         {
             if (Remote == null) return;
-            bool show = connected && remoteHasPose && Time.realtimeSinceStartup - lastRemotePose < 1.5f;
+            bool show = !HideRemote && connected && remoteHasPose && Time.realtimeSinceStartup - lastRemotePose < 1.5f;
             if (!show)
             {
                 Remote.SetVisible(false);

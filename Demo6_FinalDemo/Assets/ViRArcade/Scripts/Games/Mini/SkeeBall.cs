@@ -377,7 +377,7 @@ namespace ViR.Mini
         }
 
         /// <summary>Balls in the return roll on their own, whatever phase the game is in.</summary>
-        void LateUpdate() => StepReturn(Time.deltaTime);
+        protected override void LateUpdate() { base.LateUpdate(); StepReturn(Time.deltaTime); }
 
         void StepReturn(float dt)
         {

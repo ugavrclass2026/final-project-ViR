@@ -23,14 +23,35 @@ namespace ViR.Mini
         protected float timeLeft;
         protected bool playing;   // a round is running (after the countdown)
 
-        enum Phase { Idle, Ready, Countdown, Playing, Over }
+        enum Phase { Idle, Ready, WaitBoard, Countdown, Playing, Over }
         Phase phase = Phase.Idle;
         float countdown;
         bool paused;
         readonly bool[] trigWas = new bool[2];
-        AudioClip startClip, overClip;
+        AudioClip startClip, overClip, beepClip, goClip;
+        int lastBeep = -1;
         PokeButton[] startButtons;
         public PokeButton[] StartButtons => startButtons;
+        protected HowToPlay howTo;
+        float resetLeft, resetTotal, boardReadyAt = -1f;
+        bool startAfterReset, boardSkipped;
+
+        /// <summary>This game is played standing on the Wii Balance Board (START waits for you to step on).</summary>
+        protected virtual bool NeedsBoard => false;
+        /// <summary>The rules, a few short lines, for the HOW TO PLAY sign (defaults to <see cref="HowTo"/>).</summary>
+        protected virtual string[] HowToSteps => HowTo.Split('\n');
+        /// <summary>
+        /// Seconds of visible "putting it all back" after a round (balls rolling home, targets swinging up…);
+        /// <see cref="ResetTick"/> animates it. START during the reset waits for it to finish.
+        /// </summary>
+        protected virtual float ResetSeconds => 0f;
+        /// <summary>0..1 through the reset (after <see cref="OnRoundStop"/>).</summary>
+        protected virtual void ResetTick(float t01) { }
+        /// <summary>The 3-2-1: 0..1 (props getting set up for the round).</summary>
+        protected virtual void CountdownTick(float t01) { }
+        /// <summary>The board's being used for this round (false: no board, played with the fallback controls).</summary>
+        protected bool BoardInUse => NeedsBoard && !boardSkipped && BalanceBoard.Instance != null && BalanceBoard.Instance.Live;
+        protected bool Resetting => resetLeft > 0f;
 
         /// <summary>Where the START post(s) stand (machine-local floor point); one per seat.</summary>
         protected virtual Vector3[] StartPosts => new[] { new Vector3(-0.72f, 0f, 0.45f) };
@@ -41,10 +62,13 @@ namespace ViR.Mini
         /// <summary>Seconds per round; 0 = no timer (the game ends itself with <see cref="GameOver"/>).</summary>
         protected virtual float Duration => 45f;
         protected virtual string HowTo => "";
+        /// <summary>What the START button for a seat says.</summary>
+        protected virtual string StartLabel(int seat) => "START";
         string HiKey => "ViR.Mini." + cfg.id;
         protected int HighScore { get => PlayerPrefs.GetInt(HiKey, 0); set { PlayerPrefs.SetInt(HiKey, value); PlayerPrefs.Save(); } }
 
-        public static bool IsMini(CabinetStyle s) => s == CabinetStyle.HoopShot || s == CabinetStyle.TargetBlaster || s == CabinetStyle.SkeeBall;
+        /// <summary>Every booth game: Hoop Shot onward (the four big machines come first in <see cref="CabinetStyle"/>).</summary>
+        public static bool IsMini(CabinetStyle s) => (int)s >= (int)CabinetStyle.HoopShot;
 
         /// <summary>Builds the booth and its game onto a machine root (local +Z faces the player).</summary>
         public static MiniGame Create(VisualKit kit, Transform root, MachineConfig cfg, CabinetParts parts)
@@ -53,6 +77,15 @@ namespace ViR.Mini
             {
                 CabinetStyle.HoopShot => root.gameObject.AddComponent<HoopShot>(),
                 CabinetStyle.SkeeBall => root.gameObject.AddComponent<SkeeBall>(),
+                CabinetStyle.TowerTumble => root.gameObject.AddComponent<ViR.Tower.TowerGame>(),
+                CabinetStyle.NeonPinball => root.gameObject.AddComponent<NeonPinball>(),
+                CabinetStyle.JumpRope => root.gameObject.AddComponent<JumpRope>(),
+                CabinetStyle.SplashRace => root.gameObject.AddComponent<SplashRace>(),
+                CabinetStyle.HammerTower => root.gameObject.AddComponent<HammerTower>(),
+                CabinetStyle.NeonJam => root.gameObject.AddComponent<NeonJam>(),
+                CabinetStyle.RingFling => root.gameObject.AddComponent<RingFling>(),
+                CabinetStyle.AxeThrow => root.gameObject.AddComponent<AxeThrow>(),
+                CabinetStyle.BoardSurfer => root.gameObject.AddComponent<BoardSurfer>(),
                 _ => root.gameObject.AddComponent<TargetBlaster>(),
             };
             g.kit = kit;
@@ -62,6 +95,8 @@ namespace ViR.Mini
             g.audioSrc.spatialBlend = 0.8f;
             g.startClip = MiniAudio.Arp(new[] { 72, 76, 79, 84 }, 0.08f);
             g.overClip = MiniAudio.Arp(new[] { 79, 76, 72, 67 }, 0.12f);
+            g.beepClip = MiniAudio.Tone(69, 0.3f, 9f);   // 3, 2, 1 ...
+            g.goClip = MiniAudio.Tone(81, 0.6f, 4f);     // ... GO! (an octave up, held longer)
             g.BuildBooth(parts);
             g.BuildGame(root);
             g.ShowAttract();
@@ -86,7 +121,13 @@ namespace ViR.Mini
             var posts = StartPosts;
             startButtons = new PokeButton[posts.Length];
             for (int i = 0; i < posts.Length; i++)
-                startButtons[i] = StartButton.OnPost(kit, root, posts[i], 0.95f, 0f, Env, Palette.Mint);
+                startButtons[i] = StartButton.OnPost(kit, root, posts[i], 0.95f, 0f, Env, Palette.Mint, StartLabel(i));
+            // HOW TO PLAY on the first post
+            if (posts.Length > 0)
+            {
+                var postT = startButtons[0].transform.parent.parent;
+                howTo = HowToPlay.Attach(kit, root, postT, 0.95f, new Vector3(0, 0, 0.75f), Env, a, cfg.displayName, () => HowToSteps);
+            }
 
             // Score screen on a tall back post (above everything the game puts on the counter)
             var post = VisualKit.Group(root, "ScorePost", new Vector3(0.85f, 0, -0.1f), Quaternion.Euler(0, -18, 0));
@@ -135,7 +176,65 @@ namespace ViR.Mini
         public void StartPressed()
         {
             if (ctx == null || paused) return;
-            if (phase == Phase.Ready || phase == Phase.Over) StartCountdown();
+            if (Resetting) { startAfterReset = true; infoText.text = "Resetting the game…\n<color=#FFE45C>Starting as soon as it's ready</color>"; return; }
+            if (phase == Phase.WaitBoard)
+            {
+                // No board to stand on: START again plays with the other controls
+                var bb = BalanceBoard.Instance;
+                if (bb == null || bb.Status != BalanceBoard.State.Connected) { boardSkipped = true; bb?.Motion.CancelCalibration(); StartCountdown(); }
+                return;
+            }
+            if (phase == Phase.Ready || phase == Phase.Over)
+            {
+                if (NeedsBoard) EnterWaitBoard();
+                else StartCountdown();
+            }
+        }
+
+        void EnterWaitBoard()
+        {
+            if (playing) OnRoundStop();
+            playing = false;
+            boardSkipped = false;
+            boardReadyAt = -1f;
+            phase = Phase.WaitBoard;
+            howTo?.Hide();
+            WaitBoardTick();
+        }
+
+        /// <summary>START on a board game: wait for you on the board (calibrating it to you first if needed).</summary>
+        void WaitBoardTick()
+        {
+            var bb = BalanceBoard.Instance;
+            if (bb == null || bb.Status != BalanceBoard.State.Connected || !bb.Live)
+            {
+                scoreText.text = "<size=60%>WAITING…</size>";
+                infoText.text = "Waiting for player to stand on board…\n<color=#FF7AB8>No Wii board connected</color> (choose WII BOARD on the start menu)\n<color=#FFE45C>Press START again to play without it</color>";
+                return;
+            }
+            var m = bb.Motion;
+            if (m.Calibrating)
+            {
+                int n = Mathf.Clamp(m.CalibStep, 1, 4);
+                int bars = Mathf.RoundToInt(m.CalibProgress * 10f);
+                scoreText.text = $"<size=55%>CALIBRATE {n}/4</size>";
+                infoText.text = $"<color=#FFE45C>{m.CalibPrompt}</color>\n<color=#7CFFB2>{new string('|', bars)}</color><color=#555577>{new string('|', 10 - bars)}</color>";
+                boardReadyAt = -1f;
+                return;
+            }
+            if (!m.OnBoard)
+            {
+                scoreText.text = "<size=60%>WAITING…</size>";
+                infoText.text = "Waiting for player to stand on board…";
+                boardReadyAt = -1f;
+                return;
+            }
+            // On the board: someone new (or never calibrated) gets a quick calibration first
+            if (!m.Calibrated || m.NewRider) { m.BeginCalibration(); return; }
+            if (boardReadyAt < 0f) boardReadyAt = Time.time + 0.8f;
+            scoreText.text = "READY!";
+            infoText.text = "<color=#7CFFB2>You're on the board!</color>";
+            if (Time.time >= boardReadyAt) StartCountdown();
         }
 
         /// <summary>Waiting for START.</summary>
@@ -145,7 +244,7 @@ namespace ViR.Mini
             playing = false;
             phase = Phase.Ready;
             scoreText.text = "READY";
-            infoText.text = HowTo + "\n<color=#FFE45C>Press START</color>";
+            infoText.text = (NeedsBoard ? "<color=#7CFFB2>Wii board game</color>\n" : "") + "Press START  ·  <color=#7FE8FF>?</color> HOW TO PLAY on the post";
         }
 
         protected bool IsReady => phase == Phase.Ready;
@@ -156,9 +255,18 @@ namespace ViR.Mini
             float dt = Time.deltaTime;
             switch (phase)
             {
+                case Phase.WaitBoard:
+                    WaitBoardTick();
+                    break;
                 case Phase.Countdown:
                     countdown -= dt;
-                    scoreText.text = countdown > 0.5f ? Mathf.CeilToInt(countdown - 0.5f).ToString() : "GO!";
+                    CountdownTick(Mathf.Clamp01(1f - countdown / 3.5f));
+                    {
+                        // A beep on every number and a higher one on GO, so you know exactly when to begin
+                        int shown = countdown > 0.5f ? Mathf.CeilToInt(countdown - 0.5f) : 0;
+                        if (shown != lastBeep) { lastBeep = shown; audioSrc.PlayOneShot(shown > 0 ? beepClip : goClip, 0.8f); }
+                        scoreText.text = shown > 0 ? shown.ToString() : "GO!";
+                    }
                     if (countdown <= 0f)
                     {
                         phase = Phase.Playing;
@@ -191,11 +299,24 @@ namespace ViR.Mini
 
         public void End()
         {
+            bool was = playing;
+            if (phase == Phase.WaitBoard) BalanceBoard.Instance?.Motion.CancelCalibration();
             if (playing) OnRoundStop();
             playing = false;
             phase = Phase.Idle;
             ctx = null;
+            startAfterReset = false;
+            howTo?.Hide();
+            if (was) BeginReset();
             ShowAttract();
+        }
+
+        /// <summary>Start the visible reset (if this game has one).</summary>
+        protected void BeginReset()
+        {
+            if (ResetSeconds <= 0f) return;
+            resetTotal = resetLeft = ResetSeconds;
+            ResetTick(0f);
         }
 
         // ---------------------------------------------------------------- flow helpers
@@ -206,7 +327,9 @@ namespace ViR.Mini
             playing = false;
             phase = Phase.Countdown;
             countdown = 3.5f;
+            lastBeep = -1;
             infoText.text = HowTo;
+            howTo?.Hide();
         }
 
         /// <summary>End the round now (timer ran out, or the game decided).</summary>
@@ -216,6 +339,7 @@ namespace ViR.Mini
             playing = false;
             phase = Phase.Over;
             OnRoundStop();
+            BeginReset();
             audioSrc.PlayOneShot(overClip, 0.6f);
             bool best = score > HighScore;
             if (best) HighScore = score;
@@ -243,8 +367,73 @@ namespace ViR.Mini
 
         void Update()
         {
+            if (resetLeft > 0f)
+            {
+                resetLeft -= Time.deltaTime;
+                ResetTick(Mathf.Clamp01(1f - resetLeft / resetTotal));
+                if (resetLeft <= 0f)
+                {
+                    resetLeft = 0f;
+                    if (startAfterReset && ctx != null && phase == Phase.Over) { startAfterReset = false; StartPressed(); }
+                }
+                return;
+            }
             if (phase == Phase.Idle) AttractTick(Time.deltaTime);
         }
+
+        // ---------------------------------------------------------------- shared helpers for the new booths
+
+        protected static Camera Cam => Camera.main;
+
+        /// <summary>Hand i's palm in machine space, and whether it's tracked.</summary>
+        protected bool PalmLocal(int i, out Vector3 p)
+        {
+            var s = Hand(i);
+            p = s.tracked ? Local(s.palm) : default;
+            return s.tracked;
+        }
+
+        /// <summary>Your head in machine space.</summary>
+        protected Vector3 HeadLocal => Cam != null ? Local(Cam.transform.position) : new Vector3(0, 1.6f, 0.75f);
+
+        protected void Buzz(int h, float amp, float seconds = 0.06f)
+        {
+            if (!Hand(h).isController) return;
+            var c = h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch;
+            OVRInput.SetControllerVibration(0.5f, amp, c);
+            buzzOff[h] = Time.time + seconds;
+        }
+        readonly float[] buzzOff = new float[2];
+
+        protected virtual void LateUpdate()
+        {
+            for (int h = 0; h < 2; h++)
+                if (buzzOff[h] > 0 && Time.time > buzzOff[h])
+                {
+                    buzzOff[h] = 0;
+                    OVRInput.SetControllerVibration(0, 0, h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch);
+                }
+        }
+
+        /// <summary>Hide the standard booth counter (games that build their own cabinet or need the floor clear).</summary>
+        protected void HideCounter()
+        {
+            foreach (Transform c in transform)
+            {
+                bool coinLabel = c.name == "Text" && Mathf.Abs(c.localPosition.z - 0.364f) < 0.01f && c.localPosition.y < 0.6f;
+                if (c.name == "Counter" || c.name == "NeonTube" || c.name == "CoinDoor" || c.name == "CoinSlot" || coinLabel) c.gameObject.SetActive(false);
+            }
+        }
+
+        /// <summary>Move the booth's score post (and so its screen) somewhere else in machine space.</summary>
+        protected void MoveScorePost(Vector3 pos, float yaw)
+        {
+            var post = transform.Find("ScorePost");
+            if (post != null) post.SetLocalPositionAndRotation(pos, Quaternion.Euler(0, yaw, 0));
+        }
+
+        /// <summary>A grab test: hand i is gripping (grip or trigger) now.</summary>
+        protected static bool Gripping(int i) { var s = Hand(i); return s.tracked && s.GrabStrength > 0.6f; }
 
         // ---------------------------------------------------------------- input helpers
 

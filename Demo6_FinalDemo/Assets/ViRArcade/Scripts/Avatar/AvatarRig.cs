@@ -43,6 +43,8 @@ namespace ViR
             { "accent3", new Color(1f, 0.92f, 0.4f) },
             { "frame", new Color(0.08f, 0.06f, 0.1f) },
             { "lens", new Color(0.02f, 0.02f, 0.05f) },
+            { "gold", new Color(1f, 0.76f, 0.22f) },
+            { "pearl", new Color(0.97f, 0.95f, 0.9f) },
         };
 
         public static bool Available => LoadPrefab() != null;

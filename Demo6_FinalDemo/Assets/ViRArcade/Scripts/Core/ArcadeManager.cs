@@ -8,14 +8,15 @@ namespace ViR
     /// <summary>
     /// Entry point. Put this on ONE empty GameObject in the scene and press Play.
     /// It builds the whole arcade around wherever the player is standing, then runs the flow:
-    ///   Welcome → Lobby (games spread around the hover-track; hop / glide / ride to one, PLAY)
+    ///   Start menu (JOIN, or VIEW FROM ABOVE ⇄ menu) → Lobby (games spread around the hover-track; hop / glide / ride to one, PLAY)
     ///   → (transition) → InGame → ConfirmReturn → (transition) → Lobby
     /// Moving around shifts the arcade world (child of the origin), never the player's rig, so with a
     /// second headset in the room both share one world: moves, PLAY and exit are synced (ArcadeSession).
     /// </summary>
     public class ArcadeManager : MonoBehaviour
     {
-        public enum State { Loading, Welcome, Lobby, Transitioning, InGame, ConfirmReturn }
+        /// <summary>Welcome = the start menu (its own place, see <see cref="TitleScreen"/>); Spectate = watching from above.</summary>
+        public enum State { Loading, Welcome, Lobby, Transitioning, InGame, ConfirmReturn, Spectate }
 
         [Header("Machines (leave empty to use the two built-in defaults)")]
         public List<MachineConfig> machines = new List<MachineConfig>();
@@ -84,6 +85,12 @@ namespace ViR
         readonly List<ArcadeMachineInteraction> machineViews = new List<ArcadeMachineInteraction>();
         readonly Dictionary<string, Transform> gameStations = new Dictionary<string, Transform>();
         Camera cam;
+        TitleScreen title;
+        SpectatorView spectator;
+        SettingsMenu settings;
+        ParticleSystem transitionBurst;
+        AudioClip arriveWhoosh;
+        bool busy; // a menu transition is running
 
 #if UNITY_EDITOR
         void OnValidate()
@@ -113,8 +120,7 @@ namespace ViR
             if (!ValidateShaders()) yield break;
             SetupCamera();
             BuildWorld(cam);
-            SetState(State.Welcome);
-            ui.ShowWelcome();
+            ShowTitle(intro: true);
         }
 
         /// <summary>
@@ -302,22 +308,41 @@ namespace ViR
             uiRoot.SetParent(transform, false);
             ui = uiRoot.gameObject.AddComponent<ArcadeUIManager>();
             ui.Build(kit);
-            ui.WelcomeGo.Pressed += () => { if (Current == State.Welcome) LeaveWelcome(); };
+            ui.WelcomeGo.Pressed += () => { if (Current == State.Welcome && welcomeStep == 0) StartCoroutine(JoinArcade()); };
+            ui.BoardYes.Pressed += BoardYes;
+            ui.BoardNo.Pressed += BoardNo;
+            BalanceBoard.Ensure();
             ui.ReturnYes.Pressed += () => { if (Current == State.ConfirmReturn) StartCoroutine(ReturnToArcade(share: true)); };
             ui.ReturnNo.Pressed += KeepPlaying;
-            var settings = uiRoot.gameObject.AddComponent<SettingsMenu>();
+            settings = uiRoot.gameObject.AddComponent<SettingsMenu>();
             settings.Build(kit, origin); // volume, floor height, movement; saved
             palm = uiRoot.gameObject.AddComponent<PalmMenu>();
             palm.Build(kit);
             palm.Pressed += label =>
             {
                 if (label == "EXIT" && Current == State.InGame) OnGameRequestsExit();
+                else if (label == "EXIT" && Current == State.Spectate) StartCoroutine(StopSpectating());
                 else if (label == "HOP" && (Current == State.Lobby || Current == State.InGame)) move.StartHandHop();
                 else if (label == "SETTINGS" && (Current == State.Lobby || Current == State.Welcome)) { if (settings.IsOpen) settings.Close(); else settings.Open(); }
             };
             settings.LinedUp += ApplyLineUp;
             var burst = kit.Burst(transform, "TransitionBurst", Palette.Pink, Palette.Cyan);
+            transitionBurst = burst;
             Environments.Init(burst, sfx);
+            arriveWhoosh = ProceduralAudio.Whoosh(1.6f);
+
+            // The start menu (its own place) and the view from above
+            title = uiRoot.gameObject.AddComponent<TitleScreen>();
+            title.Build(kit, origin, cam);
+            bool AtMenu() => Current == State.Welcome && welcomeStep == 0 && !busy;
+            title.Join.Pressed += () => { if (AtMenu()) StartCoroutine(JoinArcade()); };
+            title.Spectate.Pressed += () => { if (AtMenu()) StartCoroutine(StartSpectating()); };
+            title.Settings.Pressed += () => { if (AtMenu()) { if (settings.IsOpen) settings.Close(); else settings.Open(); } };
+            title.Board.Pressed += () => { if (AtMenu()) AskAboutBoard(); };
+            SpectatorView.FitTo(HoverTrack.RadiusFor(machines.Count));
+            spectator = uiRoot.gameObject.AddComponent<SpectatorView>();
+            spectator.Build(kit, origin, move, Track.Center);
+            spectator.ExitButton.Pressed += () => { if (Current == State.Spectate && !busy) StartCoroutine(StopSpectating()); };
 
             foreach (var r in GetComponentsInChildren<EnvironmentRoot>(true)) Environments.Register(r);
             Environments.SetImmediate(EnvironmentId.Arcade);
@@ -384,8 +409,26 @@ namespace ViR
                 CabinetStyle.TargetBlaster, EnvironmentId.Arcade, Palette.Cyan, Palette.Pink, Vector3.zero, 0f),
             MachineConfig.CreateDefault("skeeball", "SKEE-BALL", "Roll it up the lane. Aim for the 100s.",
                 CabinetStyle.SkeeBall, EnvironmentId.Arcade, Palette.Pink, Palette.Lemon, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("tower", "TOWER TUMBLE", "March on the board. Climb to the trophy. Dodge the drums!",
+                CabinetStyle.TowerTumble, EnvironmentId.Arcade, Palette.Lemon, Palette.Pink, Vector3.zero, 0f),
             MachineConfig.CreateDefault("claw", "CLAW MACHINE", "Grab the joystick. Steer the claw. Win a prize!",
                 CabinetStyle.Claw, EnvironmentId.Claw, Palette.Cyan, Palette.Lemon, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("pinball", "NEON PINBALL", "Triggers flip. Light N-E-O-N for multiball!",
+                CabinetStyle.NeonPinball, EnvironmentId.Arcade, Palette.Purple, Palette.Cyan, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("jumprope", "JUMP ROPE", "Hop on the board as the rope swings under you!",
+                CabinetStyle.JumpRope, EnvironmentId.Arcade, Palette.Lemon, Palette.Purple, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("splash", "SPLASH RACE", "Squirt the bullseye. Fill your rocket first!",
+                CabinetStyle.SplashRace, EnvironmentId.Arcade, Palette.Cyan, Palette.Warm, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("hammer", "HAMMER TOWER", "Swing the mallet. Ring the bell!",
+                CabinetStyle.HammerTower, EnvironmentId.Arcade, Palette.Warm, Palette.Lemon, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("jam", "NEON JAM", "Drums or keytar. Play the notes, rock the band!",
+                CabinetStyle.NeonJam, EnvironmentId.Arcade, Palette.Pink, Palette.Mint, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("ringfling", "RING FLING", "Toss rings over the bottles. Far rows score big!",
+                CabinetStyle.RingFling, EnvironmentId.Arcade, Palette.Pink, Palette.Cyan, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("axethrow", "AXE THROW", "Throw axes at the target. Hit the bullseye!",
+                CabinetStyle.AxeThrow, EnvironmentId.Arcade, Palette.Warm, Palette.Lemon, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("surfer", "BOARD SURFER", "Lean to carve, hop to jump. Ride the neon wave!",
+                CabinetStyle.BoardSurfer, EnvironmentId.Arcade, Palette.Cyan, Palette.Pink, Vector3.zero, 0f),
         };
 
         // ---------------------------------------------------------------- flow
@@ -394,13 +437,15 @@ namespace ViR
         {
             Current = s;
             if (Track != null) Track.SetControlsEnabled(s == State.Lobby);
-            if (move != null) move.InputEnabled = s == State.Lobby || s == State.InGame; // hop away to leave a game
+            if (move != null) move.InputEnabled = s == State.Lobby || s == State.InGame; // hop away to leave a game (never up above)
+            if (move != null) move.BoardWalkEnabled = false; // the board is only ever a game controller (no walking on it)
             ControllerPointer.HandRays = s != State.InGame;   // in games, pinch grabs things
             if (palm != null)
             {
                 if (s == State.InGame) palm.SetButtons(GameSettings.MoveMode != (int)Locomotion.Mode.Off ? new[] { "HOP" } : new string[0]);
                 else if (s == State.Lobby && GameSettings.MoveMode != (int)Locomotion.Mode.Off) palm.SetButtons("HOP", "SETTINGS");
                 else if (s == State.Lobby || s == State.Welcome) palm.SetButtons("SETTINGS");
+                else if (s == State.Spectate) palm.SetButtons("EXIT");
                 else palm.SetButtons();
             }
         }
@@ -408,10 +453,138 @@ namespace ViR
         /// <summary>Games give the host (first headset in the arcade) the main spot, so the host lines up on it.</summary>
         bool HostOrSolo => Session == null || !Session.Connected || Session.IsHost;
 
+        // The start menu's WII BOARD screens: 1 = "are you on a Wii Balance Board?", 2 = connecting to it (0 = the menu)
+        int welcomeStep;
+
+        void AskAboutBoard()
+        {
+            if (settings.IsOpen) settings.Close();
+            sfx.PlayOneShot(confirmClip, 0.6f);
+            welcomeStep = 1;
+            ui.ShowBoardQuestion();
+        }
+
+        void BoardYes()
+        {
+            if (Current != State.Welcome) return;
+            var board = BalanceBoard.Ensure();
+            if (welcomeStep == 1)
+            {
+                sfx.PlayOneShot(confirmClip, 0.6f);
+                board.Connect();
+                welcomeStep = 2;
+            }
+            else if (welcomeStep == 2 && board.Status == BalanceBoard.State.Connected) LeaveWelcome();
+        }
+
+        void BoardNo()
+        {
+            if (Current != State.Welcome || welcomeStep == 0) return;
+            BalanceBoard.Instance?.Disconnect();
+            LeaveWelcome();
+        }
+
+        void UpdateBoardMenu()
+        {
+            var b = BalanceBoard.Instance;
+            if (welcomeStep != 2 || b == null) return;
+            ui.ShowBoardConnecting(b.StatusLine, b.Status == BalanceBoard.State.Connected,
+                b.Status == BalanceBoard.State.Busy || b.Status == BalanceBoard.State.NoBoard);
+        }
+
+        /// <summary>Done with the board screens: back to the start menu.</summary>
         void LeaveWelcome()
         {
+            welcomeStep = 0;
             sfx.PlayOneShot(confirmClip, 0.6f);
             ui.HideAll();
+        }
+
+        // ---------------------------------------------------------------- the start menu and the view from above
+
+        /// <summary>Put the start menu up (its own place) with the arcade switched off underneath.</summary>
+        void ShowTitle(bool intro)
+        {
+            welcomeStep = 0;
+            ui.HideAll();
+            Environments.HideAllImmediate();
+            if (Avatars != null) { Avatars.Hidden = true; Avatars.HideRemote = true; }
+            title.Show(intro);
+            if (Application.isPlaying) StartCoroutine(Environments.FadeTo(EnvironmentId.Menu, 0f, intro ? 1.2f : 0.8f));
+            else Environments.SetChannel(EnvironmentId.Menu, 0f);
+            SetState(State.Welcome);
+        }
+
+        /// <summary>The menu warps away and the arcade (every game with it) fades in around you.</summary>
+        void LeaveTitle()
+        {
+            welcomeStep = 0;
+            ui.HideAll();
+            if (settings.IsOpen) settings.Close();
+            sfx.PlayOneShot(confirmClip, 0.6f);
+            StartCoroutine(title.Leave(1.4f));
+            StartCoroutine(Environments.FadeTo(EnvironmentId.Menu, 1f, 1.4f));
+        }
+
+        IEnumerator RevealArcade(float seconds, bool burstAtFeet)
+        {
+            if (burstAtFeet && transitionBurst != null) { transitionBurst.transform.position = PlayerFloor + Vector3.up * 0.05f; transitionBurst.Play(); }
+            sfx.PlayOneShot(arriveWhoosh, 0.6f);
+            foreach (var id in new List<EnvironmentId>(Environments.Registered))
+                StartCoroutine(Environments.FadeTo(id, 0f, seconds));
+            yield return new WaitForSeconds(seconds);
+        }
+
+        IEnumerator JoinArcade()
+        {
+            if (busy) yield break;
+            busy = true;
+            LeaveTitle();
+            yield return new WaitForSeconds(0.6f);
+            yield return RevealArcade(1.6f, true);
+            Avatars.Hidden = false;
+            Avatars.HideRemote = false;
+            busy = false;
+            SetState(State.Lobby);
+        }
+
+        IEnumerator StartSpectating()
+        {
+            if (busy) yield break;
+            busy = true;
+            LeaveTitle();
+            yield return new WaitForSeconds(0.6f);
+            spectator.Begin();            // the arcade far below you, still switched off
+            Avatars.HideRemote = false;    // you see the players; Hidden stays on so they don't see you
+            SetState(State.Spectate);
+            yield return RevealArcade(1.6f, false);
+            busy = false;
+        }
+
+        IEnumerator StopSpectating()
+        {
+            if (busy || Current != State.Spectate) yield break;
+            busy = true;
+            sfx.PlayOneShot(backClip, 0.6f);
+            SetState(State.Loading); // nothing to press while it fades (and nothing shared)
+            foreach (var id in new List<EnvironmentId>(Environments.Registered))
+                StartCoroutine(Environments.FadeTo(id, 1f, 0.9f));
+            yield return new WaitForSeconds(0.95f);
+            spectator.End();
+            busy = false;
+            ShowTitle(intro: false);
+        }
+
+        /// <summary>Debug / editor: skip the menu (the arcade on, no animation).</summary>
+        void SkipTitle()
+        {
+            if (Current != State.Welcome) return;
+            welcomeStep = 0;
+            ui.HideAll();
+            title.HideImmediate();
+            Environments.SetChannel(EnvironmentId.Menu, 1f);
+            Environments.ShowAll();
+            if (Avatars != null) { Avatars.Hidden = false; Avatars.HideRemote = false; }
             SetState(State.Lobby);
         }
 
@@ -437,7 +610,8 @@ namespace ViR
         void OnStartButton(int bay, int seat)
         {
             if (bay < 0 || bay >= machineViews.Count) return;
-            if (Current == State.Welcome) { ui.HideAll(); SetState(State.Lobby); }
+            if (Current == State.Spectate || busy) return; // watching from above: nothing down there is yours to press
+            SkipTitle();
             if (Current == State.InGame && bay == myBay) { games.StartPressed(); return; }
             if (Current == State.InGame) LeaveGame(share: true);
             if (Current != State.Lobby) return;
@@ -513,6 +687,15 @@ namespace ViR
             }
         }
 
+        void UpdateTitleStatus()
+        {
+            var b = BalanceBoard.Instance;
+            string board = b == null || b.Status == BalanceBoard.State.Off ? "<color=#FFE45C>Wii Board:</color> not connected"
+                : b.Status == BalanceBoard.State.Connected ? "<color=#FFE45C>Wii Board:</color> <color=#7CFFB2>connected</color>"
+                : "<color=#FFE45C>Wii Board:</color> <color=#FF8FB1>" + b.StatusLine + "</color>";
+            title.SetStatus(board, Session != null ? Session.Status : "Playing solo");
+        }
+
         void UpdateLobbyStatus()
         {
             bool together = Session != null && Session.Connected;
@@ -534,8 +717,16 @@ namespace ViR
             {
                 case State.Welcome:
                     UpdateLobbyStatus();
-                    if (Session != null) ui.SetWelcomeStatus("<color=#FFE45C>" + Session.Status + "</color>");
-                    if (Nav.SelectPressed) LeaveWelcome();
+                    UpdateTitleStatus();
+                    UpdateBoardMenu();
+                    title.PanelVisible(welcomeStep == 0 && !settings.IsOpen && !busy);
+                    if (busy) break;
+                    if (Nav.SelectPressed) { if (welcomeStep == 0) StartCoroutine(JoinArcade()); else BoardYes(); }
+                    else if (Nav.BackPressed && welcomeStep > 0) BoardNo();
+                    break;
+
+                case State.Spectate:
+                    if (!busy && spectator.Tick(Nav.BackPressed)) StartCoroutine(StopSpectating());
                     break;
 
                 case State.Lobby:
@@ -685,7 +876,7 @@ namespace ViR
         /// <summary>Debug panel / editor: press PLAY on the game you're at (or the nearest one).</summary>
         public void DebugPlay()
         {
-            if (Current == State.Welcome) { ui.HideAll(); SetState(State.Lobby); }
+            SkipTitle();
             OnPlayPressed(Track.Current >= 0 ? Track.Current : Track.Nearest);
         }
 
@@ -702,6 +893,29 @@ namespace ViR
             move.SetWorldImmediate(new Pose(Vector3.zero, Quaternion.identity));
             if (Session != null) Session.ManuallyLinedUp = true; // stop following the cloud anchor
             sfx.PlayOneShot(confirmClip, 0.6f);
+        }
+
+        /// <summary>Editor previews: the start menu (on = shown with the arcade off; off = back to the arcade).</summary>
+        public void PreviewTitle(bool on)
+        {
+            if (on)
+            {
+                Environments.HideAllImmediate();
+                Environments.SetChannel(EnvironmentId.Menu, 0f);
+                title.ShowImmediate();
+            }
+            else
+            {
+                title.HideImmediate();
+                Environments.SetChannel(EnvironmentId.Menu, 1f);
+                Environments.ShowAll();
+            }
+        }
+
+        /// <summary>Editor previews: up above the arcade (on), or back down (off).</summary>
+        public void PreviewSpectate(bool on)
+        {
+            if (on) spectator.Begin(); else spectator.End();
         }
 
         /// <summary>Editor previews: move the world so you stand on a game's play spot (eye at the origin, facing +Z).</summary>

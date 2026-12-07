@@ -174,10 +174,20 @@ namespace ViR.AirHockey
 
                 var console = VisualKit.Group(root, "Console", new Vector3(0, H + 0.02f, dirZ * (L * 0.5f + 0.17f)),
                     Quaternion.Euler(s == 0 ? 25f : -25f, 0, 0));
-                VisualKit.Box(console, "Panel", Vector3.zero, new Vector3(W * 0.9f, 0.025f, 0.12f), body);
+                VisualKit.Box(console, "Panel", Vector3.zero, new Vector3(W * 0.9f + (interactive ? 0.2f : 0f), 0.025f, 0.12f), body);
                 view.practiceButtons[s] = MakeButton(kit, console, "START", new Vector3(-0.28f, 0.02f, 0), Palette.Lemon, env, s);
                 view.rematchButtons[s] = MakeButton(kit, console, "REMATCH", new Vector3(0, 0.02f, 0), Palette.Mint, env, s);
                 view.exitButtons[s] = MakeButton(kit, console, "EXIT", new Vector3(0.28f, 0.02f, 0), Palette.Warm, env, s);
+                if (interactive)
+                    HowToPlay.AttachAt(kit, root, console, new Vector3(-0.45f, 0.019f, 0), (s == 0 ? Quaternion.identity : Quaternion.Euler(0, 180, 0)) * Quaternion.Euler(-90, 0, 0),
+                        new Vector3(s == 0 ? 0.95f : -0.95f, 1.5f, dirZ * (L * 0.5f - 0.1f)), new Vector3(0, 0, dirZ * (L * 0.5f + 0.6f)), env, col, "AIR HOCKEY", () => new[]
+                        {
+                            "Press START to play the computer, or have a friend stand at the other end",
+                            "Your mallet follows your hand across your half of the table",
+                            "Hit the puck into the goal at the far end; guard your own",
+                            "Bank shots off the side rails are hard to stop!",
+                            "REMATCH plays again; EXIT leaves the table",
+                        });
             }
 
             // FX: impact sparks, goal bursts, puck trail

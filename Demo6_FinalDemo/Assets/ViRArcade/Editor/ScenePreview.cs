@@ -45,9 +45,25 @@ namespace ViR.Editor
             var env = arcade.Environments;
             var ui = arcade.UI;
 
-            // 1. Welcome, then the arcade without UI
-            ShowPanels(() => ui.ShowWelcome());
-            Shot("welcome");
+            // 1. The start menu (its own place), then the arcade without UI
+            arcade.PreviewTitle(true);
+            Place(Eye, Eye + new Vector3(0, 0.12f, 1f), 90f);
+            Shot("title_menu");
+            Place(Eye + new Vector3(0, -0.2f, -1.2f), Eye + new Vector3(0, 0.9f, 6f), 80f);
+            Shot("title_wide");
+            Place(Eye, Eye + new Vector3(0, -0.3f, 1f), 70f);
+            Shot("title_panel");
+            arcade.PreviewTitle(false);
+            Place(Eye, Eye + Vector3.forward, 70f);
+            // The balance-board step of the start menu: the question, then connected, and someone else has the board
+            ShowPanels(() => ui.ShowBoardQuestion());
+            Shot("board_question");
+            HidePanels();
+            ShowPanels(() => ui.ShowBoardConnecting("Connected: board 1 (Wi-Fi).", true, false));
+            Shot("board_connected");
+            HidePanels();
+            ShowPanels(() => ui.ShowBoardConnecting("Someone else is using the board. You need another Wii board to connect.", false, true));
+            Shot("board_busy");
             HidePanels();
             var settings = Object.FindAnyObjectByType<SettingsMenu>();
             if (settings != null)
@@ -80,6 +96,16 @@ namespace ViR.Editor
             Shot("arcade_aerial");
             Place(c + new Vector3(4.2f, 1.7f, -2.6f), c + new Vector3(-1f, 0.6f, 2.5f), 80f);
             Shot("arcade_side");
+            // VIEW FROM ABOVE: standing on the glass platform, looking down at the arcade's middle
+            arcade.PreviewBay(0);
+            Place(Eye, Eye + Vector3.forward, 70f);
+            arcade.PreviewSpectate(true);
+            Place(Eye, Eye + Quaternion.Euler(SpectatorView.Pitch, 0, 0) * Vector3.forward, 90f);
+            Shot("spectate_view");
+            Place(Eye, Eye + Quaternion.Euler(60f, 0, 0) * Vector3.forward, 90f);
+            Shot("spectate_platform");
+            arcade.PreviewSpectate(false);
+            arcade.PreviewBay(0);
             // Mid-hop with the comfort fade
             var vignette = Object.FindAnyObjectByType<Vignette>(FindObjectsInactive.Include);
             if (vignette != null)
@@ -120,6 +146,8 @@ namespace ViR.Editor
             DanceShots(env);
             ClawShots(env);
             BlasterShots(env);
+            TowerShots(env);
+            NewGameShots(env);
             SkeeBallShots(env);
             HoopShots(env);
             PhotoboothShots(env);
@@ -377,6 +405,50 @@ namespace ViR.Editor
             Shot("blaster_gallery");
         }
 
+        /// <summary>The eight new booths: mid-game, from where you stand and from the side.</summary>
+        static void NewGameShots(EnvironmentManager env)
+        {
+            env.SetImmediate(EnvironmentId.Arcade);
+            void Two<T>(string name, System.Action<T> setup, Vector3 eye, Vector3 look, Vector3 wideEye, Vector3 wideLook, float fov = 80f) where T : Component
+            {
+                var g = Object.FindAnyObjectByType<T>(FindObjectsInactive.Include);
+                if (g == null) return;
+                setup(g);
+                foreach (var ps in g.GetComponentsInChildren<ParticleSystem>(true)) ps.Simulate(3f, true, true);
+                var m = g.transform;
+                Place(m.TransformPoint(eye), m.TransformPoint(look), fov);
+                Shot(name + "_player_view");
+                Place(m.TransformPoint(wideEye), m.TransformPoint(wideLook), 70f);
+                Shot(name + "_wide");
+            }
+            Two<Mini.NeonPinball>("pinball", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 0.95f, -0.2f), new Vector3(1.6f, 2.0f, 1.6f), new Vector3(0, 1.0f, -0.1f), 75f);
+            Two<Mini.JumpRope>("jumprope", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.0f, -1.2f), new Vector3(2.4f, 2.2f, 3.2f), new Vector3(0, 0.8f, 0.4f));
+            Two<Mini.SplashRace>("splash", g => g.PreviewPlaying(), new Vector3(-0.5f, 1.6f, 0.75f), new Vector3(-0.4f, 1.3f, -1.4f), new Vector3(2.2f, 2.1f, 2.0f), new Vector3(0, 1.1f, -0.6f));
+            Two<Mini.HammerTower>("hammer", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.5f, -0.45f), new Vector3(1.9f, 1.9f, 2.4f), new Vector3(0, 1.5f, -0.4f));
+            Two<Mini.NeonJam>("jam_select", g => g.PreviewSelect(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.2f, -0.4f), new Vector3(1.9f, 2.0f, 2.4f), new Vector3(0, 1.3f, -0.4f));
+            Two<Mini.NeonJam>("jam", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.4f, -1.0f), new Vector3(1.9f, 2.0f, 2.4f), new Vector3(0, 1.1f, -0.3f));
+            Two<Mini.RingFling>("ringfling", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 0.9f, -1.2f), new Vector3(1.9f, 1.9f, 1.4f), new Vector3(0, 0.9f, -1.1f));
+            Two<Mini.AxeThrow>("axethrow", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.4f, -1.9f), new Vector3(2.0f, 2.3f, 1.8f), new Vector3(0, 1.2f, -0.8f));
+            Two<Mini.BoardSurfer>("surfer", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 0.9f, -1.0f), new Vector3(1.6f, 1.8f, 0.9f), new Vector3(0, 0.9f, -1.2f));
+        }
+
+        static void TowerShots(EnvironmentManager env)
+        {
+            var tower = Object.FindAnyObjectByType<Tower.TowerGame>(FindObjectsInactive.Include);
+            if (tower == null) return;
+            env.SetImmediate(EnvironmentId.Arcade);
+            tower.PreviewPlaying();
+            var m = tower.transform;
+            Place(m.TransformPoint(new Vector3(0, 1.62f, 0.78f)), m.TransformPoint(new Vector3(0, 1.2f, -0.12f)), 78f);
+            Shot("tower_player_view");
+            Place(m.TransformPoint(new Vector3(0.05f, 1.25f, 0.32f)), m.TransformPoint(new Vector3(-0.05f, 1.05f, -0.12f)), 55f);
+            Shot("tower_closeup");
+            Place(m.TransformPoint(new Vector3(0.84f, 1.6f, 0.62f)), m.TransformPoint(new Vector3(0.2f, 1.15f, -0.12f)), 78f);
+            Shot("tower_boss_view");
+            Place(m.TransformPoint(new Vector3(-1.9f, 2.0f, 2.2f)), m.TransformPoint(new Vector3(0, 1.0f, -0.1f)), 65f);
+            Shot("tower_wide");
+        }
+
         static void HoopShots(EnvironmentManager env)
         {
             var hoop = Object.FindAnyObjectByType<Mini.HoopShot>(FindObjectsInactive.Include);
@@ -481,7 +553,7 @@ namespace ViR.Editor
             var c = go.AddComponent<Camera>();
             c.fieldOfView = 70f;
             c.nearClipPlane = 0.03f;
-            c.farClipPlane = 60f;
+            c.farClipPlane = 200f;
             c.clearFlags = CameraClearFlags.SolidColor;
             c.backgroundColor = new Color(0.03f, 0.02f, 0.07f);
             c.allowMSAA = true;

@@ -119,6 +119,42 @@ namespace ViR
 
         public bool IsShown(EnvironmentId id) => dissolve[(int)id] < 0.999f;
 
+        /// <summary>Every environment with a root (the arcade and each game's world).</summary>
+        public IEnumerable<EnvironmentId> Registered => roots.Keys;
+
+        public float DissolveOf(EnvironmentId id) => dissolve[(int)id];
+
+        /// <summary>Set one channel at once (0 shown … 1 gone).</summary>
+        public void SetChannel(EnvironmentId id, float value)
+        {
+            dissolve[(int)id] = value;
+            Apply();
+        }
+
+        /// <summary>Switch the arcade and every game's world off at once (the start menu stands in their place).</summary>
+        public void HideAllImmediate()
+        {
+            foreach (var kv in roots) dissolve[(int)kv.Key] = 1f;
+            Apply();
+        }
+
+        /// <summary>
+        /// Fade one channel to any amount (0 shown … 1 gone). Just under 1 keeps a root active while it's all but
+        /// invisible, so a game living in it keeps running (Tower Tumble fades the arcade around its players).
+        /// </summary>
+        public IEnumerator FadeTo(EnvironmentId id, float target, float seconds = 0.8f)
+        {
+            float from = dissolve[(int)id];
+            for (float t = 0; t < seconds; t += Time.deltaTime)
+            {
+                dissolve[(int)id] = Mathf.Lerp(from, target, Mathf.SmoothStep(0, 1, t / seconds));
+                Apply();
+                yield return null;
+            }
+            dissolve[(int)id] = target;
+            Apply();
+        }
+
         public IEnumerator TransitionTo(EnvironmentId target, Vector3 playerFloorPos)
         {
             if (Transitioning || target == Current) yield break;

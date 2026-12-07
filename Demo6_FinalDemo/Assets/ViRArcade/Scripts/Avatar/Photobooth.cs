@@ -199,6 +199,11 @@ namespace ViR
                 });
             Button(kit, panel, "FIT MY\nHEIGHT", new Vector3(0f, y, 0), Palette.Mint, 0.065f).Pressed += () => avatars?.Recalibrate();
             Button(kit, panel, "SNAP!", new Vector3(0.19f, y, 0), Palette.Lemon, 0.065f).Pressed += () => { if (!snapping) StartCoroutine(Snap()); };
+            // The other kind of photo: a classic booth strip, four poses in a row
+            y -= 0.125f;
+            Button(kit, panel, "PHOTO\nSTRIP", new Vector3(0.19f, y, 0), Palette.Pink, 0.065f).Pressed += () => { if (!snapping) StartCoroutine(SnapStrip()); };
+            var hint = VisualKit.Text(panel, "SNAP! = one photo\nPHOTO STRIP = 4 poses\nBoth save to your headset's gallery", new Vector3(-0.08f, y - 0.005f, -0.006f), 0.017f, Palette.Cream, 0.32f, false);
+            hint.alignment = TextAlignmentOptions.Left;
         }
 
         void Row(VisualKit kit, Transform panel, string name, ref float y, Func<int, Action<AvatarAppearance>> edit)
@@ -256,6 +261,14 @@ namespace ViR
             }
             countdown.text = "SAY CHEESE!";
             yield return Capture();
+            yield return Flash();
+            yield return new WaitForSeconds(1.2f);
+            countdown.text = "";
+            snapping = false;
+        }
+
+        IEnumerator Flash()
+        {
             sfx.PlayOneShot(shutter, 0.8f);
             flash.SetActive(true);
             for (float t = 0; t < 0.35f; t += Time.deltaTime)
@@ -264,7 +277,50 @@ namespace ViR
                 yield return null;
             }
             flash.SetActive(false);
-            yield return new WaitForSeconds(1.2f);
+        }
+
+        static readonly string[] Poses =
+        {
+            "STRIKE A POSE!", "SILLY FACE!", "PEACE SIGNS!", "HANDS UP!", "SUPERHERO!", "THUMBS UP!",
+            "SURPRISED!", "DANCE MOVE!", "FLEX!", "POINT AT THE CAMERA!", "HEART HANDS!", "SQUEEZE IN CLOSE!",
+        };
+
+        /// <summary>
+        /// A photo strip, like a real booth: four shots, each with a pose to strike and its own countdown and flash,
+        /// printed as one tall strip that slides out of the slot (and saved to the headset's gallery).
+        /// </summary>
+        IEnumerator SnapStrip()
+        {
+            if (!Application.isPlaying) yield break;
+            snapping = true;
+            // Four different poses, in a random order
+            var order = new List<string>(Poses);
+            for (int i = order.Count - 1; i > 0; i--) { int k = UnityEngine.Random.Range(0, i + 1); (order[i], order[k]) = (order[k], order[i]); }
+            var shots = new Texture2D[StripShots];
+            for (int n = 0; n < StripShots; n++)
+            {
+                countdown.text = $"<size=60%>POSE {n + 1} OF {StripShots}</size>\n{order[n]}";
+                sfx.PlayOneShot(tick, 0.4f);
+                yield return new WaitForSeconds(1.4f);
+                for (int i = 3; i >= 1; i--)
+                {
+                    countdown.text = $"<size=60%>{order[n]}</size>\n{i}";
+                    sfx.PlayOneShot(tick, 0.5f);
+                    yield return new WaitForSeconds(0.65f);
+                }
+                Texture2D shot = null;
+                yield return Shoot(StripShotW, StripShotH, t => shot = t);
+                shots[n] = shot;
+                countdown.text = n < StripShots - 1 ? "NICE!" : "DONE!";
+                yield return Flash();
+                yield return new WaitForSeconds(0.6f);
+            }
+            countdown.text = "PRINTING…";
+            var strip = ComposeStrip(shots);
+            foreach (var t in shots) if (t != null) Destroy(t);
+            ShowPrint(strip, tall: true);
+            Save(strip, "ViR-PhotoStrip");
+            yield return new WaitForSeconds(1.6f);
             countdown.text = "";
             snapping = false;
         }
@@ -285,18 +341,36 @@ namespace ViR
             VisualKit.Box(holder, "Card", new Vector3(0, -0.01f, 0.004f), new Vector3(0.26f, 0.25f, 0.006f), kit.Surface(Palette.Cream, Color.black, E, 0.2f, Palette.Pink));
             var shader = Shader.Find("Sprites/Default") ?? Shader.Find("UI/Default");
             printMat = new Material(shader) { color = new Color(0.12f, 0.1f, 0.18f) };
-            var quad = VisualKit.Primitive(PrimitiveType.Quad, holder, "Photo", Vector3.zero, new Vector3(0.235f, 0.176f, 1f), printMat);
-            printCaption = VisualKit.Text(holder, "Press A or X\nto snap a photo", new Vector3(0, -0.11f, -0.002f), 0.014f, Palette.Plum, 0.24f, true);
-            VisualKit.Text(holder, "PHOTO", new Vector3(0, 0.14f, -0.002f), 0.022f, Palette.Lemon, 0.24f, true, Palette.Warm);
+            var quad = VisualKit.Primitive(PrimitiveType.Quad, holder, "Photo", new Vector3(0, 0, -0.001f), new Vector3(0.235f, 0.176f, 1f), printMat);
+            printQuad = quad.transform;
+            // The print slot the photos come out of
+            printSlot = VisualKit.Box(holder, "PrintSlot", new Vector3(0, 0.135f, -0.006f), new Vector3(0.27f, 0.018f, 0.02f), kit.Surface(Palette.Deep, Color.black, E, 0.6f, Palette.Pink)).transform;
+            kit.NeonTube(holder, new Vector3(-0.125f, 0.135f, -0.017f), new Vector3(0.125f, 0.135f, -0.017f), Palette.Pink, E, 0.003f, halo: false);
+            printCaption = VisualKit.Text(holder, "A or X: a photo\nB or Y: a photo strip", new Vector3(0, -0.11f, -0.002f), 0.014f, Palette.Plum, 0.24f, true);
+            VisualKit.Text(holder, "PHOTOS", new Vector3(0, 0.165f, -0.002f), 0.022f, Palette.Lemon, 0.24f, true, Palette.Warm);
         }
+
+        const int StripShots = 4, StripShotW = 512, StripShotH = 384, StripBorder = 24, StripFooter = 72;
+        Transform printQuad, printSlot;
+        RenderTexture stripRT;
 
         /// <summary>
         /// Takes the photo: a camera behind the mirror renders the booth for one frame (your own head is shown
-        /// to it just for that frame), the picture goes on the print and is saved as a PNG on the headset.
+        /// to it just for that frame); the picture goes on the print and is saved to the headset's gallery.
         /// </summary>
         IEnumerator Capture()
         {
             if (!Application.isPlaying) yield break;
+            Texture2D tex = null;
+            yield return Shoot(PhotoW, PhotoH, t => tex = t);
+            if (tex == null) yield break;
+            ShowPrint(tex, tall: false);
+            Save(tex, "ViR-Photo");
+        }
+
+        /// <summary>One frame from the camera behind the mirror, at w × h.</summary>
+        IEnumerator Shoot(int w, int h, Action<Texture2D> got)
+        {
             if (photoCam == null)
             {
                 photoRT = new RenderTexture(PhotoW, PhotoH, 24) { name = "BoothPhoto" };
@@ -307,7 +381,6 @@ namespace ViR
                 go.transform.localRotation = Quaternion.LookRotation(new Vector3(0, 1.28f, -0.85f) - pos);
                 photoCam = go.AddComponent<Camera>();
                 photoCam.enabled = false;
-                photoCam.targetTexture = photoRT;
                 photoCam.fieldOfView = 58f;
                 photoCam.nearClipPlane = 0.05f;
                 photoCam.farClipPlane = 30f;
@@ -315,35 +388,98 @@ namespace ViR
                 photoCam.backgroundColor = new Color(0.06f, 0.03f, 0.12f);
                 photoCam.stereoTargetEye = StereoTargetEyeMask.None;
             }
+            var rt = w == PhotoW && h == PhotoH ? photoRT : (stripRT ??= new RenderTexture(StripShotW, StripShotH, 24) { name = "BoothStripShot" });
+            photoCam.targetTexture = rt;
             var me = avatars?.Local?.tracking;
             bool hid = me != null && me.hideLocalHead;
             if (me != null) me.hideLocalHead = false;
             photoCam.enabled = true;
             yield return new WaitForEndOfFrame();
-            var tex = new Texture2D(PhotoW, PhotoH, TextureFormat.RGB24, false) { name = "Photo" };
+            var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false) { name = "Photo" };
             var prev = RenderTexture.active;
-            RenderTexture.active = photoRT;
-            tex.ReadPixels(new Rect(0, 0, PhotoW, PhotoH), 0, 0);
+            RenderTexture.active = rt;
+            tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
             tex.Apply();
             RenderTexture.active = prev;
             photoCam.enabled = false;
             if (me != null) me.hideLocalHead = hid;
+            got(tex);
+        }
 
+        /// <summary>Four shots stacked on a cream strip with a neon footer, like a real booth print.</summary>
+        Texture2D ComposeStrip(Texture2D[] shots)
+        {
+            int w = StripShotW + StripBorder * 2, h = StripShots * StripShotH + (StripShots + 1) * StripBorder + StripFooter;
+            var strip = new Texture2D(w, h, TextureFormat.RGB24, false) { name = "Photo" };
+            var px = new Color32[w * h];
+            var cream = new Color32(246, 236, 214, 255);
+            for (int i = 0; i < px.Length; i++) px[i] = cream;
+            // Footer (at the bottom: texture rows start at the bottom): pink and cyan bands with a row of lemon stars
+            var pink = new Color32(255, 79, 163, 255); var cyan = new Color32(64, 230, 255, 255); var lemon = new Color32(255, 228, 92, 255);
+            for (int y = 8; y < StripFooter - 8; y++)
+                for (int x = StripBorder; x < w - StripBorder; x++)
+                {
+                    var c = y < 20 ? pink : y > StripFooter - 20 ? cyan : new Color32(32, 16, 52, 255);
+                    int sx = (x - StripBorder) % 64 - 32, sy = y - StripFooter / 2;
+                    if (y >= 20 && y <= StripFooter - 20 && Mathf.Abs(sx) + Mathf.Abs(sy) * 1.6f < 12) c = lemon; // little diamonds
+                    px[y * w + x] = c;
+                }
+            for (int n = 0; n < shots.Length; n++)
+            {
+                if (shots[n] == null) continue;
+                var src = shots[n].GetPixels32();
+                int sw = shots[n].width, sh = shots[n].height;
+                // Shot 1 at the top: rows count up from the bottom, so the last shot sits just above the footer
+                int oy = StripFooter + StripBorder + (shots.Length - 1 - n) * (StripShotH + StripBorder);
+                for (int y = 0; y < StripShotH && y < sh; y++)
+                    Array.Copy(src, y * sw, px, (oy + y) * w + StripBorder, Mathf.Min(sw, StripShotW));
+            }
+            strip.SetPixels32(px);
+            strip.Apply();
+            return strip;
+        }
+
+        /// <summary>The print slides out of the slot under the print frame.</summary>
+        void ShowPrint(Texture2D tex, bool tall)
+        {
             if (printMat.mainTexture is Texture2D old && old.name == "Photo") Destroy(old);
             printMat.mainTexture = tex;
             printMat.color = Color.white;
+            float hgt = tall ? 0.42f : 0.176f, wid = tall ? hgt * tex.width / tex.height : 0.235f;
+            printQuad.localScale = new Vector3(wid, hgt, 1f);
+            StopCoroutine(nameof(SlideOut));
+            StartCoroutine(nameof(SlideOut), hgt);
+        }
+
+        IEnumerator SlideOut(float hgt)
+        {
+            // Out of the slot at the top of the card, downward, with a little whirr
+            float endY = 0.13f - hgt * 0.5f;
+            for (float t = 0f; t < 1.4f; t += Time.deltaTime)
+            {
+                float u = Mathf.SmoothStep(0f, 1f, t / 1.4f);
+                printQuad.localPosition = new Vector3(0, Mathf.Lerp(0.13f + hgt * 0.5f, endY, u), -0.001f);
+                yield return null;
+            }
+            printQuad.localPosition = new Vector3(0, endY, -0.001f);
+        }
+
+        /// <summary>Into the headset's photo gallery (Pictures/Arcadium), and a copy in the app's own folder.</summary>
+        void Save(Texture2D tex, string prefix)
+        {
+            string name = $"{prefix}-{DateTime.Now:yyyyMMdd-HHmmss}.png";
+            byte[] png = tex.EncodeToPNG();
+            bool gallery = false;
             try
             {
                 string dir = Path.Combine(Application.persistentDataPath, "Photos");
                 Directory.CreateDirectory(dir);
-                File.WriteAllBytes(Path.Combine(dir, $"ViR-Photo-{System.DateTime.Now:yyyyMMdd-HHmmss}.png"), tex.EncodeToPNG());
-                printCaption.text = "Saved! Press A or X\nfor another";
+                File.WriteAllBytes(Path.Combine(dir, name), png);
             }
-            catch (System.Exception e)
-            {
-                Debug.LogWarning("[Photobooth] Couldn't save photo: " + e.Message);
-                printCaption.text = "Press A or X\nfor another";
-            }
+            catch (Exception e) { Debug.LogWarning("[Photobooth] Couldn't save a copy: " + e.Message); }
+            try { gallery = GallerySaver.Save(png, name, "Arcadium"); }
+            catch (Exception e) { Debug.LogWarning("[Photobooth] Couldn't save to the gallery: " + e.Message); }
+            printCaption.text = gallery ? "Saved to your gallery!\n(Pictures › Arcadium)" : Application.isEditor ? "Saved!" : "Couldn't reach the gallery\n(saved in the app)";
         }
 
         /// <summary>A / X on a controller (P on a keyboard) while you stand in the booth.</summary>
@@ -352,8 +488,12 @@ namespace ViR
             if (snapping || !Application.isPlaying) return;
             bool pressed = OVRInput.GetDown(OVRInput.Button.One) || OVRInput.GetDown(OVRInput.Button.Three) ||
                            (Keyboard.current != null && Keyboard.current.pKey.wasPressedThisFrame);
+            bool strip = OVRInput.GetDown(OVRInput.Button.Two) || OVRInput.GetDown(OVRInput.Button.Four) ||
+                         (Keyboard.current != null && Keyboard.current.oKey.wasPressedThisFrame);
             var cam = Camera.main;
-            if (pressed && cam != null && InBooth(cam.transform.position)) StartCoroutine(Snap());
+            if (cam == null || !InBooth(cam.transform.position)) return;
+            if (pressed) StartCoroutine(Snap());
+            else if (strip) StartCoroutine(SnapStrip());
         }
 
         // ---------------------------------------------------------------- accessory shelf
@@ -368,7 +508,11 @@ namespace ViR
             public bool armed;        // has been away from your head since it was picked up (so it doesn't snap straight back on)
             public Renderer glow;
             public TextMeshPro label;
+            public string name;
+            /// <summary>Claw prizes stay locked (a "?") until you've won them at the claw machine.</summary>
+            public bool Locked => acc >= AvatarAppearance.Accessory.necklace && (PlayerPrefs.GetInt(Claw.ClawGame.WonKey, 0) & (1 << (int)acc)) == 0;
         }
+        int clawMaskShown = -1;
 
         readonly List<ShelfItem> shelfItems = new List<ShelfItem>();
         readonly bool[] gripWas = new bool[2];
@@ -386,11 +530,11 @@ namespace ViR
             face.y = 0;
             shelf = VisualKit.Group(transform, "AccessoryShelf", pos, Quaternion.LookRotation(face.normalized));
             var wood = kit.Surface(Palette.Plum, Color.black, E, 0.6f, Palette.Cyan);
-            VisualKit.Box(shelf, "Back", new Vector3(0, 0, 0.06f), new Vector3(0.6f, 0.72f, 0.02f), kit.Glass(Palette.WithAlpha(Palette.Deep, 0.85f), Palette.Cyan, E, 0.4f));
-            kit.NeonFrame(shelf, new Vector3(0, 0, 0.05f), 0.6f, 0.72f, Palette.Cyan, E, 0.006f);
+            VisualKit.Box(shelf, "Back", new Vector3(0, -0.13f, 0.06f), new Vector3(0.6f, 0.98f, 0.02f), kit.Glass(Palette.WithAlpha(Palette.Deep, 0.85f), Palette.Cyan, E, 0.4f));
+            kit.NeonFrame(shelf, new Vector3(0, -0.13f, 0.05f), 0.6f, 0.98f, Palette.Cyan, E, 0.006f);
             VisualKit.Text(shelf, "ACCESSORIES", new Vector3(0, 0.3f, 0.04f), 0.04f, Palette.White, 0.55f, true, Palette.Cyan);
             VisualKit.Text(shelf, "Grab one, put it on your head. Wear as many as you like!", new Vector3(0, 0.255f, 0.04f), 0.017f, Palette.Cyan, 0.56f, false);
-            float[] boardY = { 0.07f, -0.2f };
+            float[] boardY = { 0.07f, -0.2f, -0.52f };
             foreach (float by in boardY)
             {
                 VisualKit.Box(shelf, "Board", new Vector3(0, by, -0.02f), new Vector3(0.58f, 0.018f, 0.16f), wood);
@@ -406,19 +550,28 @@ namespace ViR
                 (AvatarAppearance.Accessory.sunglasses, "SHADES", new Vector3(0.18f, boardY[0], -0.03f)),
                 (AvatarAppearance.Accessory.bow, "BOW", new Vector3(-0.18f, boardY[1], -0.03f)),
                 (AvatarAppearance.Accessory.partyhat, "PARTY HAT", new Vector3(0f, boardY[1], -0.03f)),
+                // Claw prizes: locked until you win them
+                (AvatarAppearance.Accessory.necklace, "NECKLACE", new Vector3(-0.22f, boardY[2], -0.03f)),
+                (AvatarAppearance.Accessory.crown, "CROWN", new Vector3(-0.11f, boardY[2], -0.03f)),
+                (AvatarAppearance.Accessory.catears, "CAT EARS", new Vector3(0f, boardY[2], -0.03f)),
+                (AvatarAppearance.Accessory.earrings, "EARRINGS", new Vector3(0.11f, boardY[2], -0.03f)),
+                (AvatarAppearance.Accessory.bowtie, "BOW TIE", new Vector3(0.22f, boardY[2], -0.03f)),
             };
+            VisualKit.Text(shelf, "CLAW PRIZES  ·  win them at the claw machine", new Vector3(0, boardY[2] + 0.2f, 0.04f), 0.016f, Palette.Lemon, 0.56f, true, Palette.Warm);
             foreach (var slot in slots)
             {
-                var glow = VisualKit.Primitive(PrimitiveType.Cylinder, shelf, "Spot", slot.at + new Vector3(0, 0.011f, 0), new Vector3(0.11f, 0.002f, 0.11f), glowOff);
-                var label = VisualKit.Text(shelf, slot.name, slot.at + new Vector3(0, -0.02f, -0.085f), 0.016f, Palette.Cream, 0.16f, true);
+                bool claw = slot.acc >= AvatarAppearance.Accessory.necklace;
+                var glow = VisualKit.Primitive(PrimitiveType.Cylinder, shelf, "Spot", slot.at + new Vector3(0, 0.011f, 0), new Vector3(claw ? 0.09f : 0.11f, 0.002f, claw ? 0.09f : 0.11f), glowOff);
+                var label = VisualKit.Text(shelf, slot.name, slot.at + new Vector3(0, -0.02f, -0.085f), claw ? 0.012f : 0.016f, Palette.Cream, claw ? 0.105f : 0.16f, true);
                 var item = DisplayModel(kit, slot.acc);
                 item.SetParent(shelf, false);
+                if (claw) item.localScale *= 0.75f;
                 item.localPosition = slot.at + new Vector3(0, 0.06f, 0);
                 var btn = item.gameObject.AddComponent<PokeButton>(); // laser + trigger wears it
                 btn.radius = 0.06f;
                 var acc = slot.acc;
                 btn.Pressed += () => Toggle(acc);
-                shelfItems.Add(new ShelfItem { acc = acc, t = item, homePos = item.localPosition, homeRot = item.localRotation, glow = glow.GetComponent<Renderer>(), label = label });
+                shelfItems.Add(new ShelfItem { acc = acc, t = item, homePos = item.localPosition, homeRot = item.localRotation, glow = glow.GetComponent<Renderer>(), label = label, name = slot.name });
             }
             var off = Button(kit, shelf, "TAKE OFF", new Vector3(0.18f, boardY[1] + 0.11f, -0.07f), Palette.Pink, 0.06f);
             off.Pressed += () => { avatars?.ChangeLook(a => a.accessories = 0); sfx?.PlayOneShot(tick, 0.5f); RefreshShelf(); };
@@ -426,14 +579,14 @@ namespace ViR
         }
 
         /// <summary>A display copy of an accessory (about 1.3× life size), built from simple shapes.</summary>
-        Transform DisplayModel(VisualKit kit, AvatarAppearance.Accessory acc)
+        public static Transform DisplayModel(VisualKit kit, AvatarAppearance.Accessory acc, EnvironmentId env = E)
         {
             var root = new GameObject("Shelf_" + acc).transform;
-            var pink = kit.Surface(new Color(1f, 0.32f, 0.62f), Color.black, E, 0.4f, Palette.White);
-            var dark = kit.Surface(new Color(0.08f, 0.06f, 0.1f), Color.black, E, 0.5f, Palette.Cyan);
-            var lens = kit.Surface(new Color(0.02f, 0.02f, 0.05f), Color.black, E, 0.8f, Palette.Purple);
-            var cyan = kit.Surface(new Color(0.2f, 0.85f, 1f), Color.black, E, 0.4f, Palette.White);
-            var lemon = kit.Surface(new Color(1f, 0.92f, 0.4f), Color.black, E, 0.4f, Palette.White);
+            var pink = kit.Surface(new Color(1f, 0.32f, 0.62f), Color.black, env, 0.4f, Palette.White);
+            var dark = kit.Surface(new Color(0.08f, 0.06f, 0.1f), Color.black, env, 0.5f, Palette.Cyan);
+            var lens = kit.Surface(new Color(0.02f, 0.02f, 0.05f), Color.black, env, 0.8f, Palette.Purple);
+            var cyan = kit.Surface(new Color(0.2f, 0.85f, 1f), Color.black, env, 0.4f, Palette.White);
+            var lemon = kit.Surface(new Color(1f, 0.92f, 0.4f), Color.black, env, 0.4f, Palette.White);
             switch (acc)
             {
                 case AvatarAppearance.Accessory.headband:
@@ -468,6 +621,56 @@ namespace ViR
                     }
                     VisualKit.Primitive(PrimitiveType.Sphere, root, "Pom", new Vector3(0, -0.045f + 0.14f, 0), Vector3.one * 0.028f, lemon);
                     break;
+                case AvatarAppearance.Accessory.necklace:
+                {
+                    var pearl = kit.Surface(new Color(0.97f, 0.95f, 0.9f), new Color(0.1f, 0.1f, 0.1f), env, 0.8f, Palette.White);
+                    for (int i = 0; i < 22; i++)
+                    {
+                        float ang = i * Mathf.PI * 2f / 22;
+                        VisualKit.Primitive(PrimitiveType.Sphere, root, "Pearl", new Vector3(Mathf.Sin(ang) * 0.06f, -Mathf.Cos(ang) * 0.07f, 0), Vector3.one * 0.016f, pearl);
+                    }
+                    VisualKit.Primitive(PrimitiveType.Sphere, root, "Gem", new Vector3(0, -0.09f, 0.005f), new Vector3(0.028f, 0.036f, 0.014f), cyan);
+                    break;
+                }
+                case AvatarAppearance.Accessory.crown:
+                {
+                    var gold = kit.Surface(new Color(1f, 0.76f, 0.22f), new Color(0.15f, 0.1f, 0f), env, 1f, Palette.White);
+                    VisualKit.MeshObject(root, "Band", MeshFactory.Torus(1f, 0.2f, 32, 8), gold, Vector3.zero, Quaternion.identity, new Vector3(0.065f, 0.12f, 0.065f));
+                    for (int k = 0; k < 5; k++)
+                    {
+                        float ang = k * 72f * Mathf.Deg2Rad;
+                        var at = new Vector3(Mathf.Sin(ang) * 0.065f, 0.03f, Mathf.Cos(ang) * 0.065f);
+                        VisualKit.Primitive(PrimitiveType.Capsule, root, "Point", at, new Vector3(0.018f, 0.03f, 0.018f), gold);
+                        VisualKit.Primitive(PrimitiveType.Sphere, root, "Gem", at + Vector3.up * 0.035f, Vector3.one * 0.016f, pink);
+                    }
+                    break;
+                }
+                case AvatarAppearance.Accessory.catears:
+                    for (int sgn = -1; sgn <= 1; sgn += 2)
+                    {
+                        var ear = VisualKit.Group(root, "Ear", new Vector3(sgn * 0.045f, 0.05f, 0), Quaternion.Euler(0, 0, -sgn * 14f));
+                        VisualKit.MeshObject(ear, "Outer", MeshFactory.Cone(1f, 1f), dark, Vector3.zero, Quaternion.identity, new Vector3(0.035f, 0.07f, 0.014f));
+                        VisualKit.MeshObject(ear, "Inner", MeshFactory.Cone(1f, 1f), pink, new Vector3(0, 0.004f, 0.009f), Quaternion.identity, new Vector3(0.022f, 0.05f, 0.006f));
+                    }
+                    VisualKit.MeshObject(root, "Band", MeshFactory.Torus(1f, 0.08f, 32, 6), dark, new Vector3(0, -0.04f, 0), Quaternion.Euler(0, 0, 0), new Vector3(0.07f, 0.07f, 0.05f));
+                    break;
+                case AvatarAppearance.Accessory.earrings:
+                {
+                    var gold = kit.Surface(new Color(1f, 0.76f, 0.22f), new Color(0.15f, 0.1f, 0f), env, 1f, Palette.White);
+                    var pearl = kit.Surface(new Color(0.97f, 0.95f, 0.9f), new Color(0.1f, 0.1f, 0.1f), env, 0.8f, Palette.White);
+                    for (int sgn = -1; sgn <= 1; sgn += 2)
+                    {
+                        VisualKit.MeshObject(root, "Hoop", MeshFactory.Torus(1f, 0.12f, 28, 6), gold, new Vector3(sgn * 0.035f, 0, 0), Quaternion.Euler(0, 0, 90), Vector3.one * 0.03f);
+                        VisualKit.Primitive(PrimitiveType.Sphere, root, "Drop", new Vector3(sgn * 0.035f, -0.036f, 0), Vector3.one * 0.018f, pearl);
+                    }
+                    break;
+                }
+                case AvatarAppearance.Accessory.bowtie:
+                    VisualKit.Primitive(PrimitiveType.Sphere, root, "WingL", new Vector3(-0.04f, 0, 0), new Vector3(0.07f, 0.05f, 0.025f), cyan);
+                    VisualKit.Primitive(PrimitiveType.Sphere, root, "WingR", new Vector3(0.04f, 0, 0), new Vector3(0.07f, 0.05f, 0.025f), cyan);
+                    VisualKit.Primitive(PrimitiveType.Sphere, root, "Knot", new Vector3(0, 0, 0.006f), new Vector3(0.026f, 0.03f, 0.026f), cyan);
+                    root.localScale = Vector3.one * 1.2f;
+                    break;
             }
             return root;
         }
@@ -489,11 +692,14 @@ namespace ViR
 
         void RefreshShelf()
         {
+            clawMaskShown = PlayerPrefs.GetInt(Claw.ClawGame.WonKey, 0);
             foreach (var it in shelfItems)
             {
-                bool on = Worn(it.acc);
+                bool on = Worn(it.acc), locked = it.Locked;
                 it.glow.sharedMaterial = on ? glowOn : glowOff;
-                it.label.color = on ? Palette.Lemon : Palette.Cream;
+                it.label.color = on ? Palette.Lemon : locked ? new Color(0.55f, 0.5f, 0.65f) : Palette.Cream;
+                it.label.text = locked ? "?" : it.name;
+                if (it.t.gameObject.activeSelf == locked) it.t.gameObject.SetActive(!locked); // not won yet: an empty spot
             }
         }
 
@@ -507,6 +713,11 @@ namespace ViR
                 case AvatarAppearance.Accessory.headband: return new Vector3(0f, 0.1f, 0.06f);
                 case AvatarAppearance.Accessory.bow: return new Vector3(0.08f, 0.12f, 0f);
                 case AvatarAppearance.Accessory.partyhat: return new Vector3(0f, 0.2f, 0f);
+                case AvatarAppearance.Accessory.crown: return new Vector3(0f, 0.17f, 0.02f);
+                case AvatarAppearance.Accessory.catears: return new Vector3(0f, 0.16f, -0.02f);
+                case AvatarAppearance.Accessory.earrings: return new Vector3(0.1f, -0.06f, 0f);
+                case AvatarAppearance.Accessory.necklace: return new Vector3(0f, -0.3f, 0.06f);
+                case AvatarAppearance.Accessory.bowtie: return new Vector3(0f, -0.24f, 0.08f);
             }
             return Vector3.zero;
         }
@@ -518,6 +729,7 @@ namespace ViR
             var ht = HandTracking.Instance;
             var cam = Camera.main;
             if (ht == null || cam == null || shelfItems.Count == 0) return;
+            if (PlayerPrefs.GetInt(Claw.ClawGame.WonKey, 0) != clawMaskShown) RefreshShelf(); // won something at the claw
             Vector3 head = cam.transform.position;
             for (int h = 0; h < 2; h++)
             {
@@ -533,7 +745,7 @@ namespace ViR
                     float best = GrabReach;
                     foreach (var it in shelfItems)
                     {
-                        if (it.heldBy >= 0) continue;
+                        if (it.heldBy >= 0 || it.Locked) continue;
                         float d = Vector3.Distance(hand, it.t.position);
                         if (d < best) { best = d; held = it; }
                     }

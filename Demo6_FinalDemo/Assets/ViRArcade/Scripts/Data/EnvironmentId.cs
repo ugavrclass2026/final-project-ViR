@@ -11,6 +11,10 @@ namespace ViR
         Claw = 2,
         AirHockey = 3,
         ZapAZorb = 4,
+        /// <summary>Tower Tumble's life-size tower (first person), shown only to the people playing it.</summary>
+        TowerWorld = 5,
+        /// <summary>The start menu (its own place: horizon, sun, the ARCADIUM sign). The arcade is switched off underneath.</summary>
+        Menu = 6,
         /// <summary>Always visible (UI, prompts). Never dissolved.</summary>
         UI = 15,
     }
@@ -25,5 +29,14 @@ namespace ViR
         HoopShot = 4,
         TargetBlaster = 5,
         SkeeBall = 6,
+        TowerTumble = 7,
+        NeonPinball = 8,
+        JumpRope = 9,
+        SplashRace = 10,
+        HammerTower = 11,
+        NeonJam = 12,
+        RingFling = 13,
+        AxeThrow = 14,
+        BoardSurfer = 15,
     }
 }

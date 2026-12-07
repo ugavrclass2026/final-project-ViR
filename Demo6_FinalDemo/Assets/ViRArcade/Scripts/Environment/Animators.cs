@@ -90,3 +90,33 @@ namespace ViR
         void Update() => transform.localRotation = baseRot * Quaternion.AngleAxis(Mathf.Sin(Time.time * speed + phase) * angle, axis);
     }
 }
+
+namespace ViR
+{
+    /// <summary>
+    /// Circles its parent's up axis (you stand at the middle): a slow loop at a set radius and height, with a
+    /// gentle bob and an optional tilt to the loop. <see cref="Spread"/> pushes every orbiter outward (the
+    /// title screen's exit).
+    /// </summary>
+    public class Orbiter : MonoBehaviour
+    {
+        public static float Spread = 1f;
+        public float radius = 4f, height = 1.6f, degreesPerSecond = 15f, phase, bob = 0.1f, bobSpeed = 1f, tilt;
+        public bool faceAlong;
+
+        void Update()
+        {
+            float a = (phase + Time.time * degreesPerSecond) * Mathf.Deg2Rad;
+            float r = radius * Spread;
+            var p = new Vector3(Mathf.Sin(a) * r, 0f, Mathf.Cos(a) * r);
+            p = Quaternion.Euler(tilt, 0, 0) * p;
+            p.y += height + Mathf.Sin(Time.time * bobSpeed + phase) * bob;
+            transform.localPosition = p;
+            if (faceAlong)
+            {
+                var fwd = new Vector3(Mathf.Cos(a), 0, -Mathf.Sin(a)) * Mathf.Sign(degreesPerSecond);
+                transform.localRotation = Quaternion.LookRotation(fwd);
+            }
+        }
+    }
+}

@@ -10,7 +10,8 @@ public sealed class AvatarAppearance : MonoBehaviour
     public enum Eyes { Brown, Blue, Green, Hazel, Gray }
     public enum Shirt { Forest, Coral, Blue, Plum, Gold }
     public enum Hairstyle { crop, sweep, curls, bob, bun, none, @long, ponytail, pigtails }
-    public enum Accessory { none, headband, glasses, sunglasses, bow, partyhat }
+    // The first five are on the photo booth shelf; the rest are claw-machine prizes (won, not picked).
+    public enum Accessory { none, headband, glasses, sunglasses, bow, partyhat, necklace, crown, catears, earrings, bowtie }
     public Skin skin = Skin.Peach;
     public Hair hair = Hair.Espresso;
     public Eyes eyes = Eyes.Brown;
@@ -123,7 +124,7 @@ public sealed class AvatarAppearance : MonoBehaviour
     public void SetShirt(int value) { shirt = (Shirt)Mathf.Clamp(value, 0, 4); Apply(); }
     public void SetHairstyle(int value) { hairstyle = (Hairstyle)Mathf.Clamp(value, 0, 8); Apply(); }
     public void SetHeight(float value) { height = Mathf.RoundToInt(value); Apply(); }
-    public void ToggleAccessory(int value) { var a = (Accessory)Mathf.Clamp(value, 0, 5); Wear(a, !Has(a)); Apply(); }
+    public void ToggleAccessory(int value) { var a = (Accessory)Mathf.Clamp(value, 0, (int)Accessory.bowtie); Wear(a, !Has(a)); Apply(); }
 
     [Serializable]
     class Settings { public int version = 1; public string skin, hair, eyes, shirt, hairstyle, accessory, accessories; public int height = 100; }

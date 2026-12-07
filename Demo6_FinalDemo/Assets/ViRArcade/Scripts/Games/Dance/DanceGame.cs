@@ -38,6 +38,7 @@ namespace ViR.Dance
         static readonly Quaternion FaceYou = Quaternion.Euler(0, 180, 0);
 
         public IStepInput steps = new HeadStepInput();
+        readonly IStepInput headSteps = new HeadStepInput();
 
         // ---- built once
         VisualKit kit;
@@ -70,7 +71,7 @@ namespace ViR.Dance
         Material plateOff, plateHere, plateWant, plateBoth;
 
         // ---- per play
-        enum Phase { Idle, Select, Playing, Results }
+        enum Phase { Idle, Select, WaitBoard, Playing, Results }
         Phase phase = Phase.Idle;
         GameContext ctx;
         bool paused;
@@ -138,19 +139,8 @@ namespace ViR.Dance
         /// A balance-board replica: a white rounded board with a grey plate for each foot. The plates light up
         /// to show where your weight goes (left plate, right plate, or both for the centre).
         /// </summary>
-        Renderer[] BuildBoard(Transform parent, string name, Vector3 pos)
-        {
-            var g = VisualKit.Group(parent, name, pos);
-            var white = kit.Surface(new Color(0.94f, 0.94f, 0.96f), new Color(0.05f, 0.05f, 0.06f), Env, 0.4f, Color.white);
-            VisualKit.Box(g, "Body", new Vector3(0, 0.025f, 0), new Vector3(0.36f, 0.05f, 0.34f), white);
-            foreach (float s in new[] { -1f, 1f })
-                VisualKit.Primitive(PrimitiveType.Cylinder, g, "End", new Vector3(s * 0.18f, 0.025f, 0), new Vector3(0.34f, 0.025f, 0.34f), white);
-            var plates = new Renderer[2];
-            for (int p = 0; p < 2; p++) // plate 0 on +X (your left), plate 1 on -X (your right)
-                plates[p] = VisualKit.Box(g, "FootPlate", new Vector3(p == 0 ? 0.17f : -0.17f, 0.052f, 0), new Vector3(0.24f, 0.006f, 0.27f), plateOff).GetComponent<Renderer>();
-            VisualKit.Primitive(PrimitiveType.Sphere, g, "PowerLight", new Vector3(0, 0.03f, 0.172f), Vector3.one * 0.015f, kit.Neon(Palette.Cyan, Env, 1.5f));
-            return plates;
-        }
+        Renderer[] BuildBoard(Transform parent, string name, Vector3 pos) =>
+            BalanceBoardModel.Build(kit, parent, name, pos, Env, plateOff); // plate 0 on +X (your left), plate 1 on -X (your right)
 
         /// <summary>Light a board's plates: where you should be (want) and where you are (here). -1 left, 0 both, +1 right; 99 = none.</summary>
         void LightBoard(Renderer[] plates, int want, int here)
@@ -339,6 +329,17 @@ namespace ViR.Dance
             // P1 START on your left wing, P2 START on your right
             for (int s = 0; s < 2; s++)
                 seatStart[s] = StartButton.Build(kit, kiosk, new Vector3(s == 0 ? 0.64f : -0.64f, 0.97f, 0.02f), Quaternion.identity, Env, SeatCol[s], s == 0 ? "P1 START" : "P2 START");
+            // HOW TO PLAY on the pedestal's front, its sign standing off the kiosk's left wing
+            HowToPlay.AttachAt(kit, kiosk, kiosk, new Vector3(0.16f, 0.78f, 0.137f), Quaternion.identity,
+                new Vector3(1.25f, 1.45f, 0.05f), new Vector3(0, 0, 1.5f), Env, Palette.Pink, "DANCE", () => new[]
+                {
+                    "Pick a song and a level on the screen, then press START",
+                    "Copy the dancer: reach your hands to the glowing targets and move the way the trails show",
+                    "Moves are judged by your arm positions and swings, so big clear moves score best",
+                    "On a Wii board: step left / right when the floor arrows light (it calibrates first)",
+                    "On the beat = PERFECT; keep it up for a combo",
+                    "A friend can join with P2 START on the other wing",
+                });
         }
 
         PokeButton Pill(string text, float x, float y, Color col, float width)
@@ -450,6 +451,41 @@ namespace ViR.Dance
         {
             if (paused || ctx == null) return;
             if (phase == Phase.Select || phase == Phase.Results) StartSong(true);
+            else if (phase == Phase.WaitBoard) { boardSkip = true; StartSong(true); }   // START again: dance without the board
+        }
+
+        bool boardSkip;
+
+        /// <summary>A Wii board is connected but you're not on it (or it hasn't been calibrated to you yet).</summary>
+        bool MustWaitForBoard()
+        {
+            var b = BalanceBoard.Instance;
+            if (boardSkip || b == null || b.Status != BalanceBoard.State.Connected || !b.Live) return false;
+            var m = b.Motion;
+            return !m.OnBoard || !m.Calibrated || m.Calibrating || m.NewRider;
+        }
+
+        /// <summary>Waiting for you on the board: the kiosk walks you through calibrating it, then the song starts.</summary>
+        void WaitBoardTick()
+        {
+            var b = BalanceBoard.Instance;
+            if (b == null || !b.Live) { StartSong(true); return; }
+            var m = b.Motion;
+            if (m.OnBoard && (!m.Calibrated || m.NewRider) && !m.Calibrating) m.BeginCalibration();
+            if (m.Calibrating)
+            {
+                int bars = Mathf.RoundToInt(m.CalibProgress * 10f);
+                menu.Set($"CALIBRATING  {Mathf.Clamp(m.CalibStep, 1, 4)}/4",
+                    $"<color=#FFE45C>{m.CalibPrompt}</color>\n<color=#7CFFB2>{new string('|', bars)}</color><color=#555577>{new string('|', 10 - bars)}</color>",
+                    "Press START to dance without the board");
+                return;
+            }
+            if (!m.OnBoard)
+            {
+                menu.Set("WAITING…", $"Waiting for player to stand on board…\n<size=80%>Step onto the P{mySeat + 1} board</size>", "Press START to dance without the board");
+                return;
+            }
+            StartSong(true);
         }
 
         public void End()
@@ -481,6 +517,9 @@ namespace ViR.Dance
                     break;
                 case Phase.Playing:
                     PlayTick(dt);
+                    break;
+                case Phase.WaitBoard:
+                    WaitBoardTick();
                     break;
             }
             if (phase == Phase.Select || phase == Phase.Results)
@@ -556,6 +595,14 @@ namespace ViR.Dance
         void StartSong(bool share)
         {
             if (song == null) return;
+            if (share && MustWaitForBoard())
+            {
+                ShowButtons(false, false);
+                phase = Phase.WaitBoard;
+                WaitBoardTick();
+                return;
+            }
+            boardSkip = false;
             preview.Stop();
             ShowButtons(false, false);
             menu.body.transform.localPosition = new Vector3(0, 0.02f, -0.005f);
@@ -573,6 +620,7 @@ namespace ViR.Dance
             bodyScale = Mathf.Clamp(eye / 1.6f, 0.8f, 1.15f);
             centre = new Vector3(SeatX(mySeat), 0, 0);
             calibrated = false;
+            steps = BoardStepInput.Best(headSteps); // the balance board when it's connected, else the headset
             steps.Begin(pad, centre);
             ShowTargets(true);
             ShowSeats();
@@ -614,6 +662,10 @@ namespace ViR.Dance
                 var s = Hand(h);
                 tracked[h] = s.tracked;
                 hand[h] = s.tracked ? pad.InverseTransformPoint(s.palm) : Vector3.zero;
+                // How your hand is moving (smoothed): the Wii-remote part of the judging
+                if (s.tracked && handHad[h] && dt > 0f) handVel[h] = Vector3.Lerp(handVel[h], (hand[h] - handPrev[h]) / dt, Mathf.Clamp01(dt * 12f));
+                handPrev[h] = hand[h];
+                handHad[h] = s.tracked;
             }
 
             // Judge: your best pose inside each move's window (the target moves with the move)
@@ -627,7 +679,11 @@ namespace ViR.Dance
                 if (dtc < -DanceMoves.Early) continue;
                 var m = DanceMoves.All[cues[i].move];
                 DanceMoves.HandsAt(m, Beats(dtc), out var tl, out var tr);
-                float q = DanceMoves.Quality(Score(hand[0], tracked[0], head, tl), Score(hand[1], tracked[1], head, tr), steps.Step == m.step);
+                DanceMoves.HandsAt(m, Beats(dtc + 0.06f), out var tl2, out var tr2);
+                float q = DanceMoves.Quality(
+                    Score(0, hand[0], tracked[0], head, tl, (YouToPad(head, tl2) - YouToPad(head, tl)) / 0.06f, m.motion),
+                    Score(1, hand[1], tracked[1], head, tr, (YouToPad(head, tr2) - YouToPad(head, tr)) / 0.06f, m.motion),
+                    steps.Step == m.step);
                 best[i] = Mathf.Max(best[i], q);
                 // A clean pose near the beat counts right away; otherwise you get your best when the window closes
                 if ((best[i] >= 0.8f && dtc > -0.2f) || dtc > DanceMoves.Late) Judge(i);
@@ -644,8 +700,39 @@ namespace ViR.Dance
                 Results();
         }
 
-        float Score(Vector3 handPad, bool tracked, Vector3 head, Vector3 target) =>
-            tracked ? DanceMoves.HandScore(Vector3.Distance(handPad, YouToPad(head, target))) : 0f;
+        readonly Vector3[] handPrev = new Vector3[2], handVel = new Vector3[2];
+        readonly bool[] handHad = new bool[2];
+
+        /// <summary>
+        /// How well one hand matches the move, judged like a Wii remote: the <b>direction</b> your arm points from
+        /// your shoulder (not how far you reach, so short arms and long arms score the same), and for moving moves
+        /// the <b>way your hand is moving</b>. Being right on the spot still counts too.
+        /// </summary>
+        float Score(int h, Vector3 handPad, bool tracked, Vector3 head, Vector3 target, Vector3 targetVel, Motion motion)
+        {
+            if (!tracked) return 0f;
+            Vector3 tPad = YouToPad(head, target);
+            float near = DanceMoves.HandScore(Vector3.Distance(handPad, tPad));
+            Vector3 shoulder = YouToPad(head, new Vector3(h == 0 ? -0.17f : 0.17f, -0.24f, 0f));
+            Vector3 want = tPad - shoulder, got = handPad - shoulder;
+            float dir = 0f;
+            if (want.sqrMagnitude > 0.004f && got.sqrMagnitude > 0.004f)
+            {
+                float ang = Vector3.Angle(want, got);
+                dir = 1f - Mathf.Clamp01((ang - 22f) / 40f);
+                // a hand tucked right in at your chest when the move wants it out isn't the move
+                if (got.magnitude < want.magnitude * 0.35f) dir *= 0.5f;
+            }
+            else dir = near;
+            float score = Mathf.Max(near, dir);
+            if (motion != Motion.Hold && targetVel.magnitude > 0.25f)
+            {
+                Vector3 v = handVel[h];
+                float moveOk = v.magnitude > 0.2f ? Mathf.Clamp01((Vector3.Dot(v.normalized, targetVel.normalized) - 0.2f) / 0.6f) : 0f;
+                score = Mathf.Max(score * 0.85f, 0.45f * dir + 0.55f * moveOk);
+            }
+            return score;
+        }
 
         void Judge(int i)
         {

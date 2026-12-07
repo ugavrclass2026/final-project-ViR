@@ -175,7 +175,7 @@ namespace ViR
 
             // Accessories: Acc_<name> groups (AvatarAppearance shows the chosen one). Parts are HeadPart_ so
             // they're hidden from your own eyes (glasses would sit right in front of them) but everyone else sees them.
-            foreach (var acc in new[] { "none", "headband", "glasses", "sunglasses", "bow", "partyhat" })
+            foreach (var acc in new[] { "none", "headband", "glasses", "sunglasses", "bow", "partyhat", "necklace", "crown", "catears", "earrings", "bowtie" })
             {
                 var g = VisualKit.Group(headVisuals, "Acc_" + acc);
                 Accessory(c, g, acc, hc, hb, material);
@@ -187,9 +187,21 @@ namespace ViR
 
         // ---------------------------------------------------------------- accessories
 
+        /// <summary>The torso's radius at a (stretched) height, from the lathe profile.</summary>
+        static float TorsoR(float y)
+        {
+            float raw = y <= Waist ? y : Waist + (y - Waist) / UpperStretch;
+            for (int i = 0; i < TorsoProfile.Length - 1; i++)
+                if (raw <= TorsoProfile[i + 1].y)
+                    return Mathf.Lerp(TorsoProfile[i].r, TorsoProfile[i + 1].r, Mathf.InverseLerp(TorsoProfile[i].y, TorsoProfile[i + 1].y, raw)) * BodyWidth;
+            return 0f;
+        }
+
         static void Accessory(Ctx c, Transform g, string acc, Vector3 hc, int hb, Func<string, Material> material)
         {
             void Piece(string piece, string role, Action<MeshBuilder> build) => Part(c, g, "HeadPart_Acc_" + acc + "_" + piece, role, material, build);
+            // Worn on the body (not hidden from your own eyes: look down and you see it)
+            void BodyPiece(string piece, string role, Action<MeshBuilder> build) => Part(c, g, "BodyPart_Acc_" + acc + "_" + piece, role, material, build);
             RingDef R(Vector3 p, float r) => Ring(p, r * c.u, W(hb));
 
             switch (acc)
@@ -277,6 +289,111 @@ namespace ViR
                         m.Tube(rings.ToArray(), tt1, 22, true, false);
                     });
                     Piece("Pom", "accent3", m => m.Ellipsoid(hatBase + axis * 0.21f * c.u, c.right, c.up, c.fwd, 0.025f * c.u, 0.025f * c.u, 0.025f * c.u, W(hb), 10, 14));
+                    break;
+
+                // ---- claw-machine prizes
+
+                case "necklace":
+                {
+                    // A string of pearls draped round the top of the chest, lower at the front, with a gem
+                    int chest = c.Idx("Chest");
+                    const int beads = 30;
+                    const float backY = 1.37f, frontY = 1.27f;
+                    BodyPiece("Pearls", "pearl", m =>
+                    {
+                        for (int i = 0; i < beads; i++)
+                        {
+                            float a = i * Mathf.PI * 2f / beads, f = Mathf.Pow((1f + Mathf.Cos(a)) * 0.5f, 1.5f);
+                            float y = Mathf.Lerp(backY, frontY, f), r = TorsoR(y) + 0.013f;
+                            Vector3 p = c.P(r * Mathf.Sin(a), y, r * Mathf.Cos(a) * TorsoDepth);
+                            m.Ellipsoid(p, c.right, c.up, c.fwd, 0.011f * c.u, 0.011f * c.u, 0.011f * c.u, W(chest), 6, 8);
+                        }
+                    });
+                    BodyPiece("Gem", "accent2", m =>
+                    {
+                        float r = TorsoR(frontY - 0.03f) * TorsoDepth + 0.018f;
+                        m.Ellipsoid(c.P(0, frontY - 0.032f, r), c.right, c.up, c.fwd, 0.017f * c.u, 0.024f * c.u, 0.009f * c.u, W(chest), 8, 12);
+                    });
+                    break;
+                }
+
+                case "bowtie":
+                {
+                    int chest = c.Idx("Chest");
+                    float y = 1.335f, z = TorsoR(y) * TorsoDepth + 0.012f;
+                    Vector3 knot = c.P(0, y, z);
+                    BodyPiece("Tie", "accent", m =>
+                    {
+                        foreach (float s in new[] { -1f, 1f })
+                            m.Ellipsoid(knot + c.right * (0.038f * s * c.u), c.right, c.up, c.fwd, 0.04f * c.u, 0.026f * c.u, 0.012f * c.u, W(chest), 8, 12);
+                        m.Ellipsoid(knot + c.fwd * 0.006f * c.u, c.right, c.up, c.fwd, 0.015f * c.u, 0.017f * c.u, 0.012f * c.u, W(chest), 8, 10);
+                    });
+                    break;
+                }
+
+                case "crown":
+                {
+                    // A gold band on top of the hair with five points, each tipped with a pink gem
+                    Vector3 P(float yaw, float pitch) { var (p, _, _, _) = OnHead(c, hc, yaw, pitch); return hc + (p - hc) * 1.13f; }
+                    const float pitch = 60f;
+                    Piece("Band", "gold", m =>
+                    {
+                        var rings = new List<RingDef>();
+                        for (int i = 0; i <= 40; i++) rings.Add(R(P(i * 9f, pitch), 0.014f));
+                        m.Tube(rings.ToArray(), c.up, 10, false, false);
+                        var top = new List<RingDef>();
+                        for (int i = 0; i <= 40; i++) top.Add(R(P(i * 9f, pitch) + c.up * 0.03f * c.u, 0.008f));
+                        m.Tube(top.ToArray(), c.up, 8, false, false);
+                    });
+                    Piece("Points", "gold", m =>
+                    {
+                        for (int k = 0; k < 5; k++)
+                        {
+                            Vector3 b = P(k * 72f, pitch);
+                            Vector3 outv = Vector3.ProjectOnPlane(b - hc, c.up).normalized;
+                            m.Tube(new[] { R(b, 0.024f), R(b + c.up * 0.035f * c.u, 0.016f), R(b + c.up * 0.075f * c.u + outv * 0.004f * c.u, 0.003f) }, outv, 8, false, true);
+                        }
+                    });
+                    Piece("Gems", "accent", m =>
+                    {
+                        for (int k = 0; k < 5; k++)
+                            m.Ellipsoid(P(k * 72f, pitch) + c.up * 0.08f * c.u, c.right, c.up, c.fwd, 0.011f * c.u, 0.011f * c.u, 0.011f * c.u, W(hb), 6, 8);
+                    });
+                    break;
+                }
+
+                case "catears":
+                    // Two pointed ears in your hair colour with pink insides
+                    foreach (float s in new[] { -1f, 1f })
+                    {
+                        string n = s < 0 ? "L" : "R";
+                        var (p, nrm, t1, _) = OnHead(c, hc, 38f * s, 58f, 0.06f);
+                        Vector3 upish = (c.up * 1.4f + nrm).normalized;
+                        Vector3 side = Vector3.Cross(upish, nrm).normalized;
+                        Piece("Ear" + n, "hair", m => m.Tube(new[] { R(p, 0.05f), R(p + upish * 0.045f * c.u, 0.032f), R(p + upish * 0.095f * c.u, 0.004f) }, nrm, 3, true, true));
+                        Piece("Inner" + n, "accent", m => m.Tube(new[] { R(p + upish * 0.01f * c.u + nrm * 0.012f * c.u, 0.032f), R(p + upish * 0.07f * c.u + nrm * 0.012f * c.u, 0.003f) }, nrm, 3, true, true));
+                    }
+                    break;
+
+                case "earrings":
+                    // Gold hoops hanging from both ears, with a pearl drop
+                    foreach (float s in new[] { -1f, 1f })
+                    {
+                        string n = s < 0 ? "L" : "R";
+                        var (lobe, nrm, _, _) = OnHead(c, hc, 92f * s, -14f, 0.012f);
+                        Vector3 centre = lobe - c.up * 0.03f * c.u + nrm * 0.006f * c.u;
+                        Piece("Hoop" + n, "gold", m =>
+                        {
+                            var rings = new List<RingDef>();
+                            for (int i = 0; i <= 24; i++)
+                            {
+                                float a = i * Mathf.PI * 2f / 24;
+                                rings.Add(R(centre + (c.fwd * Mathf.Sin(a) + c.up * Mathf.Cos(a)) * 0.03f * c.u, 0.004f));
+                            }
+                            m.Tube(rings.ToArray(), c.right, 6, false, false);
+                        });
+                        Piece("Drop" + n, "pearl", m => m.Ellipsoid(centre - c.up * 0.03f * c.u, c.right, c.up, c.fwd, 0.009f * c.u, 0.009f * c.u, 0.009f * c.u, W(hb), 6, 8));
+                    }
                     break;
             }
         }
