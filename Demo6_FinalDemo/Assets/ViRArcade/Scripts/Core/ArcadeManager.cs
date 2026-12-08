@@ -748,7 +748,9 @@ namespace ViR
             var pose = new Pose(new Vector3(r.ReadSingle(), 0, r.ReadSingle()), Quaternion.Euler(0, r.ReadSingle(), 0));
             // Line up once when you join a game your friend (the host) is on, so you both see the same table;
             // never again mid-game (being dragged around while you play is horrible).
-            if (Current == State.InGame && friendBay == myBay && !(Session?.IsHost ?? true) && !worldSyncedThisGame)
+            // No longer snapped: it bumped the joining player away from where they stood. Both players' positions
+            // are shared in arcade space, so each of you stays exactly where you were and sees the other where they are.
+            if (SnapToHostOnJoin && Current == State.InGame && friendBay == myBay && !(Session?.IsHost ?? true) && !worldSyncedThisGame)
             {
                 move.SetWorldImmediate(pose);
                 worldSyncedThisGame = true;
@@ -1021,6 +1023,8 @@ namespace ViR
 
         float leaveTimer;
         bool worldSyncedThisGame;
+        /// <summary>Snap the joiner's arcade onto the host's when they join a 2P game (off: it moved them).</summary>
+        const bool SnapToHostOnJoin = false;
 
         /// <summary>Walked or hopped away from the game you're playing: it ends by itself.</summary>
         void CheckWalkedAway()

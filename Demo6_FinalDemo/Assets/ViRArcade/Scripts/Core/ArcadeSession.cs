@@ -60,6 +60,7 @@ namespace ViR
             Instance = this;
             origin = arcadeOrigin;
             onDevice = DesktopRig.XRActive && Application.platform == RuntimePlatform.Android;
+            AirHockeyNet.RefreshAndroidAddress(force: true);
             myAddress = AirHockeyNet.LocalAddress();
             // A random wait so two headsets started together don't both become hosts.
             searchUntil = Time.realtimeSinceStartup + UnityEngine.Random.Range(3f, 5.5f);
@@ -71,6 +72,7 @@ namespace ViR
         public void Update()
         {
             if (disposed) return;
+            AirHockeyNet.RefreshAndroidAddress();   // the Wi-Fi / hotspot can come up (or change) after the app starts
             Net?.Update();
 
             if (role == Role.Searching)
@@ -81,12 +83,16 @@ namespace ViR
             }
             else if (role == Role.Host && !Connected)
             {
+                Status = $"Solo ({Addr()}). A friend on the same Wi-Fi can open the arcade to join you.";
                 Net.BroadcastBeacon();
                 // Two hosts? The one with the higher address joins the other.
+                // (Ties broken by each run's random id, so two headsets that see the same address still sort out.)
                 var other = beacon?.Found;
-                if (other != null && !other.Address.ToString().Equals(myAddress) &&
-                    string.CompareOrdinal(myAddress, other.Address.ToString()) > 0)
-                    SwitchToClient(other);
+                if (other != null)
+                {
+                    int c = string.CompareOrdinal(Addr(), other.Address.ToString());
+                    if (c > 0 || (c == 0 && beacon.FoundId != 0 && AirHockeyNet.Me > beacon.FoundId)) SwitchToClient(other);
+                }
             }
 
             if (role == Role.Client && Aligned && !ManuallyLinedUp && anchor != null && anchor.Localized)
@@ -121,8 +127,16 @@ namespace ViR
             if (data.Metadata == null) return;
             var parts = Encoding.UTF8.GetString(data.Metadata).Split('|');
             if (parts.Length < 3 || parts[0] != Magic) return;
+            if (parts.Length >= 4 && parts[3] == AirHockeyNet.Me.ToString()) return;   // our own advertisement
             if (!IPAddress.TryParse(parts[1], out var ip) || !int.TryParse(parts[2], out int port)) return;
-            if (role == Role.Host && (Connected || string.CompareOrdinal(myAddress, parts[1]) <= 0)) return;
+            // An address that means "this device" (it couldn't find its Wi-Fi address yet) would connect us to
+            // ourselves: skip it and let the Wi-Fi beacon find them instead
+            if (IPAddress.IsLoopback(ip) || parts[1] == "0.0.0.0" || parts[1] == Addr()) return;
+            if (role == Role.Host)
+            {
+                int c = string.CompareOrdinal(Addr(), parts[1]);
+                if (Connected || c < 0 || (c == 0 && (parts.Length < 4 || !uint.TryParse(parts[3], out uint theirs) || AirHockeyNet.Me <= theirs))) return;
+            }
             group = data.AdvertisementUuid;
             discovered = new IPEndPoint(ip, port);
             if (role == Role.Host) SwitchToClient(discovered);
@@ -144,7 +158,7 @@ namespace ViR
         {
             try
             {
-                string meta = $"{Magic}|{myAddress}|{Net.LocalPort}";
+                string meta = $"{Magic}|{Addr()}|{Net.LocalPort}|{AirHockeyNet.Me}";
                 var adv = await OVRColocationSession.StartAdvertisementAsync(Encoding.UTF8.GetBytes(meta));
                 if (!adv.Success) { Debug.LogWarning("[ArcadeSession] Advertising failed: " + adv.Status); return; }
                 advertising = true;
@@ -175,6 +189,15 @@ namespace ViR
         static async Task StopAdvertising()
         {
             try { await OVRColocationSession.StopAdvertisementAsync(); } catch (Exception) { }
+        }
+
+        /// <summary>This headset's Wi-Fi address, looked up again if it wasn't known yet (the Wi-Fi / hotspot
+        /// can come up after the app starts).</summary>
+        string Addr()
+        {
+            if (string.IsNullOrEmpty(myAddress) || myAddress.StartsWith("127.") || myAddress == "0.0.0.0")
+                myAddress = AirHockeyNet.LocalAddress();
+            return myAddress;
         }
 
         void BecomeClient(IPEndPoint host)

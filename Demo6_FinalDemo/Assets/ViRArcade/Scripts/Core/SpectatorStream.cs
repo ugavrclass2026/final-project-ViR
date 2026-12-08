@@ -37,7 +37,9 @@ namespace ViR
 
         public static SpectatorStream Instance { get; private set; }
         /// <summary>The address to type into a laptop's browser, or "" if the server couldn't start.</summary>
-        public string Url { get; private set; } = "";
+        bool serving;
+        /// <summary>The page's address (looked up fresh: the Wi-Fi address can arrive after the app starts).</summary>
+        public string Url => serving ? $"http://{AirHockey.AirHockeyNet.LocalAddress()}:{Port}" : "";
         public int Watchers => Volatile.Read(ref watchers);
 
         public enum View { Follow, Above, Eyes, Wide }
@@ -77,7 +79,7 @@ namespace ViR
                 acceptThread.Start();
                 encodeThread = new Thread(EncodeLoop) { IsBackground = true, Name = "SpectatorEncode" };
                 encodeThread.Start();
-                Url = $"http://{AirHockey.AirHockeyNet.LocalAddress()}:{Port}";
+                serving = true;
                 Debug.Log("[Spectator] Watch on a laptop (same Wi-Fi): " + Url);
             }
             catch (Exception e)

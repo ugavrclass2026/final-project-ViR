@@ -87,10 +87,14 @@ namespace ViR.AirHockey
         public int LocalPort => ((IPEndPoint)socket.Client.LocalEndPoint).Port;
 
         /// <summary>Client: say hello to the host. Resent by <see cref="Update"/> until welcomed.</summary>
+        /// <summary>This app run's own random id: two headsets are never mistaken for one (or one for itself),
+        /// even when their network addresses come out the same (e.g. both 127.0.0.1 on a hotspot).</summary>
+        public static readonly uint Me = (uint)Guid.NewGuid().GetHashCode() | 1u;
+
         public void Connect(IPEndPoint host)
         {
             peer = host;
-            Send(w => { w.Write((byte)Kind.Hello); w.Write(Protocol); });
+            Send(w => { w.Write((byte)Kind.Hello); w.Write(Protocol); w.Write(Me); });
         }
 
         // ---------------------------------------------------------------- sending
@@ -205,6 +209,7 @@ namespace ViR.AirHockey
                 if (kind == Kind.Hello)
                 {
                     if (!IsHost || r.ReadByte() != Protocol) return;
+                    if (r.BaseStream.Length - r.BaseStream.Position >= 4 && r.ReadUInt32() == Me) return;   // our own hello: we're talking to ourselves
                     bool fresh = peer == null || !peer.Equals(from) || !Connected;
                     peer = from;
                     lastHeard = now;
@@ -283,7 +288,8 @@ namespace ViR.AirHockey
 
         void BeaconLoop(int port)
         {
-            byte[] msg = { (byte)'V', (byte)'I', (byte)'R', Protocol, (byte)(port >> 8), (byte)port };
+            byte[] msg = { (byte)'V', (byte)'I', (byte)'R', Protocol, (byte)(port >> 8), (byte)port,
+                           (byte)(Me >> 24), (byte)(Me >> 16), (byte)(Me >> 8), (byte)Me };
             try
             {
                 beacon ??= new UdpClient { EnableBroadcast = true };
@@ -312,6 +318,8 @@ namespace ViR.AirHockey
             readonly UdpClient udp;
             volatile IPEndPoint found;
             public IPEndPoint Found => found;
+            /// <summary>The id in the beacon we heard (0 for an old build).</summary>
+            public uint FoundId { get; private set; }
 
             /// <param name="ignoreAddress">This headset's own address, so it doesn't find its own beacon.</param>
             public BeaconListener(string ignoreAddress = null)
@@ -327,8 +335,11 @@ namespace ViR.AirHockey
                         while (found == null)
                         {
                             byte[] d = udp.Receive(ref any);
-                            if (d.Length >= 6 && d[0] == 'V' && d[1] == 'I' && d[2] == 'R' && d[3] == Protocol && any.Address.ToString() != ignoreAddress)
-                                found = new IPEndPoint(any.Address, (d[4] << 8) | d[5]);
+                            if (d.Length < 6 || d[0] != 'V' || d[1] != 'I' || d[2] != 'R' || d[3] != Protocol) continue;
+                            if (d.Length >= 10 && (((uint)d[6] << 24) | ((uint)d[7] << 16) | ((uint)d[8] << 8) | d[9]) == Me) continue;   // our own beacon
+                            if (IPAddress.IsLoopback(any.Address) || any.Address.ToString() == ignoreAddress && d.Length < 10) continue;
+                            if (d.Length >= 10) FoundId = ((uint)d[6] << 24) | ((uint)d[7] << 16) | ((uint)d[8] << 8) | d[9];
+                            found = new IPEndPoint(any.Address, (d[4] << 8) | d[5]);
                         }
                     }
                     catch (Exception) { /* closed */ }
@@ -339,34 +350,83 @@ namespace ViR.AirHockey
         }
 
         /// <summary>This device's LAN address (no packets are sent: connecting a UDP socket just picks a route).</summary>
+        static volatile string androidAddr;
+        static float nextAndroidLookup;
+
+        /// <summary>
+        /// Main thread only (JNI): asks Android itself for the Wi-Fi adapter's IPv4 address (java.net.NetworkInterface).
+        /// On the Quest .NET's own lookups can come back empty, and the route trick picks the 464XLAT adapter
+        /// (192.0.0.4) on IPv6-only hotspots. Throttled; the result is cached for <see cref="LocalAddress"/>.
+        /// </summary>
+        public static void RefreshAndroidAddress(bool force = false)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!force && Time.realtimeSinceStartup < nextAndroidLookup) return;
+            nextAndroidLookup = Time.realtimeSinceStartup + 2f;
+            try
+            {
+                string best = null, wifi = null;
+                using var cls = new AndroidJavaClass("java.net.NetworkInterface");
+                using var ifs = cls.CallStatic<AndroidJavaObject>("getNetworkInterfaces");
+                while (ifs != null && ifs.Call<bool>("hasMoreElements"))
+                {
+                    using var ni = ifs.Call<AndroidJavaObject>("nextElement");
+                    if (ni == null || !ni.Call<bool>("isUp") || ni.Call<bool>("isLoopback")) continue;
+                    string name = (ni.Call<string>("getName") ?? "").ToLowerInvariant();
+                    if (name.StartsWith("clat") || name.StartsWith("v4-") || name.StartsWith("rmnet") || name.StartsWith("tun")) continue;
+                    using var addrs = ni.Call<AndroidJavaObject>("getInetAddresses");
+                    while (addrs != null && addrs.Call<bool>("hasMoreElements"))
+                    {
+                        using var ia = addrs.Call<AndroidJavaObject>("nextElement");
+                        string a = ia?.Call<string>("getHostAddress");
+                        if (a == null || a.Contains(":") || !Usable(a)) continue;   // IPv4 only
+                        if (name.StartsWith("wlan") || name.StartsWith("wl") || name.StartsWith("ap")) wifi ??= a;
+                        best ??= a;
+                    }
+                }
+                string pick = wifi ?? best;
+                if (pick != null) androidAddr = pick;
+            }
+            catch (Exception e) { Debug.LogWarning("[AirHockeyNet] Android address lookup failed: " + e.Message); }
+#endif
+        }
+
         public static string LocalAddress()
         {
-            // 1) The address the OS would route out of (needs a route: can fail on a hotspot with no internet)
+            // 0) What Android says the Wi-Fi address is (looked up on the main thread)
+            var aa = androidAddr;
+            if (Usable(aa)) return aa;
+            // 1) The Wi-Fi adapter's own IPv4 address (wlan0 on the Quest). First, because on an IPv6-only network
+            //    (e.g. an iPhone hotspot on some carriers) the route below picks Android's 464XLAT translation
+            //    adapter, 192.0.0.4, which is the same on every headset and not on the Wi-Fi at all.
+            try
+            {
+                string best = null;
+                foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up &&
+                        ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Unknown) continue;
+                    string n = ni.Name.ToLowerInvariant();
+                    if (n.StartsWith("clat") || n.StartsWith("v4-") || n.StartsWith("rmnet") || n.StartsWith("tun") || n.StartsWith("lo")) continue;
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        string a = ua.Address.ToString();
+                        if (!Usable(a)) continue;
+                        if (n.StartsWith("wlan") || n.StartsWith("en") || n.StartsWith("wl")) return a;   // Wi-Fi first
+                        best ??= a;
+                    }
+                }
+                if (best != null) return best;
+            }
+            catch (Exception) { }
+            // 2) The address the OS would route out of
             try
             {
                 using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                 s.Connect("10.255.255.255", 1);
                 string a = ((IPEndPoint)s.LocalEndPoint).Address.ToString();
                 if (Usable(a)) return a;
-            }
-            catch (Exception) { }
-            // 2) No route (offline hotspot): read the Wi-Fi adapter's own IPv4 address
-            try
-            {
-                string best = null;
-                foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
-                    {
-                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                        string a = ua.Address.ToString();
-                        if (!Usable(a)) continue;
-                        if (ni.Name.StartsWith("wlan") || ni.Name.StartsWith("en")) return a;   // Wi-Fi first
-                        best ??= a;
-                    }
-                }
-                if (best != null) return best;
             }
             catch (Exception) { }
             // 3) Whatever the host name resolves to
@@ -379,7 +439,8 @@ namespace ViR.AirHockey
             return "127.0.0.1";
         }
 
-        static bool Usable(string a) => !string.IsNullOrEmpty(a) && !a.StartsWith("127.") && a != "0.0.0.0" && !a.StartsWith("169.254.");
+        /// <summary>Not loopback, link-local, or the 464XLAT / DS-Lite range (192.0.0.0/29: not a real Wi-Fi address).</summary>
+        static bool Usable(string a) => !string.IsNullOrEmpty(a) && !a.StartsWith("127.") && a != "0.0.0.0" && !a.StartsWith("169.254.") && !a.StartsWith("192.0.0.");
 
         static void Unused()
         {
