@@ -341,13 +341,48 @@ namespace ViR.AirHockey
         /// <summary>This device's LAN address (no packets are sent: connecting a UDP socket just picks a route).</summary>
         public static string LocalAddress()
         {
+            // 1) The address the OS would route out of (needs a route: can fail on a hotspot with no internet)
             try
             {
                 using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                 s.Connect("10.255.255.255", 1);
-                return ((IPEndPoint)s.LocalEndPoint).Address.ToString();
+                string a = ((IPEndPoint)s.LocalEndPoint).Address.ToString();
+                if (Usable(a)) return a;
             }
-            catch (Exception) { return "127.0.0.1"; }
+            catch (Exception) { }
+            // 2) No route (offline hotspot): read the Wi-Fi adapter's own IPv4 address
+            try
+            {
+                string best = null;
+                foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        string a = ua.Address.ToString();
+                        if (!Usable(a)) continue;
+                        if (ni.Name.StartsWith("wlan") || ni.Name.StartsWith("en")) return a;   // Wi-Fi first
+                        best ??= a;
+                    }
+                }
+                if (best != null) return best;
+            }
+            catch (Exception) { }
+            // 3) Whatever the host name resolves to
+            try
+            {
+                foreach (var ip in Dns.GetHostAddresses(Dns.GetHostName()))
+                    if (ip.AddressFamily == AddressFamily.InterNetwork && Usable(ip.ToString())) return ip.ToString();
+            }
+            catch (Exception) { }
+            return "127.0.0.1";
+        }
+
+        static bool Usable(string a) => !string.IsNullOrEmpty(a) && !a.StartsWith("127.") && a != "0.0.0.0" && !a.StartsWith("169.254.");
+
+        static void Unused()
+        {
         }
 
         public void Dispose()

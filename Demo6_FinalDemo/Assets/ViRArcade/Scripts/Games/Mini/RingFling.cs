@@ -480,27 +480,33 @@ namespace ViR.Mini
         void SendRings()
         {
             if (!Versus) return;
-            var f = new float[PerPlayer * 7];
+            // Only rings at rest go over the link (on the peg, on a bottle, parked, or settled where they fell):
+            // your friend sees where each ring ENDS UP, not a choppy flight. A ring in the air sends a "skip".
+            var f = new float[PerPlayer * 8];
             for (int i = 0; i < PerPlayer; i++)
             {
-                var t = rings[Me][i].t;
-                Vector3 p = rings[Me][i].gone ? new Vector3(0, -5f, 0) : t.localPosition;
+                var r = rings[Me][i];
+                var t = r.t;
+                bool rest = r.gone || r.held < 0 && !r.Returning && (!r.thrown || r.parked || r.ringedOn >= 0 || r.rb.IsSleeping());
+                Vector3 p = r.gone ? new Vector3(0, -5f, 0) : t.localPosition;
                 Quaternion q = t.localRotation;
-                f[i * 7] = p.x; f[i * 7 + 1] = p.y; f[i * 7 + 2] = p.z;
-                f[i * 7 + 3] = q.x; f[i * 7 + 4] = q.y; f[i * 7 + 5] = q.z; f[i * 7 + 6] = q.w;
+                f[i * 8] = p.x; f[i * 8 + 1] = p.y; f[i * 8 + 2] = p.z;
+                f[i * 8 + 3] = q.x; f[i * 8 + 4] = q.y; f[i * 8 + 5] = q.z; f[i * 8 + 6] = q.w;
+                f[i * 8 + 7] = rest ? 1f : 0f;
             }
             SendState(false, f);
         }
 
         protected override void OnFriendState(int seat, int theirScore, float theirTime, float[] extra)
         {
-            if (extra.Length < PerPlayer * 7) return;
+            if (extra.Length < PerPlayer * 8) return;
             int other = 1 - Me;
             for (int i = 0; i < PerPlayer; i++)
             {
                 var r = rings[other][i];
-                var p = new Vector3(extra[i * 7], extra[i * 7 + 1], extra[i * 7 + 2]);
-                var q = new Quaternion(extra[i * 7 + 3], extra[i * 7 + 4], extra[i * 7 + 5], extra[i * 7 + 6]);
+                if (extra[i * 8 + 7] < 0.5f) continue;   // in the air on their side: keep showing where it last rested
+                var p = new Vector3(extra[i * 8], extra[i * 8 + 1], extra[i * 8 + 2]);
+                var q = new Quaternion(extra[i * 8 + 3], extra[i * 8 + 4], extra[i * 8 + 5], extra[i * 8 + 6]);
                 if (!r.t.gameObject.activeSelf) r.t.gameObject.SetActive(true);
                 Freeze(r);
                 // Solid ghosts: moved kinematically, so they shove your rings around

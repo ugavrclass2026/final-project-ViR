@@ -990,8 +990,12 @@ namespace ViR
             if (countButtons)
             {
                 // Your side is the P1 / P2 circle you're standing in (no circles: the host is player one)
+                // Two headsets: the host is always P1 and the one who joined P2, so the two sides never both think
+                // they're P1 (that made both throw the same rings / ignore each other's axes). One headset shared by
+                // two people: the P1 / P2 circle you're standing in.
+                bool linked = twoPlayerMode && Session != null && Session.Connected;
                 int circle = cam != null ? hsb.SeatFor(cam.transform.position) : -1;
-                secondPlayer = circle >= 0 ? circle == 1 : twoPlayerMode && Session != null && Session.Connected && !Session.IsHost;
+                secondPlayer = linked ? !Session.IsHost : circle >= 0 && circle == 1;
             }
             mySeat = seat;
             myBay = bay;

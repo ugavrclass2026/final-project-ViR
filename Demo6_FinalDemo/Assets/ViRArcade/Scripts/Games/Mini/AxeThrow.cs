@@ -320,7 +320,7 @@ namespace ViR.Mini
             if (LocalTurn) for (int h = 0; h < 2; h++) HandTick(h, dt);
             foreach (var ax in axes) if (ax.state == AxeState.Flying) Fly(ax, dt);
             CatchUp();
-            SendState(false, turn, thrown);
+            SendState(false, turn, thrown);   // only where each axe ENDS UP goes over the link (EvStick / EvMiss)
             // All five thrown and landed: next frame (or the end)
             if (thrown >= Axes && System.Array.TrueForAll(axes, x => x.state == AxeState.Stuck || x.state == AxeState.Floor))
             {
@@ -462,6 +462,36 @@ namespace ViR.Mini
         // Where an axe stuck, packed into one number for the link (x and y to the millimetre)
         static float Pack(Vector2 at) => Mathf.RoundToInt((Mathf.Clamp(at.x, -1f, 1f) + 1f) * 1000f) * 2001 + Mathf.RoundToInt((Mathf.Clamp(at.y, -1f, 1f) + 1f) * 1000f);
         static Vector2 Unpack(float v) { int n = Mathf.RoundToInt(v); return new Vector2(n / 2001 / 1000f - 1f, n % 2001 / 1000f - 1f); }
+
+        /// <summary>turn, thrown, then (on your turn) the axe in your hand or in the air: present flag, position, rotation.</summary>
+        float[] LivePose()
+        {
+            Axe live = null;
+            if (LocalTurn) foreach (var ax in axes) if (ax.state == AxeState.Held || ax.state == AxeState.Flying) { live = ax; break; }
+            if (live == null) return new float[] { turn, thrown, -1f };
+            Vector3 p = live.t.localPosition; Quaternion q = live.t.localRotation;
+            return new float[] { turn, thrown, 1f, p.x, p.y, p.z, q.x, q.y, q.z, q.w };
+        }
+
+        /// <summary>Your friend's axe while they hold or throw it: the next axe on your rack follows it.</summary>
+        void ShowFriendAxe(float[] extra)
+        {
+            if (!playing || LocalTurn || retrieveT >= 0f) return;
+            var ghost = System.Array.Find(axes, x => x.state == AxeState.Rack);
+            if (ghost == null) return;
+            if (extra.Length >= 10 && extra[2] > 0f)
+            {
+                ghost.t.localPosition = Vector3.Lerp(ghost.t.localPosition, new Vector3(extra[3], extra[4], extra[5]), 0.7f);
+                ghost.t.localRotation = Quaternion.Slerp(ghost.t.localRotation, new Quaternion(extra[6], extra[7], extra[8], extra[9]), 0.7f);
+                ghostOut = ghost;
+            }
+            else if (ghostOut != null)
+            {
+                if (ghostOut.state == AxeState.Rack) PlaceOnRack(ghostOut);
+                ghostOut = null;
+            }
+        }
+        Axe ghostOut;
 
         /// <summary>Your friend's throw landed on their side: the same axe shows up on yours.</summary>
         protected override void OnFriendEvent(int seat, byte code, float value)

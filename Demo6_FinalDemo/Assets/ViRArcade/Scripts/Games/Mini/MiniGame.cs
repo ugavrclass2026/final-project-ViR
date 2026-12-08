@@ -204,6 +204,7 @@ namespace ViR.Mini
         public void Begin(GameContext c)
         {
             ctx = c;
+            waitingFriend = false;
             paused = false;
             OnEnter();
             EnterReady();
@@ -226,6 +227,7 @@ namespace ViR.Mini
             }
             if (phase == Phase.Ready || phase == Phase.Over)
             {
+                if (WaitsForFriend) { if (phase == Phase.Over) EnterReady(); waitingFriend = true; WaitFriendTick(); return; }
                 if (NeedsBoard) EnterWaitBoard();
                 else StartCountdown();
             }
@@ -275,6 +277,27 @@ namespace ViR.Mini
             if (Time.time >= boardReadyAt) StartCountdown();
         }
 
+        /// <summary>2 PLAYER chosen but nobody else is at this game yet: hold the round until they join.</summary>
+        bool WaitsForFriend => UsesPlayerCount && ctx != null && ctx.twoPlayerMode && !FriendAtGame;
+        bool FriendAtGame => ctx != null && ctx.friendHere != null && ctx.friendHere();
+        bool waitingFriend;
+
+        void WaitFriendTick()
+        {
+            if (!FriendAtGame)
+            {
+                int dots = 1 + (int)(Time.time * 2f) % 3;
+                scoreText.text = "<size=55%>WAITING" + new string('.', dots) + "</size>";
+                var s = ArcadeSession.Instance;
+                infoText.text = s != null && s.Connected
+                    ? "Waiting for player 2 to join…\n<size=80%>They press <color=#FFE45C>2 PLAYER</color> on this game. It starts as soon as they're in.</size>"
+                    : "Waiting for player 2 to join…\n<size=80%><color=#FF7AB8>No other headset connected yet</color>  ·  walk away to pick 1 PLAYER instead</size>";
+                return;
+            }
+            waitingFriend = false;
+            if (NeedsBoard) EnterWaitBoard(); else StartCountdown();   // they're here: both rounds start together
+        }
+
         /// <summary>Waiting for START.</summary>
         protected void EnterReady()
         {
@@ -291,6 +314,7 @@ namespace ViR.Mini
         {
             if (paused || ctx == null) return;
             float dt = Time.deltaTime;
+            if (waitingFriend && phase == Phase.Ready) { WaitFriendTick(); return; }
             switch (phase)
             {
                 case Phase.WaitBoard:
@@ -361,6 +385,7 @@ namespace ViR.Mini
 
         protected virtual void StartCountdown()
         {
+            waitingFriend = false;
             if (playing) OnRoundStop();
             playing = false;
             phase = Phase.Countdown;

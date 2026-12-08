@@ -672,6 +672,16 @@ namespace ViR.Mini
 
         bool IsOverNow() => timeLeft <= 0.01f;
 
+        /// <summary>The result line goes by who actually filled their tank first (or fuller at the buzzer), the same
+        /// call as the big text, not by scores that may be a moment out of date over the link.</summary>
+        protected override string OverLine(bool best)
+        {
+            if (!Versus) return base.OverLine(best);
+            int me = Mathf.RoundToInt(fill[Me] * 100f), them = Mathf.RoundToInt(fill[Other] * 100f);
+            string result = winner == Me ? "<color=#FFE45C>YOU WIN!</color>" : winner >= 0 ? "YOUR FRIEND WINS" : me == them ? "IT'S A TIE!" : me > them ? "<color=#FFE45C>YOU WIN!</color>" : "YOUR FRIEND WINS";
+            return $"{result}   {me}% – {them}%";
+        }
+
         protected override string FinalText => winner == Me ? "YOU WIN!" : winner >= 0 ? (Versus ? "THEY WIN" : "CPU WINS") : $"{Mathf.RoundToInt(fill[Me] * 100f)}%";
 
         protected override void ShowScore()

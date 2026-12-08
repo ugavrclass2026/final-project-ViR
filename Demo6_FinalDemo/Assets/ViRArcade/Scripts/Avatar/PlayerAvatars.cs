@@ -71,13 +71,15 @@ namespace ViR
             Local.SetLayer(OwnBodyLayer);
             if (cam != null) cam.cullingMask &= ~(1 << OwnBodyLayer);
 
-            Remote = AvatarRig.Create(kit, transform, "FriendAvatar", tracked: true, EnvironmentId.UI);
+            // Your friend lives IN the arcade world (it moves round you when you walk, teleport or turn), so they
+            // move with it exactly, instead of gliding after it.
+            Remote = AvatarRig.Create(kit, origin, "FriendAvatar", tracked: true, EnvironmentId.UI);
             if (Remote != null)
             {
                 remoteHead = new GameObject("FriendHead").transform;
                 remoteLeft = new GameObject("FriendLeftHand").transform;
                 remoteRight = new GameObject("FriendRightHand").transform;
-                foreach (var p in new[] { remoteHead, remoteLeft, remoteRight }) p.SetParent(transform, false);
+                foreach (var p in new[] { remoteHead, remoteLeft, remoteRight }) p.SetParent(origin, false);
                 var rt = Remote.tracking;
                 rt.headset = remoteHead;
                 rt.leftController = remoteLeft;
@@ -207,9 +209,9 @@ namespace ViR
         void SnapRemote()
         {
             if (remoteHead == null) return;
-            remoteHead.SetPositionAndRotation(origin.TransformPoint(remoteTarget.head), origin.rotation * remoteTarget.headRot);
-            if (remoteTarget.leftTracked) remoteLeft.SetPositionAndRotation(origin.TransformPoint(remoteTarget.left), origin.rotation * remoteTarget.leftRot);
-            if (remoteTarget.rightTracked) remoteRight.SetPositionAndRotation(origin.TransformPoint(remoteTarget.right), origin.rotation * remoteTarget.rightRot);
+            remoteHead.SetLocalPositionAndRotation(remoteTarget.head, remoteTarget.headRot);
+            if (remoteTarget.leftTracked) remoteLeft.SetLocalPositionAndRotation(remoteTarget.left, remoteTarget.leftRot);
+            if (remoteTarget.rightTracked) remoteRight.SetLocalPositionAndRotation(remoteTarget.right, remoteTarget.rightRot);
         }
 
         void UpdateRemote(bool connected)
@@ -223,7 +225,8 @@ namespace ViR
                 return;
             }
             bool appearing = !Remote.Visible;
-            if (appearing) SnapRemote();
+            // They teleported (or snap-turned): jump there instead of sliding across the arcade
+            if (appearing || (remoteHead.localPosition - remoteTarget.head).sqrMagnitude > 0.6f * 0.6f) SnapRemote();
             float k = 1f - Mathf.Exp(-18f * Time.deltaTime);
             Follow(remoteHead, remoteTarget.head, remoteTarget.headRot, k);
             if (remoteTarget.leftTracked) Follow(remoteLeft, remoteTarget.left, remoteTarget.leftRot, k);
@@ -241,8 +244,9 @@ namespace ViR
 
         void Follow(Transform t, Vector3 localPos, Quaternion localRot, float k)
         {
-            t.position = Vector3.Lerp(t.position, origin.TransformPoint(localPos), k);
-            t.rotation = Quaternion.Slerp(t.rotation, origin.rotation * localRot, k);
+            // Smoothed in arcade space (t is a child of the arcade world), so your own moving/turning never smears them
+            t.localPosition = Vector3.Lerp(t.localPosition, localPos, k);
+            t.localRotation = Quaternion.Slerp(t.localRotation, localRot, k);
         }
 
         // ---------------------------------------------------------------- wire format (unit-tested)
