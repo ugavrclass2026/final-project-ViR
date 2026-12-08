@@ -227,14 +227,18 @@ namespace ViR
                 if (animating) vignette.Target = 1f;
                 return;
             }
+            // Right stick left / right: snap turn 30° (the comfortable way to turn), marching or not
+            if (DesktopRig.XRActive && !TurnsElsewhere)
+            {
+                float stickX = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.RTouch).x;
+                if (!stickAiming[1] && !turnHeld && Mathf.Abs(stickX) > 0.7f) { turnHeld = true; SnapTurn(Mathf.Sign(stickX) * 30f); }
+                if (Mathf.Abs(stickX) < 0.3f) turnHeld = false;
+            }
+            // On the board you can't turn your feet: lean right or left (and hold it) to snap turn that way
+            BoardTurn();
             // Marching in place on the balance board walks you the way you're facing
             if (BoardWalk()) return;
             if (!DesktopRig.XRActive) return;
-
-            // Right stick left / right: snap turn 30° (the comfortable way to turn).
-            float stickX = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.RTouch).x;
-            if (!stickAiming[1] && !turnHeld && Mathf.Abs(stickX) > 0.7f) { turnHeld = true; SnapTurn(Mathf.Sign(stickX) * 30f); }
-            if (Mathf.Abs(stickX) < 0.3f) turnHeld = false;
 
             // Controllers only. Right stick forward = aim, release = hop.
             // In WALK + HOP, the left stick walks you smoothly (head-relative) at a calm pace.
@@ -258,6 +262,37 @@ namespace ViR
         }
 
         bool turnHeld;
+        /// <summary>A game is doing its own turning (the life-size tower): the arcade's snap turn waits.</summary>
+        public static bool TurnsElsewhere;
+
+        float leanSince = -1f;
+        bool leanTurned;
+        /// <summary>
+        /// Lean all the way to one side on the board and hold it (about a third of a second): a 45° snap turn that
+        /// way. Come back to the middle before the next one. Works marching or standing.
+        /// </summary>
+        void BoardTurn()
+        {
+            var board = BalanceBoard.Instance;
+            if (!BoardWalkEnabled || TurnsElsewhere || board == null || !board.Live || !board.Motion.OnBoard || board.Motion.Calibrating) { leanSince = -1f; return; }
+            if (BoardLeanTurn(board.Motion, ref leanSince, ref leanTurned, out float deg)) SnapTurn(deg);
+        }
+
+        /// <summary>The board lean-to-turn rule, shared with the games: true (and how far) once a held lean says turn.</summary>
+        public static bool BoardLeanTurn(BoardMotion m, ref float since, ref bool turned, out float degrees)
+        {
+            degrees = 0f;
+            float x = m.LeanX;
+            float now = Time.realtimeSinceStartup;
+            if (Mathf.Abs(x) < 0.3f) { turned = false; since = -1f; return false; }
+            if (turned || Mathf.Abs(x) < 0.7f) { since = -1f; return false; }
+            if (since < 0f) { since = now; return false; }
+            if (now - since < 0.35f) return false;
+            turned = true;
+            since = -1f;
+            degrees = Mathf.Sign(x) * 45f;
+            return true;
+        }
 
         /// <summary>Turn you on the spot by this many degrees (positive = right), around your head.</summary>
         void SnapTurn(float degrees)
@@ -277,7 +312,7 @@ namespace ViR
         bool BoardWalk()
         {
             var board = BalanceBoard.Instance;
-            if (!BoardWalkEnabled || board == null || !board.Live) { boardWalking = false; return false; }
+            if (!BoardWalkEnabled || board == null || !board.Live || board.Motion.Calibrating) { boardWalking = false; return false; }
             var m = board.Motion;
             float now = Time.realtimeSinceStartup;
             bool marching = m.Marching(now);

@@ -6,7 +6,7 @@ namespace ViR.Dance
 {
     /// <summary>
     /// DANCE REVOLUTION, Just Dance style, for one or two players. Walk up to the song-select kiosk at the
-    /// front of the stage and press P1 START (or P2 START): pick a song and a level on the kiosk's screen,
+    /// front of the stage, stand at the P1 or P2 board and press 1 PLAYER (or 2 PLAYER): pick a song and a level on the kiosk's screen,
     /// press START again, and step onto your platform's balance board. Copy the dancer on the big screen:
     /// they groove on the beat (disco points, rolls, raise-the-roof) and mirror you like a dance mirror.
     /// Each move lands on a beat; you're judged on how close both hands get to the move and whether your
@@ -50,6 +50,14 @@ namespace ViR.Dance
         PokeButton startButton, againButton, songsButton;
         readonly PokeButton[] seatStart = new PokeButton[2];
         public PokeButton[] StartButtons => seatStart;
+        /// <summary>1 PLAYER / 2 PLAYER on the kiosk; which board you stand at (P1 or P2) is your side.</summary>
+        public bool PlayerCountButtons => true;
+        public int SeatFor(Vector3 world)
+        {
+            if (pad == null) return -1;
+            float x = pad.InverseTransformPoint(world).x;
+            return Mathf.Abs(x - SeatX(0)) <= Mathf.Abs(x - SeatX(1)) ? 0 : 1;
+        }
         public bool StartsOnEnter => false; // the first START opens the song select
         TextMeshPro hudTitle, hudMove;
         readonly TextMeshPro[] seatLabel = new TextMeshPro[2], seatScore = new TextMeshPro[2], seatCombo = new TextMeshPro[2], seatJudge = new TextMeshPro[2];
@@ -326,9 +334,9 @@ namespace ViR.Dance
             songsButton = Pill("SONGS", 0.22f, -0.31f, Palette.Pink, 0.3f);
             songsButton.Pressed += () => { if (phase == Phase.Results) ShowSelect(); };
 
-            // P1 START on your left wing, P2 START on your right
+            // 1 PLAYER on your left wing, 2 PLAYER on your right
             for (int s = 0; s < 2; s++)
-                seatStart[s] = StartButton.Build(kit, kiosk, new Vector3(s == 0 ? 0.64f : -0.64f, 0.97f, 0.02f), Quaternion.identity, Env, SeatCol[s], s == 0 ? "P1 START" : "P2 START");
+                seatStart[s] = StartButton.Build(kit, kiosk, new Vector3(s == 0 ? 0.64f : -0.64f, 0.97f, 0.02f), Quaternion.identity, Env, SeatCol[s], s == 0 ? "1 PLAYER" : "2 PLAYER");
             // HOW TO PLAY on the pedestal's front, its sign standing off the kiosk's left wing
             HowToPlay.AttachAt(kit, kiosk, kiosk, new Vector3(0.16f, 0.78f, 0.137f), Quaternion.identity,
                 new Vector3(1.25f, 1.45f, 0.05f), new Vector3(0, 0, 1.5f), Env, Palette.Pink, "DANCE", () => new[]
@@ -338,7 +346,7 @@ namespace ViR.Dance
                     "Moves are judged by your arm positions and swings, so big clear moves score best",
                     "On a Wii board: step left / right when the floor arrows light (it calibrates first)",
                     "On the beat = PERFECT; keep it up for a combo",
-                    "A friend can join with P2 START on the other wing",
+                    "Dancing with a friend? Each stand on a board (P1 or P2) and press 2 PLAYER",
                 });
         }
 
@@ -373,7 +381,7 @@ namespace ViR.Dance
         {
             ShowButtons(false, false);
             menu.body.transform.localPosition = new Vector3(0, 0.02f, -0.005f);
-            menu.Set("DANCE REVOLUTION", "One or two players\n\nPress <color=#FF7AD9>P1 START</color> or <color=#5CE1FF>P2 START</color>", "Copy the dancer on the big screen");
+            menu.Set("DANCE REVOLUTION", "One or two players\n\nStand on the P1 or P2 board, then press <color=#FF7AD9>1 PLAYER</color> or <color=#5CE1FF>2 PLAYER</color>", "Copy the dancer on the big screen");
             menu.ShowImmediate();
             for (int s = 0; s < 2; s++) { seatLabel[s].text = ""; seatScore[s].text = ""; seatCombo[s].text = ""; seatJudge[s].text = ""; }
             hudTitle.text = hudMove.text = "";
@@ -462,7 +470,7 @@ namespace ViR.Dance
             var b = BalanceBoard.Instance;
             if (boardSkip || b == null || b.Status != BalanceBoard.State.Connected || !b.Live) return false;
             var m = b.Motion;
-            return !m.OnBoard || !m.Calibrated || m.Calibrating || m.NewRider;
+            return !m.OnBoard || m.Calibrating;
         }
 
         /// <summary>Waiting for you on the board: the kiosk walks you through calibrating it, then the song starts.</summary>
@@ -471,13 +479,9 @@ namespace ViR.Dance
             var b = BalanceBoard.Instance;
             if (b == null || !b.Live) { StartSong(true); return; }
             var m = b.Motion;
-            if (m.OnBoard && (!m.Calibrated || m.NewRider) && !m.Calibrating) m.BeginCalibration();
             if (m.Calibrating)
             {
-                int bars = Mathf.RoundToInt(m.CalibProgress * 10f);
-                menu.Set($"CALIBRATING  {Mathf.Clamp(m.CalibStep, 1, 4)}/4",
-                    $"<color=#FFE45C>{m.CalibPrompt}</color>\n<color=#7CFFB2>{new string('|', bars)}</color><color=#555577>{new string('|', 10 - bars)}</color>",
-                    "Press START to dance without the board");
+                menu.Set("WAITING…", "Finish calibrating the board first", "Press START to dance without the board");
                 return;
             }
             if (!m.OnBoard)
@@ -879,7 +883,7 @@ namespace ViR.Dance
         const byte Channel = 6;
         const byte MsgPick = 1, MsgStart = 2, MsgScore = 3;
         static ArcadeSession Session => ArcadeSession.Instance;
-        bool Versus => Session != null && Session.Connected && ctx != null && ctx.friendHere();
+        bool Versus => Session != null && Session.Connected && ctx != null && ctx.twoPlayerMode && ctx.friendHere();
         bool hooked;
 
         public void FriendJoined()

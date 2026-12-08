@@ -63,7 +63,10 @@ namespace ViR
 
         WorldPanel panel;
         TextMeshPro volumeText, heightText, statusText, moveText, fadeText;
-        PokeButton volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn, layout;
+        PokeButton volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn, layout, boardCal;
+
+        /// <summary>WII BOARD: connect (if needed) and calibrate the balance board. Returns false where it can't (in a game).</summary>
+        public event System.Func<bool> BoardCalibrateRequested;
 
         /// <summary>LINE UP finished: the first and second real spots you touched (world space).</summary>
         public event System.Action<Vector3, Vector3> LinedUp;
@@ -134,8 +137,9 @@ namespace ViR
             reset = Button(kit, p, "RESET", new Vector2(0.2f, -0.23f), Palette.Warm);
             close = Button(kit, p, "CLOSE", new Vector2(0f, -0.33f), Palette.Mint);
             layout = Button(kit, p, "LAYOUT", new Vector2(-0.2f, -0.33f), Palette.Cyan);   // RING or PODS (next start)
+            boardCal = Button(kit, p, "WII BOARD", new Vector2(0.2f, -0.33f), Palette.Lemon);   // connect + calibrate the balance board
             statusText = VisualKit.Text(p, "", new Vector3(0, -0.395f, -0.006f), 0.022f, Palette.Cream, 0.58f, false);
-            all = new[] { volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn, layout };
+            all = new[] { volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn, layout, boardCal };
 
             volDown.Pressed += () => GameSettings.SetVolume(GameSettings.Volume - 0.1f);
             volUp.Pressed += () => GameSettings.SetVolume(GameSettings.Volume + 0.1f);
@@ -159,6 +163,11 @@ namespace ViR
                     : $"<color=#FFE45C>Layout {(ArcadeLayout.PodsNextStart ? "PODS" : "RING")} next time the app starts</color> (close and reopen it)";
             };
             close.Pressed += Close;
+            boardCal.Pressed += () =>
+            {
+                bool ok = BoardCalibrateRequested != null && BoardCalibrateRequested();
+                if (!ok) statusText.text = "<color=#FFE45C>Calibrate the Wii board from the arcade floor</color> (not during a game)";
+            };
 
             // Gear by the left hip
             gear = VisualKit.Group(transform, "SettingsGear");

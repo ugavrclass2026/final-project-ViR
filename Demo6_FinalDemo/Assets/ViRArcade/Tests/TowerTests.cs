@@ -259,20 +259,30 @@ namespace ViR.Tests
 
         // ---------------------------------------------------------------- calibration
 
+        /// <summary>The setup calibration: stand, jump, right foot, left foot, lean forward, lean back (back to the middle between).</summary>
+        static float Calibrate(BoardMotion m, float t, System.Func<string, (float, float)> at)
+        {
+            m.BeginCalibration();
+            t = Feed(m, t, 2.5f, 60f, _ => at("mid"));
+            Assert.AreEqual(2, m.CalibStep, "after standing still it asks for a jump");
+            t = Feed(m, t, 0.25f, 0f, _ => at("mid"));
+            t = Feed(m, t, 1f, 60f, _ => at("mid"));
+            Assert.AreEqual(3, m.CalibStep, "then the right foot");
+            foreach (var step in new[] { "right", "left", "front", "back" })
+            {
+                t = Feed(m, t, 1.5f, 60f, _ => at(step));
+                t = Feed(m, t, 0.5f, 60f, _ => at("mid"));
+            }
+            return t;
+        }
+
         [Test]
         public void CalibrationLearnsYourStanceAndReach()
         {
             var m = new BoardMotion();
             float t = Feed(m, 0, 1f, 0f, _ => (0.5f, 0.5f));
-            m.BeginCalibration();
-            t = Feed(m, t, 2.5f, 60f, _ => (0.56f, 0.5f));   // you stand a little to the right without knowing it
-            Assert.AreEqual(2, m.CalibStep, "after standing still it asks you to lean left");
-            t = Feed(m, t, 1.6f, 60f, _ => (0.3f, 0.5f));
-            Assert.AreEqual(3, m.CalibStep, "then right");
-            t = Feed(m, t, 1.6f, 60f, _ => (0.78f, 0.5f));
-            Assert.AreEqual(4, m.CalibStep, "then a jump");
-            t = Feed(m, t, 0.25f, 0f, _ => (0.5f, 0.5f));
-            t = Feed(m, t, 1f, 60f, _ => (0.56f, 0.5f));
+            // you stand a little to the right without knowing it
+            t = Calibrate(m, t, k => k switch { "right" => (0.78f, 0.5f), "left" => (0.3f, 0.5f), "front" => (0.56f, 0.8f), "back" => (0.56f, 0.25f), _ => (0.56f, 0.5f) });
             Assert.IsTrue(m.Calibrated);
             Assert.IsFalse(m.Calibrating);
             Assert.AreEqual(0.12f, m.Center.x, 0.04f, "your own centre");
@@ -282,8 +292,31 @@ namespace ViR.Tests
             Assert.AreEqual(0f, m.Tilt.x, 0.12f);
             t = Feed(m, t, 1f, 60f, _ => (0.74f, 0.5f));
             Assert.Greater(m.Tilt.x, 0.5f, "leaning right");
-            Feed(m, t, 1f, 60f, _ => (0.34f, 0.5f));
+            t = Feed(m, t, 1f, 60f, _ => (0.34f, 0.5f));
             Assert.Less(m.Tilt.x, -0.5f, "leaning left");
+            Feed(m, t, 1f, 60f, _ => (0.56f, 0.75f));
+            Assert.Greater(m.Tilt.y, 0.5f, "leaning forward");
+        }
+
+        [Test]
+        public void ABoardTurnedSidewaysStillKnowsRightFromForward()
+        {
+            // The board is on the floor turned a quarter: your right foot presses its front edge, your toes its left side
+            var m = new BoardMotion();
+            float t = Feed(m, 0, 1f, 0f, _ => (0.5f, 0.5f));
+            t = Calibrate(m, t, k => k switch { "right" => (0.5f, 0.8f), "left" => (0.5f, 0.2f), "front" => (0.2f, 0.5f), "back" => (0.8f, 0.5f), _ => (0.5f, 0.5f) });
+            Assert.IsTrue(m.Calibrated);
+            t = Feed(m, t, 1f, 60f, _ => (0.5f, 0.75f));
+            Assert.Greater(m.Tilt.x, 0.5f, "weight on your right foot is right (not forward)");
+            Assert.AreEqual(0f, m.Tilt.y, 0.15f);
+            Feed(m, t, 1f, 60f, _ => (0.25f, 0.5f));
+            Assert.Greater(m.Tilt.y, 0.5f, "leaning forward is forward (not left)");
+
+            // and it saves and loads
+            var copy = new BoardMotion();
+            Assert.IsTrue(copy.Import(m.Export()));
+            Assert.IsTrue(copy.Calibrated);
+            Assert.AreEqual(m.AxisX.y, copy.AxisX.y, 1e-4f);
         }
 
         [Test]
@@ -291,12 +324,7 @@ namespace ViR.Tests
         {
             var m = new BoardMotion();
             float t = Feed(m, 0, 1f, 0f, _ => (0.5f, 0.5f));
-            m.BeginCalibration();
-            t = Feed(m, t, 2.5f, 60f, _ => (0.5f, 0.5f));
-            t = Feed(m, t, 1.6f, 60f, _ => (0.3f, 0.5f));
-            t = Feed(m, t, 1.6f, 60f, _ => (0.7f, 0.5f));
-            t = Feed(m, t, 0.25f, 0f, _ => (0.5f, 0.5f));
-            t = Feed(m, t, 1f, 60f, _ => (0.5f, 0.5f));
+            t = Calibrate(m, t, k => k switch { "right" => (0.75f, 0.5f), "left" => (0.25f, 0.5f), "front" => (0.5f, 0.8f), "back" => (0.5f, 0.2f), _ => (0.5f, 0.5f) });
             Assert.IsTrue(m.Calibrated);
             Assert.IsFalse(m.NewRider);
             t = Feed(m, t, 1.5f, 0f, _ => (0.5f, 0.5f));      // they step off

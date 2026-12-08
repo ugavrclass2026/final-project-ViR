@@ -34,7 +34,12 @@ namespace ViR.Mini
             "Fill your tube to the top first and your rocket blasts off!",
         };
         protected override Vector3[] StartPosts => new[] { new Vector3(-0.78f, 0f, 0.45f), new Vector3(0.78f, 0f, 0.45f) };
-        protected override string StartLabel(int seat) => seat == 0 ? "P1 START" : "P2 START";
+        protected override bool UsesPlayerCount => true;   // 1 PLAYER (vs the CPU) / 2 PLAYER (vs your friend)
+        protected override Vector3[] SeatSpots => StandSpots;
+        protected override bool OwnSeatCircles => true;
+
+        // Where each player stands: a circle in front of their own lane, by their START post
+        static readonly Vector3[] StandSpots = { new Vector3(-0.68f, 0f, 0.9f), new Vector3(0.68f, 0f, 0.9f) };
 
         readonly Transform[] sliders = new Transform[2], posts = new Transform[2];
         readonly Transform[] targets = new Transform[2], water = new Transform[2], surface = new Transform[2], rockets = new Transform[2], flames = new Transform[2], turrets = new Transform[2];
@@ -104,8 +109,8 @@ namespace ViR.Mini
             var mid = VisualKit.Group(root, "Scoreboard", new Vector3(0, 2.05f, BoardZ + 0.01f));
             VisualKit.Box(mid, "Panel", Vector3.zero, new Vector3(0.44f, 0.4f, 0.03f), dark);
             kit.NeonFrame(mid, new Vector3(0, 0, 0.02f), 0.44f, 0.4f, Palette.Lemon, Env, 0.006f);
-            scoreText = Label(mid, new Vector3(0, 0.06f, 0.025f), 0.1f, Palette.White);
-            infoText = Label(mid, new Vector3(0, -0.11f, 0.025f), 0.032f, Palette.Cream);
+            scoreText = Fit(Label(mid, new Vector3(0, 0.08f, 0.025f), 0.1f, Palette.White), 0.4f, 0.16f);
+            infoText = Fit(Label(mid, new Vector3(0, -0.1f, 0.025f), 0.032f, Palette.Cream), 0.4f, 0.16f);
 
             for (int lane = 0; lane < 2; lane++)
             {
@@ -142,7 +147,8 @@ namespace ViR.Mini
                 {
                     float y = TubeBottom + 0.04f + TubeH * q * 0.25f;
                     VisualKit.Box(root, "Tick", new Vector3(tx, y, TubeZ + TubeR + 0.002f), new Vector3(q == 4 ? 0.06f : 0.035f, 0.005f, 0.002f), white);
-                    var lbl = VisualKit.Text(root, q == 4 ? "FULL" : $"{q * 25}", new Vector3(tx - (lane == 0 ? -1f : 1f) * 0.09f, y, TubeZ + 0.02f), 0.025f, Palette.White, 0.12f, true);
+                    // printed just under its tick, in front of the glass and its caps (so nothing hides it)
+                    var lbl = VisualKit.Text(root, q == 4 ? "FULL" : $"{q * 25}%", new Vector3(tx, y - 0.026f, TubeZ + 0.105f), 0.024f, Palette.White, 0.12f, true, Palette.Deep);
                     lbl.transform.localRotation = Quaternion.Euler(0, 180, 0);
                 }
                 water[lane] = VisualKit.Primitive(PrimitiveType.Cylinder, root, "Water", new Vector3(tx, TubeBottom + 0.04f, TubeZ), new Vector3(TubeR * 1.86f, 0.001f, TubeR * 1.86f), waterMat).transform;
@@ -168,7 +174,7 @@ namespace ViR.Mini
                 pour[lane] = lr;
 
                 rockets[lane] = BuildRocket(root, RocketRest(lane), col, lane);
-                laneText[lane] = Label(root, new Vector3(tx, TubeBottom - 0.12f, TubeZ + 0.112f), 0.045f, col);
+                laneText[lane] = Fit(Label(root, new Vector3(tx, TubeBottom - 0.12f, TubeZ + 0.112f), 0.045f, col), 0.2f, 0.07f);
                 turrets[lane] = BuildTurret(root, lane, col, chrome, dark);
             }
 
@@ -183,7 +189,23 @@ namespace ViR.Mini
             myJet = Jet(root, "Jet");
             rivalJet = Jet(root, "RivalJet");
             for (int h = 0; h < 2; h++) guns[h] = BuildGun(root, h == 0 ? a : b);
+            BuildStandSpots(root, a, b);
             ResetRace();
+        }
+
+        /// <summary>The two standing circles (P1 / P2, in front of their lanes).</summary>
+        void BuildStandSpots(Transform root, Color a, Color b)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                Color col = i == 0 ? a : b;
+                Vector3 c = StandSpots[i];
+                kit.Ring(root, "StandRing" + (i + 1), c + Vector3.up * 0.016f, 0.22f, col, Env, 0.012f);
+                var lbl = VisualKit.Text(root, i == 0 ? "P1" : "P2", c + new Vector3(0, 0.018f, 0.06f), 0.12f, col, 0.3f, true, col);
+                lbl.transform.localRotation = Quaternion.Euler(90, 180, 0); // flat on the floor, reads from where you stand
+                var hint = VisualKit.Text(root, "STAND HERE", c + new Vector3(0, 0.018f, -0.1f), 0.035f, Palette.White, 0.4f, true);
+                hint.transform.localRotation = Quaternion.Euler(90, 180, 0);
+            }
         }
 
         LineRenderer Jet(Transform root, string name)
@@ -206,6 +228,17 @@ namespace ViR.Mini
             return t;
         }
 
+        /// <summary>Keeps a sign's words inside it: the text shrinks to fit its box instead of spilling out.</summary>
+        static TextMeshPro Fit(TextMeshPro t, float w, float h)
+        {
+            t.rectTransform.sizeDelta = new Vector2(w, h);
+            t.enableAutoSizing = true;
+            t.fontSizeMax = t.fontSize;
+            t.fontSizeMin = t.fontSize * 0.25f;
+            t.overflowMode = TextOverflowModes.Truncate;
+            return t;
+        }
+
         static Vector3 RocketRest(int lane) => new Vector3(TubeX[lane], TubeBottom + TubeH + 0.2f, TubeZ);
 
         Transform BuildRocket(Transform root, Vector3 at, Color col, int lane)
@@ -213,7 +246,7 @@ namespace ViR.Mini
             var g = VisualKit.Group(root, "Rocket", at);
             var hull = kit.Surface(new Color(0.92f, 0.92f, 0.96f), new Color(0.1f, 0.1f, 0.12f), Env, 1f, col);
             VisualKit.Primitive(PrimitiveType.Cylinder, g, "Hull", new Vector3(0, 0.12f, 0), new Vector3(0.09f, 0.1f, 0.09f), hull);
-            VisualKit.MeshObject(g, "Nose", MeshFactory.Cone(1f, 1f), kit.Neon(col, Env, 1.3f), new Vector3(0, 0.3f, 0), Quaternion.Euler(180, 0, 0), new Vector3(0.045f, 0.08f, 0.045f));
+            VisualKit.MeshObject(g, "Nose", MeshFactory.Cone(1f, 1f), kit.Neon(col, Env, 1.3f), new Vector3(0, 0.3f, 0), Quaternion.identity, new Vector3(0.045f, 0.08f, 0.045f)); // apex up, base on the hull's top (0.22)
             foreach (float s in new[] { -1f, 1f })
                 VisualKit.Box(g, "Fin", new Vector3(s * 0.055f, 0.05f, 0), new Vector3(0.035f, 0.07f, 0.01f), kit.Neon(col, Env, 1f));
             VisualKit.Primitive(PrimitiveType.Sphere, g, "Window", new Vector3(0, 0.16f, 0.044f), Vector3.one * 0.032f, kit.Neon(Palette.Cyan, Env, 1.5f));
@@ -244,9 +277,25 @@ namespace ViR.Mini
             var g = VisualKit.Group(root, "Turret", new Vector3(m.x, 0, m.z + 0.12f));
             VisualKit.Box(g, "Pole", new Vector3(0, 0.55f, 0), new Vector3(0.04f, 1.1f, 0.04f), chrome);
             VisualKit.Box(g, "Foot", new Vector3(0, 0.02f, 0), new Vector3(0.24f, 0.04f, 0.24f), dark);
+            // A swivel yoke on the pole, holding a big water blaster (its barrel points along -Z, at the target)
+            VisualKit.Box(g, "Arm", new Vector3(0, 1.1f, -0.06f), new Vector3(0.03f, 0.02f, 0.15f), chrome);
+            VisualKit.Primitive(PrimitiveType.Cylinder, g, "Swivel", new Vector3(0, m.y - 0.07f, -0.12f), new Vector3(0.07f, 0.015f, 0.07f), chrome);
             var head = VisualKit.Group(g, "Head", new Vector3(0, m.y, -0.12f));
-            VisualKit.Box(head, "Body", new Vector3(0, 0, 0.04f), new Vector3(0.08f, 0.08f, 0.2f), kit.Surface(new Color(0.15f, 0.65f, 0.95f), new Color(0.02f, 0.08f, 0.12f), Env, 0.9f, col));
-            VisualKit.Primitive(PrimitiveType.Cylinder, head, "Nozzle", new Vector3(0, 0, -0.08f), new Vector3(0.025f, 0.04f, 0.025f), kit.Neon(col, Env, 1.4f), Quaternion.Euler(90, 0, 0));
+            var body = kit.Surface(new Color(0.15f, 0.65f, 0.95f), new Color(0.02f, 0.08f, 0.12f), Env, 0.9f, col);
+            var trim = kit.Neon(col, Env, 1.4f);
+            var x90 = Quaternion.Euler(90, 0, 0);
+            VisualKit.Primitive(PrimitiveType.Cylinder, head, "Barrel", new Vector3(0, 0, -0.01f), new Vector3(0.05f, 0.08f, 0.05f), body, x90);        // z -0.09..0.07
+            VisualKit.Primitive(PrimitiveType.Cylinder, head, "Muzzle", new Vector3(0, 0, -0.095f), new Vector3(0.03f, 0.012f, 0.03f), trim, x90);
+            VisualKit.Primitive(PrimitiveType.Cylinder, head, "Tip", new Vector3(0, 0, -0.11f), new Vector3(0.016f, 0.01f, 0.016f), chrome, x90);
+            VisualKit.Primitive(PrimitiveType.Cylinder, head, "Band", new Vector3(0, 0, -0.06f), new Vector3(0.056f, 0.006f, 0.056f), trim, x90);
+            VisualKit.Box(head, "Receiver", new Vector3(0, -0.005f, 0.07f), new Vector3(0.06f, 0.07f, 0.1f), body);
+            VisualKit.Primitive(PrimitiveType.Sphere, head, "Tank", new Vector3(0, 0.065f, 0.05f), new Vector3(0.07f, 0.06f, 0.11f), waterMat);
+            VisualKit.Box(head, "TankNeck", new Vector3(0, 0.035f, 0.05f), new Vector3(0.02f, 0.02f, 0.02f), chrome);
+            VisualKit.Box(head, "Pump", new Vector3(0, -0.035f, -0.04f), new Vector3(0.035f, 0.025f, 0.08f), trim);
+            VisualKit.Box(head, "Grip", new Vector3(0, -0.075f, 0.1f), new Vector3(0.035f, 0.09f, 0.04f), body, Quaternion.Euler(-18, 0, 0));
+            VisualKit.Box(head, "TriggerGuard", new Vector3(0, -0.055f, 0.06f), new Vector3(0.012f, 0.008f, 0.05f), chrome);
+            VisualKit.Box(head, "Trigger", new Vector3(0, -0.05f, 0.065f), new Vector3(0.01f, 0.03f, 0.01f), trim, Quaternion.Euler(-15, 0, 0));
+            VisualKit.Box(head, "Stock", new Vector3(0, -0.01f, 0.16f), new Vector3(0.045f, 0.06f, 0.07f), body);
             var cpu = VisualKit.Text(g, "CPU", new Vector3(0, 0.9f, 0.025f), 0.04f, col, 0.2f, true);
             cpu.transform.localRotation = Quaternion.Euler(0, 180, 0);
             g.gameObject.SetActive(false);
@@ -512,7 +561,7 @@ namespace ViR.Mini
 
         protected override void OnFriendState(int seat, int theirScore, float theirTime, float[] extra)
         {
-            if (extra.Length < 4) return;
+            if (extra.Length < 4 || !Versus) return;   // set to 1 PLAYER: the computer holds the other lane
             if (extra[0] > fill[Other]) pouring[Other] = 0.2f;
             fill[Other] = Mathf.Max(fill[Other], extra[0]);
             rivalShooting = extra[1] > 0.5f;
@@ -608,7 +657,7 @@ namespace ViR.Mini
                     lr.SetPosition(0, new Vector3(x, TubeBottom + TubeH + 0.08f, TubeZ));
                     lr.SetPosition(1, new Vector3(x + Mathf.Sin(tt * 40f) * 0.002f, y0 + h, TubeZ));
                 }
-                laneText[lane].text = $"{(lane == 0 ? "P1" : "P2")}  {Mathf.RoundToInt(target * 100f)}%";
+                laneText[lane].text = $"{(lane == Other && !Versus ? "CPU" : lane == 0 ? "P1" : "P2")}  {Mathf.RoundToInt(target * 100f)}%";
             }
         }
 
@@ -628,7 +677,7 @@ namespace ViR.Mini
         protected override void ShowScore()
         {
             scoreText.text = $"{Mathf.CeilToInt(timeLeft)}";
-            infoText.text = $"YOU {Mathf.RoundToInt(fill[Me] * 100f)}%   {(Versus ? "FRIEND" : "CPU")} {Mathf.RoundToInt(fill[Other] * 100f)}%";
+            infoText.text = $"YOU {Mathf.RoundToInt(fill[Me] * 100f)}%\n{(Versus ? "FRIEND" : "CPU")} {Mathf.RoundToInt(fill[Other] * 100f)}%";
         }
 
         protected override void LateUpdate()
@@ -703,7 +752,7 @@ namespace ViR.Mini
             const float T = 0.32f;
             DrawJet(rivalJet, true, rf, (rivalHit + new Vector3(0, 0, 0.07f) - rf) / T + 0.5f * Grav * T * Vector3.up);
             scoreText.text = "34";
-            infoText.text = "YOU 72%   CPU 55%";
+            infoText.text = "YOU 72%\nCPU 55%";
         }
     }
 }

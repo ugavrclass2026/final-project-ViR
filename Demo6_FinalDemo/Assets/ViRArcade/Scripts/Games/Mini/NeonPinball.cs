@@ -477,11 +477,15 @@ namespace ViR.Mini
             }
         }
 
+        /// <summary>
+        /// Flipper i is held. Flipper 0 sits at table -x, which is on YOUR RIGHT (you face the table's -Z), so the
+        /// right hand / right trigger works it and the left hand works flipper 1 (on your left).
+        /// </summary>
         bool FlipHeld(int i)
         {
             var kb = Keyboard.current;
-            if (kb != null && (i == 0 ? kb.leftShiftKey.isPressed || kb.zKey.isPressed : kb.rightShiftKey.isPressed || kb.slashKey.isPressed)) return true;
-            var s = Hand(i);
+            if (kb != null && (i == 1 ? kb.leftShiftKey.isPressed || kb.zKey.isPressed : kb.rightShiftKey.isPressed || kb.slashKey.isPressed)) return true;
+            var s = Hand(1 - i);
             return s.tracked && s.pinch > 0.55f;
         }
 

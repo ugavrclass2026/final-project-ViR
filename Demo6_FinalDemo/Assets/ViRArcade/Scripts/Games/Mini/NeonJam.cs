@@ -72,7 +72,11 @@ namespace ViR.Mini
             "Wrong pad = wrong sound! Streaks multiply your score (x2, x3, x4).",
         };
         protected override Vector3[] StartPosts => new[] { new Vector3(-1.15f, 0f, 0.6f), new Vector3(1.15f, 0f, 0.6f) };
-        protected override string StartLabel(int seat) => seat == 0 ? "P1 START" : "P2 START";
+        protected override bool UsesPlayerCount => true;   // 1 PLAYER (a robot plays the other part) / 2 PLAYER (one part each)
+        /// <summary>P1 plays the drums (on your left), P2 the keys (on your right).</summary>
+        protected override Vector3[] SeatSpots => new[] { new Vector3(0.62f, 0f, 0.62f), new Vector3(-0.62f, 0f, 0.62f) };
+        /// <summary>The START post opens the setlist first (pick a song, level and part, then START on the console).</summary>
+        public override bool StartsOnEnter => false;
         protected override float ResetSeconds => 1.6f;
 
         SongDef Song => Songs[songIdx];
@@ -430,7 +434,7 @@ namespace ViR.Mini
             var go = VisualKit.Box(top, "Btn_" + text, at + new Vector3(0, 0.008f, 0), new Vector3(width, 0.016f, 0.065f), off);
             var b = go.AddComponent<PokeButton>();
             b.radius = 0.05f;
-            b.label = Label(top, text, at + new Vector3(0, 0.014f, 0), 0.024f, Palette.White, width);
+            b.label = Label(top, text, at + new Vector3(0, 0.024f, 0), 0.024f, Palette.White, width);   // above the pill even when it pops up lit
             pillMats[b] = (on, off);
             return b;
         }
@@ -442,7 +446,7 @@ namespace ViR.Mini
             if (mr.sharedMaterial != m) mr.sharedMaterial = m;
             var p = b.transform.localPosition;
             b.transform.localPosition = new Vector3(p.x, on ? 0.012f : 0.008f, p.z);
-            b.label.color = on ? Palette.Deep : Palette.White;
+            b.label.color = on ? Color.black : Palette.White;   // dark on a lit pill, so the words still read
         }
 
         bool CanPick => ctx != null && !performing && !Resetting;
@@ -536,6 +540,11 @@ namespace ViR.Mini
 
         // ---------------------------------------------------------------- the chart
 
+        /// <summary>
+        /// The notes for the song and level. The song is cut into 4-bar sections and each one gets its own groove
+        /// (picked from a few drum beats and key riffs, never the same one twice in a row), so the pattern keeps
+        /// changing. Phrase starts, choruses and accents ask for two pads or two keys at once (NORMAL and HARD).
+        /// </summary>
         void BuildChart()
         {
             notes.Clear();
@@ -543,41 +552,97 @@ namespace ViR.Mini
             var rng = new System.Random(songIdx * 31 + level * 7 + 5);
             float beat = s.Beat;
             bool fast = s.bpm > 150f;
-            int keyLane = 0;
+            bool doubles = level >= 1;
+            int keyLane = 0, drumGroove = -1, keyRiff = -1;
             for (int bar = 0; bar < s.bars; bar++)
             {
                 float t0 = Lead + bar * 4f * beat;
                 bool fill = bar % 4 == 3 && level >= 1;
                 bool chorus = (bar / 8) % 2 == 1;
+                if (bar % 4 == 0)
+                {
+                    // A new section: a different groove and riff from the last one
+                    int g = rng.Next(4); if (g == drumGroove) g = (g + 1) % 4; drumGroove = g;
+                    int k = rng.Next(4); if (k == keyRiff) k = (k + 1) % 4; keyRiff = k;
+                }
+                int[] chord = s.chords[bar % s.chords.Length];
                 for (int e = 0; e < 8; e++)
                 {
                     float t = t0 + e * beat * 0.5f;
                     bool onBeat = e % 2 == 0;
-                    // ---- drums: crash to open a phrase, snare on 2 and 4, hats between, tom fills to end a phrase
+                    // ---- drums
                     bool crash = e == 0 && bar % (level == 2 ? 2 : 4) == 0;
-                    bool snare = s.style == 1 ? e == 4 : (e == 2 || e == 6);
-                    if (crash) Add(t, 3, 0);
-                    else if (fill && e >= (level == 2 ? 4 : 6)) { Add(t, 2, 0); if (level == 2 && !fast) Add(t + beat * 0.25f, 2, 0); }
-                    else if (snare) Add(t, 1, 0);
-                    else if (level == 0 ? (e == 0 || e == 4) : level == 1 ? onBeat : (!fast || onBeat))
-                        Add(t, 0, 0);
-                    // ---- keys: big chords on the chorus, a riff stepping around the chord in the verse
-                    bool play = level == 0 ? (e == 0 || e == 4) : level == 1 ? onBeat && (chorus || rng.NextDouble() < 0.8) : onBeat || (!fast && rng.NextDouble() < 0.45);
-                    if (play)
+                    if (crash)
                     {
-                        if (chorus && e == 0) keyLane = bar % 4;
-                        else keyLane = Mathf.Clamp(keyLane + rng.Next(-1, 2), 0, 3);
-                        if (e != 0 && rng.NextDouble() < 0.25) keyLane = (keyLane + 2) % 4;
-                        Add(t, keyLane, 1);
+                        Add(t, 3, 0);
+                        if (doubles) Add(t, 1, 0);                                   // crash + snare together to open the phrase
                     }
+                    else if (fill && e >= (level == 2 ? 4 : 6))
+                    {
+                        Add(t, e % 4 == 0 ? 1 : 2, 0);                               // snare-tom fill
+                        if (level == 2 && !fast) Add(t + beat * 0.25f, 2, 0);
+                    }
+                    else
+                    {
+                        bool backbeat = s.style == 1 ? e == 4 : (e == 2 || e == 6);
+                        switch (drumGroove)
+                        {
+                            case 0: // straight rock: hats, snare on 2 and 4
+                                if (backbeat) { Add(t, 1, 0); if (level == 2) Add(t, 0, 0); }
+                                else if (level == 0 ? (e == 0 || e == 4) : level == 1 ? onBeat : (!fast || onBeat)) Add(t, 0, 0);
+                                break;
+                            case 1: // tom gallop: toms on the beat, snare on the backbeat
+                                if (backbeat) Add(t, 1, 0);
+                                else if (onBeat) Add(t, 2, 0);
+                                else if (level == 2 && !fast) Add(t, 0, 0);
+                                break;
+                            case 2: // half-time: big snare on 3 with a crash accent, hats on every beat
+                                if (e == 4) { Add(t, 1, 0); if (doubles && bar % 2 == 1) Add(t, 3, 0); }
+                                else if (onBeat || (level == 2 && !fast)) Add(t, 0, 0);
+                                break;
+                            default: // driving: hat on the beat, snare on the "and" of 2 and 4
+                                if (e == 3 || e == 7) Add(t, 1, 0);
+                                else if (onBeat) { Add(t, 0, 0); if (level == 2 && e == 0) Add(t, 2, 0); }
+                                break;
+                        }
+                    }
+                    // ---- keys
+                    bool play = level == 0 ? (e == 0 || e == 4) : level == 1 ? onBeat && (chorus || rng.NextDouble() < 0.8) : onBeat || (!fast && rng.NextDouble() < 0.45);
+                    if (!play) continue;
+                    if (chorus && e == 0)
+                    {
+                        keyLane = bar % 4;
+                        Add(t, keyLane, 1);
+                        if (doubles) Add(t, (keyLane + 2) % 4, 1);                   // a two-key chord on the downbeat
+                        continue;
+                    }
+                    switch (keyRiff)
+                    {
+                        case 0: keyLane = Mathf.Clamp(keyLane + rng.Next(-1, 2), 0, 3); break;   // wandering melody
+                        case 1: keyLane = (e / 2) % 4; break;                                     // climbing arpeggio
+                        case 2: keyLane = 3 - (e / 2) % 4; break;                                 // falling arpeggio
+                        default: keyLane = e % 4 == 0 ? (chord[0] % 2) : 2 + (e / 2) % 2; break;  // bass note then stabs
+                    }
+                    Add(t, keyLane, 1);
+                    if (level == 2 && keyRiff == 3 && e % 4 == 2) Add(t, keyLane == 3 ? 2 : 3, 1); // stab doubled on HARD
                 }
             }
             notes.Sort((x, y) => x.time.CompareTo(y.time));
 
             void Add(float t, int lane, int part)
             {
+                // Keep it playable: nothing too close in the same lane, at most two at once, and nothing
+                // squeezed in just before or after a hit in another lane
                 float gap = level == 2 ? 0.1f : 0.16f;
-                foreach (var n in notes) if (n.part == part && Mathf.Abs(n.time - t) < gap) return;   // keep notes playable
+                int together = 0;
+                foreach (var n in notes)
+                {
+                    if (n.part != part) continue;
+                    float d = Mathf.Abs(n.time - t);
+                    if (d < 0.01f) { if (n.lane == lane) return; together++; continue; }
+                    if (d < gap) return;
+                }
+                if (together >= 2) return;
                 notes.Add(new Note { time = t, lane = lane, part = part });
             }
         }

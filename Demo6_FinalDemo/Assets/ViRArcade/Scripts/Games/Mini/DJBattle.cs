@@ -39,7 +39,8 @@ namespace ViR.Mini
             "Off your turn? Freestyle the pads all you like (it just doesn't score)",
         };
         protected override Vector3[] StartPosts => new[] { new Vector3(-1.3f, 0f, 0.55f), new Vector3(1.3f, 0f, 0.55f) };
-        protected override string StartLabel(int seat) => seat == 0 ? "P1 START" : "P2 START";
+        protected override bool UsesPlayerCount => true;   // 1 PLAYER (vs the CPU DJ) / 2 PLAYER (vs your friend)
+        protected override Vector3[] SeatSpots => new[] { new Vector3(SeatX(0), 0f, 0.8f), new Vector3(SeatX(1), 0f, 0.8f) };
 
         class Note { public float beat, len; public int lane; public bool done; public Transform view; }
 
@@ -63,7 +64,13 @@ namespace ViR.Mini
             public Quaternion boardRot = Quaternion.identity;
         }
 
-        class Dancer { public Transform t, armL, armR; public float phase, height; public int side; }
+        /// <summary>A crowd member: legs and feet, a torso, neck and head all joined up, arms at the shoulders. Each one
+        /// has its own dance (see <see cref="AnimateCrowd"/>).</summary>
+        class Dancer { public Transform t, armL, armR, legL, legR, body; public float phase, height; public int side, dance; public Vector3 home; }
+        const int Dances = 6;   // bounce, frat flick, sprinkler, kick step, fist pump, side shuffle
+        /// <summary>After the song: which seat the crowd picked (-1 a tie) and how long they've been cheering.</summary>
+        int crowdPick = -1;
+        float cheerT = -1f;
 
         readonly Booth[] booths = { new Booth(), new Booth() };
         readonly List<Dancer> crowd = new List<Dancer>();
@@ -291,24 +298,42 @@ namespace ViR.Mini
         {
             var rng = new System.Random(5);
             Color[] shirts = { Palette.Pink, Palette.Cyan, Palette.Lemon, Palette.Mint, Palette.Purple, Palette.Warm };
+            var skin = kit.Surface(new Color(0.3f, 0.2f, 0.45f), Color.black, Env, 0.8f, Palette.White);
+            var pants = kit.Surface(new Color(0.12f, 0.1f, 0.22f), Color.black, Env, 0.6f, Palette.Purple);
+            var shoes = kit.Surface(new Color(0.9f, 0.9f, 0.95f), Color.black, Env, 0.9f, Palette.White);
             for (int side = 0; side < 2; side++)
             {
                 for (int i = 0; i < 12; i++)
                 {
                     float sx = side == 0 ? -1f : 1f;
                     var pos = new Vector3(sx * (0.25f + (i % 4) * 0.36f + (float)rng.NextDouble() * 0.1f), 0.02f, -0.75f - (i / 4) * 0.42f - (float)rng.NextDouble() * 0.12f);
-                    float h = 0.85f + (float)rng.NextDouble() * 0.25f;
-                    var d = new Dancer { side = side, phase = (float)rng.NextDouble() * 6.28f, height = h };
+                    float h = 0.85f + (float)rng.NextDouble() * 0.25f;   // shoulder height
+                    var d = new Dancer { side = side, phase = (float)rng.NextDouble() * 6.28f, height = h, dance = rng.Next(Dances), home = pos };
                     d.t = VisualKit.Group(root, "Dancer", pos, Quaternion.Euler(0, 180f + (float)(rng.NextDouble() * 40 - 20), 0));
                     var shirt = kit.Surface(shirts[rng.Next(shirts.Length)] * 0.8f, Color.black, Env, 0.9f, side == 0 ? a : b);
-                    var skin = kit.Surface(new Color(0.3f, 0.2f, 0.45f), Color.black, Env, 0.8f, Palette.White);
-                    VisualKit.Primitive(PrimitiveType.Capsule, d.t, "Body", new Vector3(0, h * 0.5f, 0), new Vector3(0.26f, h * 0.38f, 0.2f), shirt);
-                    VisualKit.Primitive(PrimitiveType.Sphere, d.t, "Head", new Vector3(0, h + 0.1f, 0), Vector3.one * 0.19f, skin);
-                    VisualKit.Box(d.t, "Shades", new Vector3(0, h + 0.12f, -0.09f), new Vector3(0.16f, 0.04f, 0.02f), kit.Neon(side == 0 ? a : b, Env, 1.5f));
-                    d.armL = VisualKit.Group(d.t, "ArmL", new Vector3(-0.15f, h * 0.8f, 0));
-                    d.armR = VisualKit.Group(d.t, "ArmR", new Vector3(0.15f, h * 0.8f, 0));
-                    VisualKit.Primitive(PrimitiveType.Capsule, d.armL, "Arm", new Vector3(0, 0.17f, 0), new Vector3(0.07f, 0.17f, 0.07f), shirt);
-                    VisualKit.Primitive(PrimitiveType.Capsule, d.armR, "Arm", new Vector3(0, 0.17f, 0), new Vector3(0.07f, 0.17f, 0.07f), shirt);
+                    float hip = h * 0.5f;
+                    // Legs from the hips down to the floor, with shoes pointing forward (the dancer faces its local -Z)
+                    foreach (float lx in new[] { -0.065f, 0.065f })
+                    {
+                        var leg = VisualKit.Group(d.t, lx < 0 ? "LegL" : "LegR", new Vector3(lx, hip, 0));
+                        VisualKit.Primitive(PrimitiveType.Capsule, leg, "Leg", new Vector3(0, -hip * 0.5f + 0.02f, 0), new Vector3(0.085f, hip * 0.5f, 0.085f), pants);
+                        VisualKit.Box(leg, "Shoe", new Vector3(0, -hip + 0.025f, -0.035f), new Vector3(0.09f, 0.05f, 0.17f), shoes);
+                        if (lx < 0) d.legL = leg; else d.legR = leg;
+                    }
+                    // Torso from the hips to the shoulders, a neck, and the head sitting on it
+                    d.body = VisualKit.Group(d.t, "Upper", new Vector3(0, hip, 0));
+                    float torso = h - hip;
+                    VisualKit.Primitive(PrimitiveType.Capsule, d.body, "Torso", new Vector3(0, torso * 0.5f, 0), new Vector3(0.26f, torso * 0.5f + 0.06f, 0.19f), shirt);
+                    VisualKit.Primitive(PrimitiveType.Cylinder, d.body, "Neck", new Vector3(0, torso + 0.05f, 0), new Vector3(0.07f, 0.04f, 0.07f), skin);
+                    VisualKit.Primitive(PrimitiveType.Sphere, d.body, "Head", new Vector3(0, torso + 0.15f, 0), Vector3.one * 0.19f, skin);
+                    VisualKit.Box(d.body, "Shades", new Vector3(0, torso + 0.17f, -0.09f), new Vector3(0.16f, 0.04f, 0.02f), kit.Neon(side == 0 ? a : b, Env, 1.5f));
+                    // Arms hang from the shoulders (raised by turning about Z, swung forward about X)
+                    d.armL = VisualKit.Group(d.body, "ArmL", new Vector3(-0.155f, torso - 0.02f, 0));
+                    d.armR = VisualKit.Group(d.body, "ArmR", new Vector3(0.155f, torso - 0.02f, 0));
+                    VisualKit.Primitive(PrimitiveType.Capsule, d.armL, "Arm", new Vector3(0, -0.16f, 0), new Vector3(0.07f, 0.17f, 0.07f), shirt);
+                    VisualKit.Primitive(PrimitiveType.Capsule, d.armR, "Arm", new Vector3(0, -0.16f, 0), new Vector3(0.07f, 0.17f, 0.07f), shirt);
+                    VisualKit.Primitive(PrimitiveType.Sphere, d.armL, "Hand", new Vector3(0, -0.33f, 0), Vector3.one * 0.06f, skin);
+                    VisualKit.Primitive(PrimitiveType.Sphere, d.armR, "Hand", new Vector3(0, -0.33f, 0), Vector3.one * 0.06f, skin);
                     crowd.Add(d);
                 }
             }
@@ -318,6 +343,7 @@ namespace ViR.Mini
 
         protected override void OnRoundStart()
         {
+            cheerT = -1f; crowdPick = -1;
             combo = 0;
             cpuScore = 0;
             cpuHype = 0f;
@@ -430,6 +456,8 @@ namespace ViR.Mini
             if (CpuRival) booths[Other].hype = cpuHype = Mathf.Clamp(cpuHype - dt * 1.5f, 0, 100);
             AnimateCrowd(dt);
             SendState(false, booths[Me].hype, booths[Me].omega);
+            // The last bar: the crowd has picked, and everyone cheers for the winner
+            if (songBeat >= SongBeats - 4 && cheerT < 0f) { crowdPick = Leader(); cheerT = 0f; }
             if (songBeat >= SongBeats) GameOver();
         }
 
@@ -885,22 +913,101 @@ namespace ViR.Mini
             }
         }
 
+        /// <summary>
+        /// Each dancer does its own dance on the beat, bigger the more hyped its side is: a bounce with pumping arms,
+        /// the frat flick (arms out front, flicking on the beat, swaying side to side), the sprinkler, a kick step,
+        /// a fist pump, a side shuffle. Once the crowd has picked a winner, EVERYONE turns to that DJ and jumps with
+        /// both arms up (a tie: everyone just jumps).
+        /// </summary>
         void AnimateCrowd(float dt)
         {
             float beat = songBeat;
-            float bounce = Mathf.Abs(Mathf.Sin(beat * Mathf.PI));
+            bool cheering = cheerT >= 0f;
             foreach (var d in crowd)
             {
-                var bo = booths[d.side];
-                float hype = bo.hype / 100f;
-                float jump = bounce * (0.03f + 0.16f * hype);
-                var p = d.t.localPosition;
-                d.t.localPosition = new Vector3(p.x, 0.02f + jump, p.z);
-                float arms = Mathf.Lerp(20f, 160f, Mathf.Clamp01(hype * 1.3f)) + 20f * Mathf.Sin(beat * Mathf.PI + d.phase);
-                d.armL.localRotation = Quaternion.Euler(0, 0, arms);
-                d.armR.localRotation = Quaternion.Euler(0, 0, -arms);
-                d.t.localRotation = Quaternion.Euler(0, 180f + 12f * Mathf.Sin(beat * Mathf.PI * 0.5f + d.phase) * hype, 0);
+                float hype = Mathf.Clamp01(booths[d.side].hype / 100f);
+                float ph = beat * Mathf.PI + d.phase * 0.15f;            // in time with the music, a touch loose
+                float bounce = Mathf.Abs(Mathf.Sin(ph));
+                float y = 0f, sway = 0f, yaw = 0f, lean = 0f;
+                float upL = 15f, upR = 15f, fwdL = 0f, fwdR = 0f, kickL = 0f, kickR = 0f;
+                if (cheering)
+                {
+                    // Everyone jumps for the winner, arms straight up, facing their booth
+                    float j = Mathf.Abs(Mathf.Sin(cheerT * 6.5f + d.phase));
+                    y = j * 0.28f;
+                    upL = upR = 165f + 10f * Mathf.Sin(cheerT * 13f + d.phase);
+                    kickL = kickR = -15f * j;
+                    if (crowdPick >= 0)
+                    {
+                        Vector3 to = new Vector3(SeatX(crowdPick), 0, BoothZ) - d.home;
+                        // turn toward the winner's decks (a dancer faces its local -Z; it's built turned 180°)
+                        yaw = Mathf.Atan2(-to.x, -to.z) * Mathf.Rad2Deg - 180f;
+                    }
+                }
+                else switch (d.dance)
+                {
+                    case 0: // bounce, arms pumping higher with the hype
+                        y = bounce * (0.03f + 0.14f * hype);
+                        upL = upR = Mathf.Lerp(20f, 150f, Mathf.Clamp01(hype * 1.3f)) + 20f * Mathf.Sin(ph);
+                        break;
+                    case 1: // frat flick: arms out in front, hands flicking down on every beat, swaying side to side
+                        y = bounce * 0.03f;
+                        fwdL = fwdR = 75f + 35f * Mathf.Pow(Mathf.Abs(Mathf.Sin(ph * 2f)), 4f);
+                        upL = upR = 10f;
+                        sway = Mathf.Sin(ph) * 0.07f;
+                        yaw = Mathf.Sin(ph) * 25f;
+                        break;
+                    case 2: // the sprinkler: one arm out, the other tick-tocking across
+                        upL = 90f;
+                        upR = 30f + 60f * Mathf.Repeat(beat * 0.5f + d.phase, 1f);
+                        yaw = Mathf.Lerp(-35f, 35f, Mathf.Repeat(beat * 0.5f + d.phase, 1f));
+                        y = bounce * 0.02f;
+                        break;
+                    case 3: // kick step: kick a leg out on each beat, arms swinging the other way
+                        float side = Mathf.Sin(ph * 0.5f);
+                        kickL = side > 0 ? -55f * bounce : 0f;
+                        kickR = side <= 0 ? -55f * bounce : 0f;
+                        fwdL = 30f * side; fwdR = -30f * side;
+                        y = bounce * 0.05f;
+                        break;
+                    case 4: // fist pump, one arm punching up on the beat
+                        upR = 120f + 50f * bounce * (0.5f + hype);
+                        upL = 25f;
+                        y = bounce * (0.04f + 0.08f * hype);
+                        lean = -6f * bounce;
+                        break;
+                    default: // side shuffle with a head bob and clapping arms
+                        sway = Mathf.Sin(ph * 0.5f) * 0.12f;
+                        fwdL = fwdR = 60f;
+                        upL = upR = 25f + 15f * bounce;
+                        lean = 8f * bounce;
+                        y = bounce * 0.02f;
+                        break;
+                }
+                d.t.localPosition = d.home + new Vector3(sway, y, 0);
+                d.t.localRotation = Quaternion.Euler(0, 180f + yaw + (cheering ? 0f : 8f * Mathf.Sin(d.phase)), 0);
+                d.body.localRotation = Quaternion.Euler(lean, 0, 0);
+                d.armL.localRotation = Quaternion.Euler(-fwdL, 0, -upL);
+                d.armR.localRotation = Quaternion.Euler(-fwdR, 0, upR);
+                d.legL.localRotation = Quaternion.Euler(kickL, 0, 0);
+                d.legR.localRotation = Quaternion.Euler(kickR, 0, 0);
             }
+        }
+
+        /// <summary>Who's ahead now (seat), or -1 for a tie.</summary>
+        int Leader()
+        {
+            int them = CpuRival ? cpuScore : friendScore;
+            return score > them ? Me : score < them ? Other : -1;
+        }
+
+        /// <summary>What the crowd calls a seat: you and the CPU solo, P1 and P2 with a friend.</summary>
+        string SeatName(int seat) => CpuRival ? (seat == Me ? "YOU" : "THE CPU") : $"P{seat + 1}";
+
+        string CrowdVerdict()
+        {
+            int w = Leader();
+            return w < 0 ? "IT'S A TIE!" : $"{SeatName(w)}{(CpuRival && w == Me ? " WIN" : " WINS")}!";
         }
 
         protected override void ShowScore()
@@ -908,7 +1015,7 @@ namespace ViR.Mini
             int them = CpuRival ? cpuScore : friendScore;
             int trade = TradeAt(songBeat);
             string who = trade < 0 ? "" : TradeOwner(trade) == Me ? "YOUR TURN!" : CpuRival ? "CPU'S TURN" : "RIVAL'S TURN";
-            scoreText.text = songBeat < 0 ? "" : trade < 0 ? (songBeat < IntroBeats ? "DROP THE NEEDLE…" : "") : songBeat >= IntroBeats + Trades * TradeBeats ? "AND THE CROWD SAYS…" : who;
+            scoreText.text = songBeat < 0 ? "" : trade < 0 ? (songBeat < IntroBeats ? "DROP THE NEEDLE…" : "") : songBeat >= IntroBeats + Trades * TradeBeats ? (songBeat < SongBeats - 4 ? "AND THE CROWD SAYS…" : "<color=#FFE45C>" + CrowdVerdict() + "</color>") : who;
             string rival = CpuRival ? "CPU" : "RIVAL";
             scoresText.text = $"YOU <color=#FFE45C>{score}</color>     ·     <color=#FFE45C>{them}</color> {rival}";
             infoText.text = trade >= 0 && songBeat < IntroBeats + Trades * TradeBeats ? $"TURN {trade + 1} OF {Trades}" : "";
@@ -918,12 +1025,12 @@ namespace ViR.Mini
             if (meterKnob != null) meterKnob.localPosition = new Vector3(Mathf.Clamp(lead * sign, -1f, 1f) * 0.95f, -0.13f, -0.015f);
         }
 
-        protected override string FinalText => score > (CpuRival ? cpuScore : friendScore) ? "<color=#FFE45C>YOU WIN!</color>" : score == (CpuRival ? cpuScore : friendScore) ? "TIE!" : CpuRival ? "CPU WINS" : "RIVAL WINS";
+        protected override string FinalText => "<size=70%>THE CROWD SAYS…</size>\n<color=#FFE45C>" + CrowdVerdict() + "</color>";
 
         protected override string OverLine(bool best)
         {
             if (!CpuRival) return base.OverLine(best);
-            string r = score > cpuScore ? "<color=#FFE45C>The crowd picks YOU!</color>" : score < cpuScore ? "The crowd picks the CPU…" : "The crowd can't decide!";
+            string r = score > cpuScore ? "<color=#FFE45C>The crowd picks YOU!</color>" : score < cpuScore ? "The crowd picks THE CPU!" : "The crowd can't decide!";
             return $"{r}   {score} – {cpuScore}" + (best ? "\n<color=#FFE45C>NEW HIGH SCORE!</color>" : "");
         }
 
@@ -948,6 +1055,17 @@ namespace ViR.Mini
             scoreText.text = "DJ BATTLE";
             scoresText.text = "";
             infoText.text = "Trade turns on the decks. Scratch, tap, hype the crowd!";
+        }
+
+        /// <summary>The cheer keeps going for a few seconds after the song, then the crowd settles back down.</summary>
+        protected override void LateUpdate()
+        {
+            base.LateUpdate();
+            if (cheerT < 0f || playing) { if (playing && cheerT >= 0f) cheerT += Time.deltaTime; return; }
+            cheerT += Time.deltaTime;
+            songBeat += Time.deltaTime * Bps;
+            AnimateCrowd(Time.deltaTime);
+            if (cheerT > 9f) { cheerT = -1f; crowdPick = -1; }
         }
 
         protected override void AttractTick(float dt)

@@ -130,11 +130,18 @@ namespace ViR
             // The bay's frame: origin on the play spot, +Z toward the machine (same as where you start).
             var g = VisualKit.Group(arcadeRoot, "Bay_" + m.id, spots[i].position, spots[i].rotation);
 
-            kit.Ring(g, "PlaySpot", new Vector3(0, 0.012f, 0), 0.32f, Palette.Lemon, E, 0.012f);
+            // Games that mark their own player circles (P1 / P2) don't get the plain yellow one on top
+            if (!HasSeatCircles(m.style))
+                kit.Ring(g, "PlaySpot", new Vector3(0, 0.012f, 0), 0.32f, Palette.Lemon, E, 0.012f);
             var nameLabel = VisualKit.Text(g, m.displayName, new Vector3(0, 0.02f, -0.5f), 0.08f, m.primaryColor, 1.4f, true, m.secondaryColor);
             nameLabel.transform.localRotation = Quaternion.Euler(90, 0, 0);
             return bay;
         }
+
+        /// <summary>Two-player games with their own P1 / P2 circles in front (the yellow play spot would sit on them).</summary>
+        static bool HasSeatCircles(CabinetStyle s) => s == CabinetStyle.HoopShot || s == CabinetStyle.SplashRace || s == CabinetStyle.RingFling
+            || s == CabinetStyle.NeonJam || s == CabinetStyle.DJBattle || s == CabinetStyle.BossForge || s == CabinetStyle.HammerTower
+            || s == CabinetStyle.BoardSurfer || s == CabinetStyle.AxeThrow;
 
         List<MachineConfig> Configs()
         {

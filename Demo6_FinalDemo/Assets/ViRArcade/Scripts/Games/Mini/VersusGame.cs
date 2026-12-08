@@ -27,7 +27,11 @@ namespace ViR.Mini
 
         static ArcadeSession Session => ArcadeSession.Instance;
         /// <summary>Your friend is at this same game right now (over the link).</summary>
-        protected bool Versus => Session != null && Session.Connected && ctx != null && (friendHere || ctx.friendHere());
+        protected bool Versus => !PlaysAlone && FriendAround;
+        /// <summary>A friend is connected and at this game (whether or not you chose to race them).</summary>
+        protected bool FriendAround => Session != null && Session.Connected && ctx != null && (friendHere || ctx.friendHere());
+        /// <summary>The game was set to 1 PLAYER: the computer plays the other side even with a friend around.</summary>
+        protected virtual bool PlaysAlone => UsesPlayerCount && ctx != null && !ctx.twoPlayerMode;
         /// <summary>0 = player one's side, 1 = player two's.</summary>
         protected int Seat => ctx != null && ctx.secondPlayer ? 1 : 0;
 
@@ -35,6 +39,7 @@ namespace ViR.Mini
 
         public void FriendJoined()
         {
+            if (PlaysAlone) return;   // 1 PLAYER: the computer has the other side
             friendHere = true;
             Hook();
             OnFriendJoined();
@@ -106,7 +111,7 @@ namespace ViR.Mini
 
         void OnData(byte channel, byte[] data)
         {
-            if (channel != Channel || data.Length < 1 || ctx == null) return;
+            if (channel != Channel || data.Length < 1 || ctx == null || PlaysAlone) return;
             friendHere = true;
             try
             {
@@ -141,7 +146,7 @@ namespace ViR.Mini
 
         protected override string OverLine(bool best)
         {
-            if (!friendHere) return base.OverLine(best);
+            if (!friendHere || PlaysAlone) return base.OverLine(best);
             if (TeamGame) return $"<color=#FFE45C>BAND SCORE {score + friendScore}</color>";
             string result = score > friendScore ? "<color=#FFE45C>YOU WIN!</color>" : score < friendScore ? "YOUR FRIEND WINS" : "IT'S A TIE!";
             return $"{result}   {score} – {friendScore}";

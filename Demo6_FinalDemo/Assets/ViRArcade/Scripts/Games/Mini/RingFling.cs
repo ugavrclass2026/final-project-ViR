@@ -54,7 +54,9 @@ namespace ViR.Mini
         static float SideOf(int p) => BasketX[p] < 0f ? -TubeX : TubeX;
         static Vector3 PegSpot(int p, int i) => new Vector3(BasketX[p], 0.935f + i * 0.019f, 0.12f);
         protected override Vector3[] StartPosts => new[] { new Vector3(-0.8f, 0f, 0.45f), new Vector3(0.8f, 0f, 0.45f) };
-        protected override string StartLabel(int seat) => seat == 0 ? "P1 START" : "P2 START";
+        protected override bool UsesPlayerCount => true;   // 1 PLAYER / 2 PLAYER
+        /// <summary>A circle behind each tray: P1 (pink tray) and P2 (blue tray).</summary>
+        protected override Vector3[] SeatSpots => new[] { new Vector3(BasketX[0] - 0.04f, 0f, 0.85f), new Vector3(BasketX[1] + 0.04f, 0f, 0.85f) };
 
         readonly Ring[][] rings = { new Ring[PerPlayer], new Ring[PerPlayer] };
         readonly List<Bottle> bottles = new List<Bottle>();
@@ -190,6 +192,7 @@ namespace ViR.Mini
         static void Freeze(Ring r)
         {
             r.rb.interpolation = RigidbodyInterpolation.None;
+            r.rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative; // (the only mode a kinematic body has)
             r.rb.isKinematic = true;
         }
 
@@ -198,6 +201,9 @@ namespace ViR.Mini
             r.rb.position = r.t.position;
             r.rb.rotation = r.t.rotation;
             r.rb.isKinematic = false;
+            // Thrown: full continuous collisions, whichever tray it came from (the second tray's rings used to be
+            // built as network ghosts, so a P2 toss could pass straight through the bottle necks)
+            r.rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             r.rb.interpolation = RigidbodyInterpolation.Interpolate;
         }
 
@@ -209,9 +215,9 @@ namespace ViR.Mini
                     var r = rings[p][i];
                     r.held = -1; r.ringedOn = -1; r.thrown = false; r.gone = false; r.parked = false; r.restFor = 0f; r.outFor = 0f; r.path = null;
                     Freeze(r);
-                    // Stacked on the peg, ten high
-                    r.t.SetLocalPositionAndRotation(PegSpot(p, i), Quaternion.Euler(Mathf.Sin(i) * 4f, i * 37f, 0));
-                    r.t.gameObject.SetActive(p == Me || Versus);
+                    // Stacked flat on the peg, ten high (both trays always stocked)
+                    r.t.SetLocalPositionAndRotation(PegSpot(p, i), Quaternion.Euler(0, i * 37f, 0));
+                    r.t.gameObject.SetActive(true);
                 }
         }
 
@@ -411,14 +417,15 @@ namespace ViR.Mini
                 r.spin += dt * Speed / RingR * Mathf.Rad2Deg;
                 r.t.localRotation = Quaternion.LookRotation(dir.normalized) * Quaternion.Euler(0, 0, 90) * Quaternion.Euler(0, r.spin, 0);
             }
-            else r.t.localRotation = Quaternion.Slerp(r.t.localRotation, Quaternion.Euler(0, r.spin, 0), Mathf.Clamp01(dt * 8f));
+            else r.t.localRotation = Quaternion.Slerp(r.t.localRotation, Quaternion.Euler(0, r.spin, 0), Mathf.Clamp01(dt * 20f)); // levelling out over the peg
             if (r.legT < 1f) return;
             r.legT = 0f;
             r.leg++;
             if (r.leg == r.path.Count - 1 && r.parkAfter) Play(clink, 0.15f);
             if (r.leg < r.path.Count - 1) return;
             r.path = null;
-            if (r.parkAfter) { r.parked = true; r.t.localRotation = Quaternion.Euler(0, r.spin, 0); }
+            r.t.localRotation = Quaternion.Euler(0, r.spin, 0);   // lands lying flat (in the gutter or on the peg)
+            if (r.parkAfter) r.parked = true;
             else { r.thrown = false; r.parked = false; r.ringedOn = -1; Play(clink, 0.2f); }
         }
 

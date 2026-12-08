@@ -99,6 +99,8 @@ namespace ViR.Zorb
             view.exitButton.Show(false);
             view.startButton.label.text = "START";
             view.mallet.position = RestHolster().position + view.transform.up * 0.02f;
+            if (view.spare != null) view.spare.position = SpareHolster().position + view.transform.up * 0.02f;
+            sink = 0f;
             SetBoard(Versus ? "VERSUS! Grab your mallet. Either of you can touch START" : "Grab the mallet, then touch START");
             if (other != null) { other.HideAll(); other.startButton.Show(false); other.exitButton.Show(false); other.boardText.text = Versus ? "YOUR FRIEND" : ""; }
             UpdateScoreboard();
@@ -139,6 +141,17 @@ namespace ViR.Zorb
             float d1 = Vector3.Dot(view.holsters[1].position - cam.transform.position, right);
             bool zeroIsRight = d0 > d1;
             return (restHand == 1) == zeroIsRight ? view.holsters[0] : view.holsters[1];
+        }
+
+        Transform SpareHolster() => RestHolster() == view.holsters[0] ? view.holsters[1] : view.holsters[0];
+
+        /// <summary>The spare mallet sits on hand h's side (a controller's grip magnet takes the one on its own side).</summary>
+        bool SpareIsOnSide(int h)
+        {
+            var cam = Camera.main;
+            if (cam == null || view.spare == null) return false;
+            float side = Vector3.Dot(view.spare.position - view.mallet.position, cam.transform.right);
+            return h == 1 ? side > 0f : side < 0f;
         }
 
         // ---------------------------------------------------------------- frame
@@ -182,12 +195,19 @@ namespace ViR.Zorb
                 }
                 lostAt[h] = Time.time;
                 bool nowClosed = closed[h] ? s.GrabStrength > 0.35f : s.GrabStrength > 0.7f;
-                bool near = Vector3.Distance(s.palm, view.mallet.position) < grabRadius;
+                bool nearSpare = holdHand < 0 && view.spare != null && Vector3.Distance(s.palm, view.spare.position) < grabRadius
+                                 && Vector3.Distance(s.palm, view.spare.position) < Vector3.Distance(s.palm, view.mallet.position);
+                bool near = nearSpare || Vector3.Distance(s.palm, view.mallet.position) < grabRadius;
                 if (holdHand < 0 && near) HandOutline.Hint((HandSide)h, HandOutline.State.CanGrab);
                 if (s.isController && ControllerPointer.OnButton[h]) { closed[h] = nowClosed; continue; } // aiming at a button
                 // With a controller you're holding something real: squeeze grip and the mallet flies to your hand.
                 bool magnet = s.isController && s.grip > 0.5f;
-                if (nowClosed && !closed[h] && holdHand < 0 && (near || magnet)) { holdHand = h; restHand = h; }
+                if (nowClosed && !closed[h] && holdHand < 0 && (near || magnet))
+                {
+                    // Took the one from the other holster: it becomes the mallet in play, the other one waits
+                    if (nearSpare || (magnet && !near && SpareIsOnSide(h))) (view.mallet, view.spare) = (view.spare, view.mallet);
+                    holdHand = h; restHand = h;
+                }
                 else if (!nowClosed && closed[h] && holdHand == h) Release();
                 closed[h] = nowClosed;
             }
@@ -208,6 +228,14 @@ namespace ViR.Zorb
                 float k = 1f - Mathf.Exp(-8f * dt);
                 view.mallet.position = Vector3.Lerp(view.mallet.position, hol.position + view.transform.up * 0.02f, k);
                 view.mallet.rotation = Quaternion.Slerp(view.mallet.rotation, view.transform.rotation, k);
+            }
+            // The other mallet always waits in the other holster
+            if (view.spare != null)
+            {
+                var sh = SpareHolster();
+                float k2 = 1f - Mathf.Exp(-8f * dt);
+                view.spare.position = Vector3.Lerp(view.spare.position, sh.position + view.transform.up * 0.02f, k2);
+                view.spare.rotation = Quaternion.Slerp(view.spare.rotation, view.transform.rotation, k2);
             }
             // Speed whoosh for big swings
             if (holdHand >= 0 && havePrev)
@@ -285,7 +313,7 @@ namespace ViR.Zorb
             {
                 var c = sim.creatures[i];
                 w.Write((byte)c.kind);
-                w.Write((byte)Mathf.RoundToInt(sim.Height(i) * 255f));
+                w.Write((byte)Mathf.RoundToInt(ShownHeight(i) * 255f));
                 w.Write((byte)((c.state == CreatureState.Squashed ? 1 : 0) | (c.hitsLeft >= 2 ? 2 : 0)));
             }
             Vector3 p = view.transform.InverseTransformPoint(view.mallet.position);
@@ -428,13 +456,18 @@ namespace ViR.Zorb
 
         // ---------------------------------------------------------------- visuals
 
+        /// <summary>0 while playing; after the round it climbs to 1 and every Zorb sinks back into its portal.</summary>
+        float sink;
+        float ShownHeight(int i) => sim.Height(i) * (1f - sink);
+
         void UpdateCreatures(float dt)
         {
+            sink = phase == Phase.Over ? Mathf.MoveTowards(sink, 1f, dt * 2.5f) : 0f;
             for (int i = 0; i < 7; i++)
             {
                 var c = sim.creatures[i];
                 float squash = c.state == CreatureState.Squashed ? Mathf.Clamp01(c.t / 0.06f) : 0f;
-                view.ShowCreature(i, c.kind, sim.Height(i), squash, Time.time, c.hitsLeft >= 2);
+                view.ShowCreature(i, c.kind, ShownHeight(i), squash, Time.time, c.hitsLeft >= 2);
                 flash[i] -= dt;
                 view.portalRings[i].sharedMaterial = flash[i] > 0 ? view.portalFlash : view.portalIdle;
             }

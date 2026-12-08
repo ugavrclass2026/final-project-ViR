@@ -47,10 +47,54 @@ namespace ViR.Mini
 
         [Serializable] class OptionList { public string[] options; }
 
+        // ---- fresh ideas every time: remember what was shown lately (saved between games) and never offer it again soon,
+        // and give the AI a different random theme to riff on each time
+        const string RecentKey = "ViR.Boss.RecentIdeas";
+        const int RecentMax = 48;
+        static System.Collections.Generic.List<string> recent;
+
+        static System.Collections.Generic.List<string> Recent
+        {
+            get
+            {
+                if (recent != null) return recent;
+                recent = new System.Collections.Generic.List<string>();
+                foreach (var x in PlayerPrefs.GetString(RecentKey, "").Split('|')) if (!string.IsNullOrWhiteSpace(x)) recent.Add(x);
+                return recent;
+            }
+        }
+
+        /// <summary>These ideas were just offered: keep them out of the next few rounds of ideas.</summary>
+        public static void Remember(string[] shown)
+        {
+            if (shown == null) return;
+            foreach (var o in shown)
+                if (!string.IsNullOrWhiteSpace(o) && !Recent.Contains(o)) Recent.Add(o.Replace("|", " "));
+            while (Recent.Count > RecentMax) Recent.RemoveAt(0);
+            PlayerPrefs.SetString(RecentKey, string.Join("|", Recent));
+        }
+
+        /// <summary>What to avoid: the caller's list plus everything offered lately.</summary>
+        static string[] AvoidAll(string[] avoid)
+        {
+            var all = new System.Collections.Generic.List<string>(Recent);
+            if (avoid != null) foreach (var a in avoid) if (!string.IsNullOrEmpty(a) && !all.Contains(a)) all.Add(a);
+            return all.ToArray();
+        }
+
+        static readonly string[] Themes =
+        {
+            "deep sea", "outer space", "candy land", "haunted castle", "jungle", "volcano", "arctic tundra", "robot factory", "medieval knights",
+            "desert ruins", "neon city", "storm clouds", "crystal caves", "pirate ships", "ancient temples", "dinosaurs", "insects", "mushroom forest",
+            "music and sound", "kitchen and food", "sports", "dreams and nightmares", "weather", "toys", "circus", "time travel", "magnets",
+            "origami", "lava lamps", "glitches and pixels", "garden", "carnival games", "mirrors", "clockwork", "slime", "moon and stars",
+        };
+
         /// <summary>Four answers to question <paramref name="q"/> from the offline lists (no repeats of <paramref name="avoid"/>).</summary>
         public static string[] OfflineOptions(int q, System.Random rng, string[] avoid = null)
         {
             var pool = Offline[Mathf.Clamp(q, 0, Offline.Length - 1)];
+            avoid = AvoidAll(avoid);
             var picks = new string[4];
             int n = 0, guard = 0;
             while (n < 4 && guard++ < 200)
@@ -73,11 +117,16 @@ namespace ViR.Mini
         /// <summary>Four AI answer ideas for question <paramref name="q"/>, fitting the answers so far. Throws if VelChat fails.</summary>
         public static async Task<string[]> AskOptions(int q, string[] answers, string[] avoid)
         {
+            avoid = AvoidAll(avoid);
+            if (avoid.Length > 24) { var last = new string[24]; Array.Copy(avoid, avoid.Length - 24, last, 0, 24); avoid = last; }
+            var rng = new System.Random();
+            string theme = Themes[rng.Next(Themes.Length)], theme2 = Themes[rng.Next(Themes.Length)];
             string prompt =
                 "You are the game master of a VR arcade game where players design an original boss monster to battle a friend. " +
                 (SoFar(answers).Length > 0 ? "The boss so far: " + SoFar(answers) : "Nothing is decided yet. ") +
                 $"The player is now asked: \"{Questions[q]}\" " +
                 "Give four very different, vivid, funny or cool answers that fit the boss so far, each 2 to 7 words. " +
+                $"Be surprising and fresh: for inspiration this time, think about {theme} and {theme2} (idea batch {rng.Next(10000)}). " +
                 (avoid != null && avoid.Length > 0 ? "Don't repeat these: " + string.Join(", ", avoid) + ". " : "") +
                 "Only original ideas: no characters, creatures or names from existing games, movies or shows. " +
                 "Reply with ONLY this JSON and nothing else: {\"options\":[\"...\",\"...\",\"...\",\"...\"]}";
@@ -118,6 +167,7 @@ namespace ViR.Mini
             var sheet = VelChat.ParseAnswer<BossSheet>(reply);
             if (sheet == null || string.IsNullOrEmpty(sheet.name)) throw new Exception("no boss in the answer");
             sheet.look = $"{answers[0]}, {answers[1]}";
+            Keep(sheet, answers);
             return BossRules.Normalize(sheet, BossRules.GuessElement(string.Join(" ", answers), BossElement.Fire));
         }
 
@@ -151,7 +201,16 @@ namespace ViR.Mini
             for (int i = 0; i < 4; i++) s.moves[i] = BossRules.DefaultMove(i == 1 ? BossRules.GuessElement(answers[2], el) : el, i);
             // The special power names its big move ("Breathes rainbow plasma" → "Rainbow Plasma")
             if (!string.IsNullOrEmpty(answers[2])) s.moves[1].name = PowerMoveName(answers[2], BossRules.ParseElement(s.moves[1].element, el));
+            Keep(s, answers);
             return BossRules.Normalize(s, el);
+        }
+
+        /// <summary>The power, weakness and personality the player picked go on the sheet (and its name plate).</summary>
+        static void Keep(BossSheet s, string[] answers)
+        {
+            s.power = answers.Length > 2 ? answers[2] : "";
+            s.weakness = answers.Length > 3 ? answers[3] : "";
+            s.personality = answers.Length > 4 ? answers[4] : "";
         }
 
         static readonly string[] Intros = { "You dare challenge me?", "This arena is MINE!", "Prepare to be forged into dust!", "I've waited ages for this!", "Your boss looks… snackable.", "Feel my power!" };

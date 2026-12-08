@@ -32,6 +32,32 @@ namespace ViR.Mini
         int lastBeep = -1;
         PokeButton[] startButtons;
         public PokeButton[] StartButtons => startButtons;
+        public bool PlayerCountButtons => UsesPlayerCount;
+        public bool RoundRunning => playing;
+        /// <summary>The START posts are 1 PLAYER / 2 PLAYER instead of P1 / P2 (see <see cref="IHasStartButtons"/>).</summary>
+        protected virtual bool UsesPlayerCount => false;
+        /// <summary>Does pressing the booth's START walk you in and start a round at once? (No for games with a menu first.)</summary>
+        public virtual bool StartsOnEnter => true;
+        /// <summary>The P1 and P2 standing circles (machine-local floor points). With 1 PLAYER / 2 PLAYER buttons, the
+        /// circle you stand in decides which side you play.</summary>
+        protected virtual Vector3[] SeatSpots => null;
+        /// <summary>The game draws its own P1 / P2 circles at <see cref="SeatSpots"/> (otherwise the booth draws them).</summary>
+        protected virtual bool OwnSeatCircles => false;
+
+        public int SeatFor(Vector3 world)
+        {
+            var spots = SeatSpots;
+            if (spots == null || spots.Length == 0) return -1;
+            Vector3 p = transform.InverseTransformPoint(world);
+            int best = 0;
+            float bd = float.MaxValue;
+            for (int i = 0; i < spots.Length; i++)
+            {
+                float d = new Vector2(p.x - spots[i].x, p.z - spots[i].z).sqrMagnitude;
+                if (d < bd) { bd = d; best = i; }
+            }
+            return best;
+        }
         protected HowToPlay howTo;
         float resetLeft, resetTotal, boardReadyAt = -1f;
         bool startAfterReset, boardSkipped;
@@ -63,7 +89,7 @@ namespace ViR.Mini
         protected virtual float Duration => 45f;
         protected virtual string HowTo => "";
         /// <summary>What the START button for a seat says.</summary>
-        protected virtual string StartLabel(int seat) => "START";
+        protected virtual string StartLabel(int seat) => UsesPlayerCount ? (seat == 0 ? "1 PLAYER" : "2 PLAYER") : "START";
         string HiKey => "ViR.Mini." + cfg.id;
         protected int HighScore { get => PlayerPrefs.GetInt(HiKey, 0); set { PlayerPrefs.SetInt(HiKey, value); PlayerPrefs.Save(); } }
 
@@ -124,6 +150,18 @@ namespace ViR.Mini
             startButtons = new PokeButton[posts.Length];
             for (int i = 0; i < posts.Length; i++)
                 startButtons[i] = StartButton.OnPost(kit, root, posts[i], 0.95f, 0f, Env, Palette.Mint, StartLabel(i));
+            // P1 / P2 circles on the floor: where each player stands
+            var seats = SeatSpots;
+            if (UsesPlayerCount && seats != null && !OwnSeatCircles)
+                for (int i = 0; i < seats.Length; i++)
+                {
+                    Color sc = i == 0 ? a : b;
+                    kit.Ring(root, "SeatCircle" + (i + 1), seats[i] + Vector3.up * 0.016f, 0.24f, sc, Env, 0.012f);
+                    var sl = VisualKit.Text(root, "P" + (i + 1), seats[i] + new Vector3(0, 0.018f, 0.04f), 0.12f, sc, 0.3f, true, sc);
+                    sl.transform.localRotation = Quaternion.Euler(90, 180, 0);   // flat on the floor, reads from where you stand
+                    var sh = VisualKit.Text(root, "STAND HERE", seats[i] + new Vector3(0, 0.018f, -0.1f), 0.032f, Palette.White, 0.4f, true);
+                    sh.transform.localRotation = Quaternion.Euler(90, 180, 0);
+                }
             // HOW TO PLAY on the first post
             if (posts.Length > 0)
             {
@@ -204,7 +242,7 @@ namespace ViR.Mini
             WaitBoardTick();
         }
 
-        /// <summary>START on a board game: wait for you on the board (calibrating it to you first if needed).</summary>
+        /// <summary>START on a board game: wait for you on the board (calibration is done once, in setup / Settings).</summary>
         void WaitBoardTick()
         {
             var bb = BalanceBoard.Instance;
@@ -217,10 +255,9 @@ namespace ViR.Mini
             var m = bb.Motion;
             if (m.Calibrating)
             {
-                int n = Mathf.Clamp(m.CalibStep, 1, 4);
-                int bars = Mathf.RoundToInt(m.CalibProgress * 10f);
-                scoreText.text = $"<size=55%>CALIBRATE {n}/4</size>";
-                infoText.text = $"<color=#FFE45C>{m.CalibPrompt}</color>\n<color=#7CFFB2>{new string('|', bars)}</color><color=#555577>{new string('|', 10 - bars)}</color>";
+                // (Calibrating happens in setup / Settings, never here: just wait for it to finish)
+                scoreText.text = "<size=55%>WAITING…</size>";
+                infoText.text = "Finish calibrating the board first";
                 boardReadyAt = -1f;
                 return;
             }
@@ -231,11 +268,10 @@ namespace ViR.Mini
                 boardReadyAt = -1f;
                 return;
             }
-            // On the board: someone new (or never calibrated) gets a quick calibration first
-            if (!m.Calibrated || m.NewRider) { m.BeginCalibration(); return; }
+            // On the board: off you go (it was calibrated to you in setup / Settings)
             if (boardReadyAt < 0f) boardReadyAt = Time.time + 0.8f;
             scoreText.text = "READY!";
-            infoText.text = "<color=#7CFFB2>You're on the board!</color>";
+            infoText.text = "<color=#7CFFB2>You're on the board!</color>" + (m.Calibrated ? "" : "\n<size=80%>Tip: calibrate it in SETTINGS > WII BOARD</size>");
             if (Time.time >= boardReadyAt) StartCountdown();
         }
 
@@ -432,6 +468,29 @@ namespace ViR.Mini
         {
             var post = transform.Find("ScorePost");
             if (post != null) post.SetLocalPositionAndRotation(pos, Quaternion.Euler(0, yaw, 0));
+        }
+
+        /// <summary>
+        /// The game has its own scoreboard: the score (and countdown) and info texts move onto it, facing you,
+        /// and the standard score post goes away.
+        /// </summary>
+        protected void UseOwnScoreboard(Transform board, Vector3 scorePos, float scoreHeight, Vector2 scoreBox, Vector3 infoPos, float infoHeight, Vector2 infoBox)
+        {
+            void Put(TextMeshPro t, Vector3 pos, float h, Vector2 box)
+            {
+                t.transform.SetParent(board, false);
+                t.transform.SetLocalPositionAndRotation(pos, FaceFront);
+                t.fontSize = h * 10f;
+                t.rectTransform.sizeDelta = box;
+                t.enableAutoSizing = true;
+                t.fontSizeMax = h * 10f;
+                t.fontSizeMin = h * 4f;
+                t.overflowMode = TextOverflowModes.Truncate;
+            }
+            Put(scoreText, scorePos, scoreHeight, scoreBox);
+            Put(infoText, infoPos, infoHeight, infoBox);
+            var post = transform.Find("ScorePost");
+            if (post != null) post.gameObject.SetActive(false);
         }
 
         /// <summary>A grab test: hand i is gripping (grip or trigger) now.</summary>

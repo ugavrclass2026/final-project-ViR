@@ -99,7 +99,13 @@ namespace ViR
             if (string.IsNullOrEmpty(id) || id == SystemInfo.unsupportedIdentifier) id = Guid.NewGuid().ToString("N");
             id = id.Replace(" ", "");
             if (id.Length > 16) id = id.Substring(0, 16);
+            // Your calibration from setup / Settings (so games never stop to calibrate)
+            Motion.Import(PlayerPrefs.GetString(CalKey, ""));
+            savedCal = Motion.CalibrationCount;
         }
+
+        const string CalKey = "ViR.BoardCalibration";
+        int savedCal;
 
         void OnEnable()
         {
@@ -148,6 +154,12 @@ namespace ViR
                 Source = s.src;
             }
             if (!Live) Motion.Lost();
+            if (Motion.CalibrationCount != savedCal)
+            {
+                savedCal = Motion.CalibrationCount;
+                PlayerPrefs.SetString(CalKey, Motion.Export());
+                PlayerPrefs.Save();
+            }
             if (!Wanted) return;
             if (now - lastReply > 4f) Status = State.Searching;
             else if (Status == State.Connected && now - lastGrant > 4f) Status = State.Searching;
@@ -293,10 +305,12 @@ namespace ViR
     /// The sensors' units don't matter: everything is relative (to the empty board and to your own weight).
     ///
     /// Every board's four sensors read a little differently, and every player stands a little differently,
-    /// so the board is <b>calibrated</b> for whoever's on it (<see cref="BeginCalibration"/>): stand still
-    /// (your weight and your own middle), lean left, lean right (how far <i>you</i> lean), and jump once.
-    /// After that every number is relative to you: a lean all the way over reads ±1 whether you're a kid or
-    /// an adult, and a hop is your feet leaving the board, not a guess from raw numbers.
+    /// so the board is <b>calibrated</b> once, in setup or Settings (<see cref="BeginCalibration"/>): stand still
+    /// (your weight and your own middle), jump, weight on your right foot, your left foot, lean forward, lean back.
+    /// Those four directions are LEARNED, so it doesn't matter which way round the board is on the floor: your
+    /// right foot is right and leaning forward is forward (never "left = back"). After that every number is
+    /// relative to you: a lean all the way over reads ±1 whether you're a kid or an adult. The calibration is
+    /// saved (<see cref="Export"/> / <see cref="Import"/>) so games never stop to ask again.
     ///
     ///   • <see cref="OnBoard"/>: someone's standing on it (and stays true through a hop).
     ///   • <see cref="Airborne"/>: your feet are off the board right now (a jump in progress).
@@ -330,7 +344,8 @@ namespace ViR
         public float StopAfter => Mathf.Clamp((lastStepT - prevStepT) * 1.4f, 0.4f, 0.7f);
 
         // ---- calibration
-        enum Cal { None, Stand, Left, Right, Jump }
+        enum Cal { None, Stand, Jump, Right, Left, Front, Back }
+        public const int CalibSteps = 6;
         Cal cal = Cal.None;
         public bool Calibrated { get; private set; }
         public bool Calibrating => cal != Cal.None;
@@ -340,18 +355,27 @@ namespace ViR
         public Vector2 Center { get; private set; }
         public float RangeL { get; private set; } = 1f;
         public float RangeR { get; private set; } = 1f;
-        const float RangeY = 0.35f;
+        public float RangeF { get; private set; } = 0.35f;
+        public float RangeB { get; private set; } = 0.35f;
+        /// <summary>Your right (x) and your forward (y) as directions on the board's own sensor grid.</summary>
+        public Vector2 AxisX { get; private set; } = Vector2.right;
+        public Vector2 AxisY { get; private set; } = Vector2.up;
+        /// <summary>Goes up each time a calibration finishes (so the board can save it).</summary>
+        public int CalibrationCount { get; private set; }
         /// <summary>What to tell the player during calibration.</summary>
         public string CalibPrompt { get; private set; } = "";
         /// <summary>0..1 through the current calibration step.</summary>
         public float CalibProgress { get; private set; }
-        /// <summary>0..4: which calibration step (for a step counter).</summary>
+        /// <summary>1..6: which calibration step (for a step counter).</summary>
         public int CalibStep => (int)cal;
         /// <summary>Calibrated, but whoever's on the board now weighs quite differently: someone new.</summary>
         public bool NewRider => Calibrated && OnBoard && !Airborne && stand > 0f && Weight > 0f && Mathf.Abs(stand / Weight - 1f) > 0.25f && onSince > 0f && lastT - onSince > 2f;
 
         float calT0, calStart, calAcc, calMin, calMax;
         Vector2 calCop; float calW; int calN; int calHops; bool calJumped;
+        Vector2 calVec, vRight, vLeft, vFront, vBack;
+        string calBackup;
+        bool needCentre;
 
         const float CadenceWindow = 1.4f;
         readonly float[] baseline = { float.MaxValue, float.MaxValue, float.MaxValue, float.MaxValue };
@@ -366,9 +390,11 @@ namespace ViR
         /// <summary>Start calibrating for whoever's (about to be) on the board.</summary>
         public void BeginCalibration()
         {
+            if (cal == Cal.None) calBackup = Calibrated ? Export() : "";
             cal = Cal.Stand;
             Calibrated = false;
-            Center = Vector2.zero; RangeL = RangeR = 1f; Weight = 0f;
+            Center = Vector2.zero; RangeL = RangeR = 1f; RangeF = RangeB = 0.35f; Weight = 0f;
+            AxisX = Vector2.right; AxisY = Vector2.up;
             calStart = calT0 = float.IsNaN(lastT) ? 0f : lastT;
             calN = 0; calW = 0; calCop = Vector2.zero;
             CalibProgress = 0f;
@@ -376,7 +402,38 @@ namespace ViR
         }
 
         /// <summary>Give up on calibrating (keeps the raw readings).</summary>
-        public void CancelCalibration() { cal = Cal.None; CalibPrompt = ""; }
+        public void CancelCalibration()
+        {
+            if (cal == Cal.None) return;
+            cal = Cal.None;
+            CalibPrompt = "";
+            if (!string.IsNullOrEmpty(calBackup)) Import(calBackup);   // keep the one you had
+        }
+
+        /// <summary>The calibration as one line of text (to save).</summary>
+        public string Export()
+        {
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            float[] v = { Weight, Center.x, Center.y, AxisX.x, AxisX.y, AxisY.x, AxisY.y, RangeL, RangeR, RangeF, RangeB };
+            return "b1;" + string.Join(";", System.Array.ConvertAll(v, f => f.ToString("R", c)));
+        }
+
+        /// <summary>A saved calibration back (false if it doesn't read).</summary>
+        public bool Import(string s)
+        {
+            if (string.IsNullOrEmpty(s) || !s.StartsWith("b1;")) return false;
+            var parts = s.Substring(3).Split(';');
+            if (parts.Length != 11) return false;
+            var v = new float[11];
+            for (int i = 0; i < 11; i++)
+                if (!float.TryParse(parts[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v[i])) return false;
+            Weight = v[0]; Center = new Vector2(v[1], v[2]);
+            AxisX = new Vector2(v[3], v[4]); AxisY = new Vector2(v[5], v[6]);
+            RangeL = v[7]; RangeR = v[8]; RangeF = v[9]; RangeB = v[10];
+            stand = Weight;
+            Calibrated = true;
+            return true;
+        }
 
         public void Add(float t, float tl, float tr, float bl, float br)
         {
@@ -425,12 +482,14 @@ namespace ViR
             if (onSince < 0f) onSince = t;
 
             var cop = new Vector2(((b + d) - (a + c)) / total, ((a + b) - (c + d)) / total);
-            Cop = cop;
-            Vector2 cen = cop - Center;
+            // Turned to your own right / forward (however the board sits on the floor)
+            Cop = new Vector2(Vector2.Dot(cop, AxisX), Vector2.Dot(cop, AxisY));
+            Vector2 off = cop - Center;
+            Vector2 cen = new Vector2(Vector2.Dot(off, AxisX), Vector2.Dot(off, AxisY));
             lastCentred = cen;
             // Your own range: all the way over is ±1
             float nx = cen.x < 0f ? cen.x / RangeL : cen.x / RangeR;
-            float ny = Calibrated ? cen.y / RangeY : cen.y;
+            float ny = !Calibrated ? cen.y : cen.y < 0f ? cen.y / RangeB : cen.y / RangeF;
             nx = Mathf.Clamp(nx, -1.3f, 1.3f);
             ny = Mathf.Clamp(ny, -1.3f, 1.3f);
 
@@ -483,51 +542,84 @@ namespace ViR
                     if (t - calT0 >= 1.5f && calN > 20)
                     {
                         Weight = calW / calN; Center = calCop / calN; stand = Weight;
-                        NextStep(Cal.Left, t);
+                        NextStep(Cal.Jump, t);
                     }
                     break;
-                case Cal.Left:
+                case Cal.Jump:
+                    CalibPrompt = "JUMP! (both feet off, land back on the board)";
+                    if (Hops != calHops) calJumped = true;
+                    CalibProgress = calJumped ? 1f : Mathf.Clamp01((t - calT0) / 8f);
+                    // Landed after the jump (or didn't want to jump: carry on after 8 s)
+                    if ((calJumped && on && !Airborne && t - LastHopTime > 0.4f) || t - calT0 > 8f) NextStep(Cal.Right, t);
+                    break;
                 case Cal.Right:
+                case Cal.Left:
+                case Cal.Front:
+                case Cal.Back:
                     {
-                        bool left = cal == Cal.Left;
-                        CalibPrompt = left ? "Lean LEFT as far as is comfy (both feet on)" : "Now lean RIGHT (both feet on)";
-                        if (!on) break;
-                        float x = cop.x - Center.x;
-                        calMin = Mathf.Min(calMin, x); calMax = Mathf.Max(calMax, x);
-                        float reach = left ? -calMin : calMax;
-                        if (reach < 0.06f) { calAcc = t; CalibProgress = 0f; break; }
-                        CalibProgress = Mathf.Clamp01((t - calAcc) / 1.0f);
-                        if (t - calAcc >= 1.0f)
+                        CalibPrompt = cal switch
                         {
-                            // 80% of how far you went is "all the way" (nobody wants to strain to turn)
-                            float r = Mathf.Clamp(reach * 0.8f, 0.06f, 0.8f);
-                            if (left) RangeL = r; else RangeR = r;
-                            NextStep(left ? Cal.Right : Cal.Jump, t);
+                            Cal.Right => "Put your weight on your RIGHT foot",
+                            Cal.Left => "Now your weight on your LEFT foot",
+                            Cal.Front => "Lean FORWARD (onto your toes)",
+                            _ => "Lean BACK (onto your heels)",
+                        };
+                        if (!on) break;
+                        // How far your weight has moved from your middle, and which way: held for a second
+                        Vector2 d = cop - Center;
+                        // Each one starts from standing straight (so it can't pick up the last one)
+                        if (needCentre)
+                        {
+                            if (d.magnitude < 0.05f) { needCentre = false; calAcc = t; }
+                            else { CalibPrompt = "Stand straight in the middle again…"; CalibProgress = 0f; break; }
+                        }
+                        if (d.magnitude < 0.06f) { calAcc = t; calVec = Vector2.zero; CalibProgress = 0f; break; }
+                        if (d.magnitude > calVec.magnitude) calVec = d;
+                        CalibProgress = Mathf.Clamp01((t - calAcc) / 1.0f);
+                        if (t - calAcc < 1.0f) break;
+                        switch (cal)
+                        {
+                            case Cal.Right: vRight = calVec; NextStep(Cal.Left, t); break;
+                            case Cal.Left: vLeft = calVec; NextStep(Cal.Front, t); break;
+                            case Cal.Front: vFront = calVec; NextStep(Cal.Back, t); break;
+                            default: vBack = calVec; FinishCalibration(); break;
                         }
                         break;
                     }
-                case Cal.Jump:
-                    CalibPrompt = "Last one: JUMP!";
-                    if (Hops != calHops) calJumped = true;
-                    CalibProgress = Mathf.Clamp01((t - calT0) / 8f);
-                    // Landed after the jump (or didn't want to jump: carry on after 8 s)
-                    if ((calJumped && on && !Airborne) || t - calT0 > 8f)
-                    {
-                        cal = Cal.None;
-                        Calibrated = true;
-                        CalibProgress = 1f;
-                        CalibPrompt = "Calibrated!";
-                    }
-                    break;
             }
+        }
+
+        /// <summary>
+        /// Your right and forward from where your weight went: right = left foot → right foot, forward = heels →
+        /// toes (kept square to right). Ranges are 70–80% of how far you went (nobody wants to strain to turn).
+        /// </summary>
+        void FinishCalibration()
+        {
+            Vector2 x = vRight - vLeft;
+            AxisX = x.magnitude > 0.05f ? x.normalized : Vector2.right;
+            Vector2 y = vFront - vBack;
+            y -= Vector2.Dot(y, AxisX) * AxisX;
+            Vector2 perp = new Vector2(-AxisX.y, AxisX.x);
+            if (y.magnitude < 0.03f) y = Vector2.Dot(perp, vFront - vBack) >= 0f ? perp : -perp;
+            AxisY = y.normalized;
+            RangeR = Mathf.Clamp(Vector2.Dot(vRight, AxisX) * 0.7f, 0.06f, 0.8f);
+            RangeL = Mathf.Clamp(-Vector2.Dot(vLeft, AxisX) * 0.7f, 0.06f, 0.8f);
+            RangeF = Mathf.Clamp(Vector2.Dot(vFront, AxisY) * 0.8f, 0.06f, 0.8f);
+            RangeB = Mathf.Clamp(-Vector2.Dot(vBack, AxisY) * 0.8f, 0.06f, 0.8f);
+            cal = Cal.None;
+            Calibrated = true;
+            CalibProgress = 1f;
+            CalibPrompt = "Calibrated!";
+            CalibrationCount++;
         }
 
         void NextStep(Cal next, float t)
         {
             cal = next;
             calT0 = calAcc = t;
-            calMin = float.MaxValue; calMax = float.MinValue;
             calMin = 0f; calMax = 0f;
+            calVec = Vector2.zero;
+            needCentre = true;
             calHops = Hops; calJumped = false;
             CalibProgress = 0f;
         }

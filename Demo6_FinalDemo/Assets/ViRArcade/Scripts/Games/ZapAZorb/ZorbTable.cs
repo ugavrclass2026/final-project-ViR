@@ -18,7 +18,8 @@ namespace ViR.Zorb
         public GameObject[] bubbleShells = new GameObject[7];
         public Renderer[] portalRings = new Renderer[7];
         public Material portalIdle, portalFlash;
-        public Transform mallet;                                // pivot = where your fist holds it
+        public Transform mallet;                                // pivot = where your fist holds it (the one in play)
+        public Transform spare;                                 // the other mallet, waiting in the other holster
         public Transform[] holsters = new Transform[2];
         public float headOffset = 0.22f;                        // grip → head centre along the handle
         public TextMeshPro scoreText, timeText, comboText, boardText;
@@ -138,6 +139,10 @@ namespace ViR.Zorb
             v.mallet = BuildMallet(kit, root, env);
             v.mallet.position = v.holsters[1].position + Vector3.up * 0.02f;
             v.mallet.rotation = root.rotation;
+            // A mallet in BOTH holsters, so left- and right-handed players each have one on their side
+            v.spare = BuildMallet(kit, root, env);
+            v.spare.position = v.holsters[0].position + Vector3.up * 0.02f;
+            v.spare.rotation = root.rotation;
 
             if (!interactive) return v;
 
@@ -226,7 +231,7 @@ namespace ViR.Zorb
         }
 
         /// <summary>One creature, facing the player (+Z). Pivot at its bottom; `body` is the part that squashes.</summary>
-        public static Transform BuildCreature(VisualKit kit, Transform parent, CreatureKind kind, EnvironmentId env, out Transform body, out GameObject shell)
+        public static Transform BuildCreature(VisualKit kit, Transform parent, CreatureKind kind, EnvironmentId env, out Transform body, out GameObject shell, Color? tint = null)
         {
             shell = null;
             var root = VisualKit.Group(parent, kind.ToString());
@@ -242,6 +247,7 @@ namespace ViR.Zorb
                 case CreatureKind.Bomb: col = new Color(0.9f, 0.12f, 0.1f); r = 0.048f; break;
                 default: col = ZorbTableBuilder.ZorbGreen; r = 0.05f; break;
             }
+            if (tint.HasValue) col = tint.Value;
             var skin = kind == CreatureKind.Bomb ? kit.Surface(col * 0.6f, col * 0.25f, env, 1.2f, Palette.Warm) : kit.Surface(col * 0.75f, col * 0.35f, env, 1.3f, Color.white);
             VisualKit.Primitive(PrimitiveType.Sphere, body, "Blob", new Vector3(0, r, 0), new Vector3(r * 2.1f, r * 2.3f, r * 2f), skin);
 
@@ -279,7 +285,8 @@ namespace ViR.Zorb
                     VisualKit.Primitive(PrimitiveType.Sphere, body, "AntennaBall", new Vector3(0, r * 2.4f + 0.02f, 0), Vector3.one * 0.016f, kit.Neon(Palette.Lemon, env, 1.6f));
                     break;
                 case CreatureKind.Zip:
-                    kit.Ring(body, "Goggles", new Vector3(0, r * 1.35f, r * 0.2f), r * 1.02f, Palette.Purple, env, 0.006f);
+                    // A headband just above the eyes (not through them)
+                    kit.Ring(body, "Goggles", new Vector3(0, r * 1.35f + eyeR + 0.007f, 0), r * 0.9f, Palette.Purple, env, 0.006f);
                     foreach (float x in new[] { -0.022f, 0.022f })
                         VisualKit.Primitive(PrimitiveType.Sphere, body, "Streak", new Vector3(x * 2.6f, r, -r * 0.8f), new Vector3(0.006f, 0.006f, 0.05f), kit.Neon(Palette.Cyan, env, 1.4f));
                     break;
@@ -362,12 +369,14 @@ namespace ViR.Zorb
 
             // Zorb balloons drifting around
             var rng = new System.Random(5);
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 8; i++)
             {
-                float ang = (i / 6f) * Mathf.PI * 2f + 0.4f;
+                float ang = (i / 8f) * Mathf.PI * 2f + 0.4f;
                 var pos = new Vector3(Mathf.Cos(ang) * 1.6f, 1.7f + (float)rng.NextDouble() * 0.6f, Mathf.Sin(ang) * 1.4f - 0.4f);
                 var balloon = VisualKit.Group(root, "ZorbBalloon", pos, Quaternion.LookRotation(new Vector3(-pos.x, 0, -pos.z + 1f)));
-                ZorbTableBuilder.BuildCreature(kit, balloon, i % 3 == 0 ? CreatureKind.Golden : i % 3 == 1 ? CreatureKind.Zorb : CreatureKind.Zip, E, out var body, out _);
+                // golden, green, zippy blue and purple Zorbs
+                var kind = i % 4 == 0 ? CreatureKind.Golden : i % 4 == 2 ? CreatureKind.Zip : CreatureKind.Zorb;
+                ZorbTableBuilder.BuildCreature(kit, balloon, kind, E, out var body, out _, i % 4 == 3 ? Palette.Purple : (Color?)null);
                 balloon.localScale = Vector3.one * 3.5f;
                 balloon.gameObject.AddComponent<Bobber>().amplitude = 0.08f;
                 kit.NeonTube(root, pos + Vector3.down * 0.02f, pos + Vector3.down * 0.9f, Palette.White, E, 0.003f, halo: false);

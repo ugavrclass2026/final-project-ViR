@@ -447,7 +447,7 @@ namespace ViR.Editor
                 }
             }
             Two<Mini.RingFling>("ringfling", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 0.9f, -1.2f), new Vector3(1.9f, 1.9f, 1.4f), new Vector3(0, 0.9f, -1.1f));
-            Two<Mini.AxeThrow>("axethrow", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.4f, -1.9f), new Vector3(2.0f, 2.3f, 1.8f), new Vector3(0, 1.2f, -0.8f));
+            Two<Mini.AxeThrow>("axethrow", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.15f, -1.9f), new Vector3(2.0f, 2.3f, 1.8f), new Vector3(0, 1.2f, -0.8f));
             Two<Mini.BoardSurfer>("surfer", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 0.9f, -1.0f), new Vector3(1.6f, 1.8f, 0.9f), new Vector3(0, 0.9f, -1.2f));
             Two<Mini.BossForge>("bossforge", g => g.PreviewPlaying(), new Vector3(-0.72f, 1.6f, 0.8f), new Vector3(-0.3f, 1.0f, -1.2f), new Vector3(2.4f, 2.2f, 2.2f), new Vector3(0, 1.2f, -1.0f));
             Two<Mini.BossForge>("bossforge_console", g => g.PreviewBuilding(), new Vector3(-0.72f, 1.6f, 0.75f), new Vector3(-0.72f, 1.05f, 0.1f), new Vector3(0, 1.7f, 1.3f), new Vector3(0, 1.1f, 0.1f), 60f);
@@ -480,6 +480,8 @@ namespace ViR.Editor
             Shot("tower_boss_world_ahead");
             Place(r.TransformPoint(new Vector3(0, 1.65f, 0)), r.TransformPoint(new Vector3(0.63f, 1.0f, 0.1f)), 70f);
             Shot("tower_boss_specials_panel");
+            Place(r.TransformPoint(new Vector3(-0.15f, 1.7f, 0.45f)), r.TransformPoint(new Vector3(0.55f, 0.95f, -0.35f)), 85f);
+            Shot("tower_boss_dispenser");
             Place(r.TransformPoint(new Vector3(0, 1.65f, 0)), r.TransformPoint(new Vector3(-1.15f, 1.5f, 0.35f)), 70f);
             Shot("tower_boss_map");
             Place(r.TransformPoint(new Vector3(-0.5f, 2.3f, -1.4f)), r.TransformPoint(new Vector3(0.2f, 1.0f, 0.5f)), 75f);

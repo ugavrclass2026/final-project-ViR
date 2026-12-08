@@ -266,6 +266,8 @@ namespace ViR.Tower
                     if (stateTime > 1.3f)
                     {
                         if (lives <= 0) { events.Add(TowerEvent.Lost); state = ClimberState.Won; lives = 0; stateTime = 0f; return; }
+                        // A fresh start: everything that was thrown is cleared away too
+                        drums.Clear();
                         Respawn();
                         events.Add(TowerEvent.Respawn);
                     }
@@ -393,6 +395,8 @@ namespace ViR.Tower
             {
                 if (!d.alive) continue;
                 if (d.ladder == li) return true;
+                // one dropping down a ladder from above, about to land by the top of this one
+                if (d.ladder >= 0 && ladders[d.ladder].lower == l.upper && Mathf.Abs(ladders[d.ladder].x - l.x) < 0.25f) return true;
                 if (d.girder != l.upper) continue;
                 float off = d.x - l.x;
                 if (Mathf.Abs(off) < HitW + 0.02f) return true;
@@ -413,8 +417,15 @@ namespace ViR.Tower
                 bool headUp = cy + ClimberH + 0.01f > LadderTop(cl);
                 bool nearTop = cy + ClimberH + ClimbSpeed * 0.6f > LadderTop(cl);
                 bool falling = drums.Exists(d => d.alive && d.ladder == cLadder && d.y > cy);
+                // look ahead for as long as it'll take to get off the top (and a bit)
+                float toTop = Mathf.Max(0f, LadderTop(cl) - (cy + ClimberH)) / ClimbSpeed;
                 if (falling) input.climb = -1f;
-                else if (TopBusy(cLadder, 1.0f)) input.climb = headUp ? -1f : nearTop ? 0f : 1f;
+                else if (TopBusy(cLadder, Mathf.Max(1.0f, toTop + 0.8f)))
+                {
+                    // ducking back down a short ladder: not into a drum rolling past its foot
+                    bool footBusy = drums.Exists(d => d.alive && d.girder == cl.lower && Mathf.Abs(d.x - cl.x) < HitW + 0.08f);
+                    input.climb = headUp ? (footBusy && cy < LadderBottom(cl) + DrumR * 2.5f ? 0f : -1f) : nearTop ? 0f : 1f;
+                }
                 else input.climb = 1f;
                 return input;
             }
@@ -425,9 +436,17 @@ namespace ViR.Tower
                 if (l.lower == cGirder && (best == null || Mathf.Abs(l.x - cx) < Mathf.Abs(best.x - cx))) best = l;
             if (best == null) return input;
             bool dropping = drums.Exists(d => d.alive && d.ladder == ladders.IndexOf(best));
+            // A drum rolling at you on this girder: don't start up the ladder into it (jump it first)
+            bool rolling = drums.Exists(d => d.alive && d.girder == cGirder && (d.x - cx) * Mathf.Sign(-d.vx) > 0f && Mathf.Abs(d.vx) > 0.02f
+                && ((d.x - cx) * Mathf.Sign(-d.vx) - HitW) / Mathf.Abs(d.vx) < 1.2f);
             if (dropping && Mathf.Abs(best.x - cx) < 0.08f) input.walk = cx >= best.x ? 1f : -1f; // step aside
             else if (dropping) { }
-            else if (Mathf.Abs(best.x - cx) < LadderReach * 0.5f) input.climb = 1f;
+            else if (Mathf.Abs(best.x - cx) < LadderReach * 0.5f)
+            {
+                // only start up when the way's clear for the whole climb
+                float climbSecs = (LadderTop(best) - LadderBottom(best)) / ClimbSpeed;
+                if (!rolling && !TopBusy(ladders.IndexOf(best), climbSecs + 0.6f)) input.climb = 1f;
+            }
             else input.walk = Mathf.Sign(best.x - cx);
             foreach (var d in drums)
             {

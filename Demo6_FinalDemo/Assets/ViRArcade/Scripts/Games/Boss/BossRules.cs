@@ -34,6 +34,7 @@ namespace ViR.Mini
         public string color;
         public string intro;
         public string look;
+        public string power, weakness, personality;   // the player's answers, shown on the boss's name plate
         public BossMove[] moves;
 
         public BossElement Element => BossRules.ParseElement(element, BossElement.Fire);
@@ -181,6 +182,9 @@ namespace ViR.Mini
             s.title = Clip(s.title, 32, "The Unknown");
             s.intro = Clip(s.intro, 80, "Prepare to fall!");
             s.look = Clip(s.look, 200, s.name);
+            s.power = Clip(s.power, 48, "");
+            s.weakness = Clip(s.weakness, 48, "");
+            s.personality = Clip(s.personality, 48, "");
             if (!ColorUtility.TryParseHtmlString(s.color ?? "", out _)) s.color = "#" + ColorUtility.ToHtmlStringRGB(ElementColor(el));
 
             // Stats: each 20..100, then scaled to share one budget (a tank hits softer; a glass cannon falls fast)

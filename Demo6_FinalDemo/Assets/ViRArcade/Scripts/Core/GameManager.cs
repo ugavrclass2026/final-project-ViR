@@ -16,6 +16,8 @@ namespace ViR
         public Action requestExit;
         /// <summary>You joined a game your friend was already playing: you're player two (their side B / rival seat).</summary>
         public bool secondPlayer;
+        /// <summary>Games with 1 PLAYER / 2 PLAYER buttons: 2 PLAYER was pressed (race your friend, not the computer).</summary>
+        public bool twoPlayerMode;
         /// <summary>Is your friend playing this same game right now?</summary>
         public Func<bool> friendHere = () => false;
     }
@@ -42,6 +44,13 @@ namespace ViR
     public interface IHasStartButtons
     {
         PokeButton[] StartButtons { get; }
+        /// <summary>The buttons are 1 PLAYER / 2 PLAYER (button 1 = two-player mode) rather than one per side:
+        /// your side then comes from the link (the host is player one).</summary>
+        bool PlayerCountButtons => false;
+        /// <summary>A round is running right now.</summary>
+        bool RoundRunning => false;
+        /// <summary>Which player's circle a world point is standing in (0 = P1, 1 = P2), or -1 if the game has none.</summary>
+        int SeatFor(UnityEngine.Vector3 world) => -1;
     }
 
     /// <summary>

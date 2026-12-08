@@ -42,7 +42,8 @@ namespace ViR.Mini
             "Water beats Fire, Fire beats Nature, Nature beats Water and Electric… use your element!",
         };
         protected override Vector3[] StartPosts => new[] { new Vector3(-1.3f, 0f, 0.5f), new Vector3(1.3f, 0f, 0.5f) };
-        protected override string StartLabel(int seat) => seat == 0 ? "P1 START" : "P2 START";
+        protected override bool UsesPlayerCount => true;   // 1 PLAYER (vs a CPU boss) / 2 PLAYER (vs your friend's boss)
+        protected override Vector3[] SeatSpots => new[] { new Vector3(SeatX(0), 0f, 0.72f), new Vector3(SeatX(1), 0f, 0.72f) };
 
         // ---------------------------------------------------------------- per-seat pieces
 
@@ -68,6 +69,10 @@ namespace ViR.Mini
             public bool modelLoading, modelFailed;
             public float shown;                       // HP bar, animated
             public TextMeshPro nameText, elementText, hpText, statusText;
+            public Transform plaque;                  // the name plate in front of the pedestal (power, personality, weakness)
+            public TextMeshPro plaqueText;
+            public ParticleSystem aura;               // its power: a glow of its element's colour around it
+            public int mood;                          // its personality, in how it moves (see AnimateBosses)
             public Transform hpFill;
             public MeshRenderer hpFillRenderer;
         }
@@ -156,6 +161,7 @@ namespace ViR.Mini
                 kit.Ring(sl.pedestal, "Foot", new Vector3(0, 0.03f, 0), 0.5f, col, Env, 0.01f);
                 sl.mover = VisualKit.Group(sl.pedestal, "Mover", new Vector3(0, PedestalH, 0));
                 sl.body = VisualKit.Group(sl.mover, "Body", Vector3.zero);
+                BuildPlaque(root, sl, x, col, dark);
                 consoles[s] = BuildConsole(root, s, col);
             }
             BuildScreen(root, a, b);
@@ -181,9 +187,10 @@ namespace ViR.Mini
 
             // The tilted screen: local +X is the player's right, local -Z faces the player (text needs no turning)
             c.root = VisualKit.Group(root, "Console" + seat, new Vector3(SeatX(seat), ConsoleY, ConsoleZ), Quaternion.Euler(45f, 180f, 0f));
-            VisualKit.Box(c.root, "Panel", new Vector3(0, 0, 0.015f), new Vector3(0.74f, 0.52f, 0.025f), kit.Glass(Palette.WithAlpha(Palette.Deep, 0.92f), col, Env, 0.6f));
+            // Solid (not see-through: the pedestals behind it made the words hard to read)
+            VisualKit.Box(c.root, "Panel", new Vector3(0, 0, 0.015f), new Vector3(0.74f, 0.52f, 0.025f), kit.Surface(new Color(0.05f, 0.03f, 0.1f), Color.black, Env, 0.4f, col));
             kit.NeonFrame(c.root, Vector3.zero, 0.74f, 0.52f, col, Env, 0.008f);
-            c.header = VisualKit.Text(c.root, "", new Vector3(0, 0.215f, -0.005f), 0.02f, col, 0.68f, true);
+            c.header = VisualKit.Text(c.root, "", new Vector3(0, 0.215f, -0.005f), 0.024f, Palette.Lemon, 0.68f, true);
             c.header.textWrappingMode = TextWrappingModes.NoWrap; // one line: long ones shrink
             c.header.enableAutoSizing = true;
             c.header.fontSizeMax = c.header.fontSize;
@@ -195,7 +202,7 @@ namespace ViR.Mini
             c.question.fontSizeMax = c.question.fontSize;
             c.question.fontSizeMin = c.question.fontSize * 0.55f;
             c.question.rectTransform.sizeDelta = new Vector2(0.68f, 0.05f);
-            c.status = VisualKit.Text(c.root, "", new Vector3(0, -0.02f, -0.005f), 0.026f, Palette.Cream, 0.68f, false);
+            c.status = VisualKit.Text(c.root, "", new Vector3(0, -0.02f, -0.005f), 0.028f, Palette.White, 0.68f, true);
             c.status.rectTransform.sizeDelta = new Vector2(0.68f, 0.4f);
             c.status.alignment = TextAlignmentOptions.Top;
             c.status.transform.localPosition = new Vector3(0, -0.0f, -0.005f);
@@ -243,22 +250,26 @@ namespace ViR.Mini
             kit.NeonFrame(screen, Vector3.zero, 2.7f, 0.98f, a, Env, 0.012f);
             foreach (float sx in new[] { -1f, 1f })
                 VisualKit.Box(root, "ScreenLeg", new Vector3(sx * 1.25f, (ScreenY - 0.49f) * 0.5f, ScreenZ + 0.04f), new Vector3(0.08f, ScreenY - 0.49f, 0.08f), dark);
-            scoreText = VisualKit.Text(screen, "", new Vector3(0, 0.22f, -0.01f), 0.11f, Palette.White, 0.9f, true, a);
-            infoText = VisualKit.Text(screen, "", new Vector3(0, -0.24f, -0.01f), 0.045f, Palette.Cream, 2.4f, false);
-            infoText.rectTransform.sizeDelta = new Vector2(2.4f, 0.4f);
+            // Big, bold text: the screen is a few metres away
+            scoreText = VisualKit.Text(screen, "", new Vector3(0, 0.22f, -0.01f), 0.14f, Palette.White, 0.9f, true, a);
+            infoText = VisualKit.Text(screen, "", new Vector3(0, -0.27f, -0.01f), 0.07f, Palette.White, 2.5f, true);
+            infoText.rectTransform.sizeDelta = new Vector2(2.5f, 0.36f);
+            infoText.enableAutoSizing = true;
+            infoText.fontSizeMax = infoText.fontSize;
+            infoText.fontSizeMin = infoText.fontSize * 0.6f;
             for (int s = 0; s < 2; s++)
             {
                 var sl = slots[s];
                 float x = s == 0 ? 0.78f : -0.78f;   // seat 0 stands on the player's right
                 Color col = s == 0 ? a : b;
-                sl.nameText = VisualKit.Text(screen, "", new Vector3(x, 0.36f, -0.01f), 0.055f, Palette.White, 1.1f, true, col);
-                sl.elementText = VisualKit.Text(screen, "", new Vector3(x, 0.27f, -0.01f), 0.03f, col, 1.1f, true);
+                sl.nameText = VisualKit.Text(screen, "", new Vector3(x, 0.37f, -0.01f), 0.085f, Palette.White, 1.1f, true, col);
+                sl.elementText = VisualKit.Text(screen, "", new Vector3(x, 0.27f, -0.01f), 0.048f, Color.Lerp(col, Palette.White, 0.5f), 1.1f, true);
                 VisualKit.Box(screen, "HpBack", new Vector3(x, 0.17f, -0.005f), new Vector3(1.0f, 0.07f, 0.01f), kit.Surface(new Color(0.1f, 0.08f, 0.14f), Color.black, Env, 0.3f, Color.white));
                 sl.hpFill = VisualKit.Group(screen, "HpFill", new Vector3(x - 0.49f, 0.17f, -0.012f));
                 var fill = VisualKit.Box(sl.hpFill, "Fill", new Vector3(0.49f, 0, 0), new Vector3(0.98f, 0.055f, 0.01f), kit.Neon(Palette.Mint, Env, 1.2f));
                 sl.hpFillRenderer = fill.GetComponent<MeshRenderer>();
-                sl.hpText = VisualKit.Text(screen, "", new Vector3(x, 0.08f, -0.01f), 0.032f, Palette.Cream, 1.1f, true);
-                sl.statusText = VisualKit.Text(screen, "", new Vector3(x, 0.01f, -0.01f), 0.026f, Palette.Lemon, 1.1f, true);
+                sl.hpText = VisualKit.Text(screen, "", new Vector3(x, 0.085f, -0.01f), 0.05f, Palette.White, 1.1f, true);
+                sl.statusText = VisualKit.Text(screen, "", new Vector3(x, 0.0f, -0.01f), 0.044f, Palette.Lemon, 1.1f, true);
                 sl.hpFill.gameObject.SetActive(false);
             }
         }
@@ -388,6 +399,7 @@ namespace ViR.Mini
             }
             if (this == null || token != optionsToken || stage != Stage.Build) return;
             options = got ?? BossBrain.OfflineOptions(question, new System.Random(), avoid);
+            BossBrain.Remember(options);
             optionsReady = true;
             SetOptions(c, options, Palette.Cyan);
         }
@@ -522,6 +534,8 @@ namespace ViR.Mini
             if (s.shield != null) s.shield.SetActive(false);
             s.hpFill.gameObject.SetActive(false);
             s.nameText.text = s.elementText.text = s.hpText.text = s.statusText.text = "";
+            if (s.plaque != null) s.plaque.gameObject.SetActive(false);
+            if (s.aura != null) { Destroy(s.aura.gameObject); s.aura = null; }
         }
 
         /// <summary>Puts the boss on its pedestal: the AI model if it's here, else the stand-in.</summary>
@@ -533,6 +547,7 @@ namespace ViR.Mini
                 if (s.standIn == null) s.standIn = BossModel.StandIn(kit, s.body, s.sheet, Env, BossSize);
                 s.standIn.SetActive(true);
             }
+            ShowTraits(s);
         }
 
         // ---------------------------------------------------------------- the computer's boss
@@ -581,10 +596,10 @@ namespace ViR.Mini
                 case Stage.Build:
                     // (The answer buttons fill the panel: progress goes on the header line)
                     c.header.text = $"QUESTION {question + 1} OF 5  ·  {BossBrain.Short[question]}" + ModelTag()
-                        + (optionsReady ? "" : "  ·  <color=#7FE8FF>AI thinking" + new string('.', 1 + (int)(Time.time * 3f) % 3) + "</color>");
+                        + (optionsReady ? "" : "  ·  <color=#7FE8FF>Thinking up ideas" + new string('.', 1 + (int)(Time.time * 3f) % 3) + "</color>");
                     break;
                 case Stage.Forge:
-                    c.status.text = "\n\n<color=#FFE45C>The AI is writing your boss" + new string('.', 1 + (int)(Time.time * 3f) % 3) + "</color>\n" + ModelLine();
+                    c.status.text = "\n\n<color=#FFE45C><size=130%>Building Boss" + new string('.', 1 + (int)(Time.time * 3f) % 3) + "</size></color>\n" + ModelLine();
                     break;
                 case Stage.Wait:
                     if (Mine.sheet != null && RivalReady && (rivalIsCpu || haveFriendSeed)) BeginReveal();
@@ -604,15 +619,15 @@ namespace ViR.Mini
         string ModelLine()
         {
             if (modelAskedAt < 0f && string.IsNullOrEmpty(modelState)) return "";
-            if (modelState == "sculpting") return $"<size=80%><color=#B98CFF>3D model: sculpting… {Mathf.FloorToInt(Time.time - modelAskedAt)}s</color></size>";
-            if (modelState == "ready") return "<size=80%><color=#7CFFB2>3D model: ready ✓</color></size>";
+            if (modelState == "sculpting") return $"<size=80%><color=#B98CFF>Building Boss… {Mathf.FloorToInt(Time.time - modelAskedAt)}s</color></size>";
+            if (modelState == "ready") return "<size=80%><color=#7CFFB2>Boss built ✓</color></size>";
             return $"<size=80%><color=#999999>3D model: {modelState}</color></size>";
         }
 
         string ModelTag()
         {
-            if (modelState == "sculpting") return $"  ·  <color=#B98CFF>3D: sculpting {Mathf.FloorToInt(Time.time - modelAskedAt)}s</color>";
-            if (modelState == "ready") return "  ·  <color=#7CFFB2>3D ✓</color>";
+            if (modelState == "sculpting") return $"  ·  <color=#B98CFF>Building Boss… {Mathf.FloorToInt(Time.time - modelAskedAt)}s</color>";
+            if (modelState == "ready") return "  ·  <color=#7CFFB2>Boss built ✓</color>";
             return "";
         }
 
@@ -646,7 +661,7 @@ namespace ViR.Mini
             ShowExtras(c, false);
             c.stamp.gameObject.SetActive(false);
             SetHeader(c, "BOSS FORGE", "Press START to forge a boss");
-            c.status.text = "\n\n<color=#999999>The AI asks five questions.\nYou tap answers. It builds your boss.\nThen you battle!</color>";
+            c.status.text = "\n\n<color=#C9C3E6>Answer five questions in secret.\nTap an idea for each one.\nThen your boss is built and you battle!</color>";
         }
 
         // ---------------------------------------------------------------- reveal & battle
@@ -670,7 +685,7 @@ namespace ViR.Mini
             while (wait < 12f && (Mine.modelLoading || modelState == "sculpting" || Rival.modelLoading || (!rivalIsCpu && friendSculpting)
                                   || (!Rival.modelFailed && Rival.model == null && !string.IsNullOrEmpty(Rival.modelUrl))))
             {
-                scoreText.text = "<size=60%>SCULPTING…</size>";
+                scoreText.text = "<size=60%>BUILDING BOSS…</size>";
                 infoText.text = "The bosses are almost ready…";
                 wait += Time.deltaTime;
                 yield return null;
@@ -693,7 +708,8 @@ namespace ViR.Mini
                 sl.mover.localPosition = new Vector3(0, PedestalH, 0);
                 Burst(sl, BossRules.ElementColor(sl.sheet.Element));
                 Play(roarClip, 0.7f);
-                infoText.text = $"<b>{sl.sheet.name}</b>, {sl.sheet.title}:  <i>\"{sl.sheet.intro}\"</i>";
+                infoText.text = $"<b>{sl.sheet.name}</b>, {sl.sheet.title}";
+                Say(sl, sl.sheet.intro, 3.2f);
                 yield return new WaitForSeconds(2.4f);
             }
             turn = 1;
@@ -858,6 +874,7 @@ namespace ViR.Mini
             infoText.text = $"<b>{win.sheet.name}</b> is the champion!";
             Play(roarClip, 0.9f);
             Burst(win, BossRules.ElementColor(win.sheet.Element));
+            Say(win, Pick(new[] { "VICTORY IS MINE!", "Too easy!", "Who's next?!", "Bow before me!", "That's how it's done!" }, win.sheet.name + turn), 3f);
             yield return Pulse(win, 1.2f, 1.2f);
             Play(revealClip, 0.6f);
             yield return new WaitForSeconds(1.2f);
@@ -1150,9 +1167,41 @@ namespace ViR.Mini
             for (int s = 0; s < 2; s++)
             {
                 var sl = slots[s];
-                // Breathing: a slow bob and swell
-                sl.body.localPosition = new Vector3(0, 0.025f * Mathf.Sin(t * 1.8f + s * 2f), 0);
-                sl.body.localScale = new Vector3(1f, 1f + 0.015f * Mathf.Sin(t * 1.8f + s * 2f + 0.5f), 1f) * bodyPulse[s];
+                // Breathing, in its own personality's way
+                float ph = t + s * 2f;
+                Vector3 pos = new Vector3(0, 0.025f * Mathf.Sin(ph * 1.8f), 0);
+                Quaternion rot = Quaternion.identity;
+                float swell = 0.015f * Mathf.Sin(ph * 1.8f + 0.5f);
+                bool alive = stage >= Stage.Reveal && sl.sheet != null;
+                switch (alive ? sl.mood : 0)
+                {
+                    case 1: // hyper: can't keep still, bouncing and wiggling
+                        pos = new Vector3(0, 0.07f * Mathf.Abs(Mathf.Sin(ph * 6.5f)), 0);
+                        rot = Quaternion.Euler(0, 10f * Mathf.Sin(ph * 9f), 6f * Mathf.Sin(ph * 6.5f));
+                        break;
+                    case 2: // grumpy / sleepy: slumped forward, slow heavy breaths
+                        pos = new Vector3(0, 0.012f * Mathf.Sin(ph * 0.8f), 0);
+                        rot = Quaternion.Euler(10f + 3f * Mathf.Sin(ph * 0.8f), 0, 4f * Mathf.Sin(ph * 0.4f));
+                        swell = 0.03f * Mathf.Sin(ph * 0.8f);
+                        break;
+                    case 3: // show-off: turning to show its best side, puffed up
+                        rot = Quaternion.Euler(-4f, 28f * Mathf.Sin(ph * 0.7f), 0);
+                        swell = 0.04f + 0.02f * Mathf.Sin(ph * 1.4f);
+                        break;
+                    case 4: // sneaky: slinking side to side, low
+                        pos = new Vector3(0.08f * Mathf.Sin(ph * 1.3f), -0.02f, 0);
+                        rot = Quaternion.Euler(6f, 15f * Mathf.Sin(ph * 1.3f + 1f), -5f * Mathf.Sin(ph * 1.3f));
+                        break;
+                    case 5: // fierce: leaning in, stomping
+                        float stomp = Mathf.Pow(Mathf.Abs(Mathf.Sin(ph * 2.2f)), 8f);
+                        pos = new Vector3(0, -0.03f * stomp, 0);
+                        rot = Quaternion.Euler(8f, 0, 3f * Mathf.Sin(ph * 1.1f));
+                        swell = 0.03f * stomp;
+                        break;
+                }
+                sl.body.localPosition = pos;
+                sl.body.localRotation = rot;
+                sl.body.localScale = new Vector3(1f, 1f + swell, 1f) * bodyPulse[s];
                 if (sl.shield != null && sl.shield.activeSelf) sl.shield.transform.Rotate(0, dt * 40f, 0, Space.Self);
             }
         }
@@ -1203,19 +1252,135 @@ namespace ViR.Mini
             bodyPulse[i] = 1f;
         }
 
+        /// <summary>
+        /// The K.O.: it staggers as sparks burst off it, swells up with one last roar, then blows apart in a
+        /// shockwave, spinning over and sinking into its pedestal in a final flash.
+        /// </summary>
         IEnumerator Faint(Slot s)
         {
-            Burst(s, Palette.Cream);
-            for (float t = 0; t < 1f; t += Time.deltaTime / 1.4f)
+            int i = Array.IndexOf(slots, s);
+            Color col = s.sheet != null ? BossRules.ElementColor(s.sheet.Element) : Palette.Warm;
+            string name = s.sheet != null ? s.sheet.name : "THE BOSS";
+            scoreText.text = "<color=#FF5A6E>K.O.!</color>";
+            infoText.text = $"<b>{name}</b> is going down!";
+            Say(s, Pick(new[] { "NOOOOO!", "This… can't be…", "I'll be back!", "Impossible!", "Not like this!" }, name), 2.2f);
+            // 1. stagger, sparks bursting off it
+            for (int k = 0; k < 5; k++)
             {
-                s.mover.localRotation = Quaternion.Euler(-70f * Smooth(t), 0, 0);
-                s.mover.localPosition = new Vector3(0, PedestalH - BossSize * 0.7f * t * t, 0);
+                Burst(s, k % 2 == 0 ? Palette.White : col);
+                Play(hitClip, 0.45f);
+                yield return Shake(s, 0.22f, 0.08f + k * 0.012f);
+            }
+            // 2. one last roar, swelling up
+            Play(roarClip, 0.9f);
+            yield return Pulse(s, 1.35f, 0.7f);
+            // 3. it blows: bursts, a shockwave across the arena, and it spins over and sinks away
+            Play(bigHitClip, 1f);
+            for (int k = 0; k < 3; k++) Burst(s, k == 1 ? Palette.Warm : col);
+            StartCoroutine(Shockwave(s, col));
+            for (float t = 0; t < 1f; t += Time.deltaTime / 1.8f)
+            {
+                float e = Smooth(t);
+                s.mover.localRotation = Quaternion.Euler(-85f * e, 300f * e, 0);
+                s.mover.localPosition = new Vector3(0, PedestalH + 0.3f * Mathf.Sin(t * Mathf.PI) - BossSize * 0.8f * t * t, 0);
+                bodyPulse[i] = Mathf.Lerp(1.35f, 0.15f, t * t);
+                if (UnityEngine.Random.value < 0.15f) Burst(s, col);
                 yield return null;
             }
+            Play(faintClip, 0.9f);
+            Burst(s, Palette.Cream);
+            infoText.text = $"<b>{name}</b> is defeated!";
             HideBody(s);
+            bodyPulse[i] = 1f;
             s.hpFill.gameObject.SetActive(true);
             s.mover.localRotation = Quaternion.identity;
             s.mover.localPosition = new Vector3(0, PedestalH, 0);
+        }
+
+        static string Pick(string[] lines, string seed) => lines[Mathf.Abs((seed ?? "").GetHashCode()) % lines.Length];
+
+        /// <summary>A ring of the boss's colour racing out across the arena floor.</summary>
+        IEnumerator Shockwave(Slot s, Color col)
+        {
+            var ring = kit.Ring(transform, "Shockwave", Local(s.pedestal.position) + Vector3.up * 0.05f, 0.3f, col, Env, 0.03f).transform;
+            for (float t = 0; t < 1f; t += Time.deltaTime / 0.9f)
+            {
+                if (ring == null) yield break;
+                ring.localScale = Vector3.one * (1f + 9f * Smooth(t));
+                yield return null;
+            }
+            if (ring != null) Destroy(ring.gameObject);
+        }
+
+        // ---------------------------------------------------------------- what it is: power, personality, weakness
+
+        /// <summary>A name plate standing in front of a pedestal, tilted up toward you.</summary>
+        void BuildPlaque(Transform root, Slot sl, float x, Color col, Material dark)
+        {
+            // Toward the middle, so your own console doesn't hide your boss's plate
+            x = Mathf.Sign(x) * 0.46f;
+            sl.plaque = VisualKit.Group(root, "Plaque", new Vector3(x, 0.36f, PedestalZ + 0.78f), Quaternion.Euler(38f, 180f, 0));
+            VisualKit.Box(sl.plaque, "Board", new Vector3(0, 0, 0.012f), new Vector3(0.86f, 0.4f, 0.02f), dark);
+            kit.NeonFrame(sl.plaque, Vector3.zero, 0.86f, 0.4f, col, Env, 0.007f);
+            VisualKit.Box(root, "PlaqueLeg", new Vector3(x, 0.09f, PedestalZ + 0.84f), new Vector3(0.05f, 0.18f, 0.05f), dark);
+            sl.plaqueText = VisualKit.Text(sl.plaque, "", new Vector3(0, 0, -0.004f), 0.05f, Palette.White, 0.8f, true);
+            sl.plaqueText.rectTransform.sizeDelta = new Vector2(0.8f, 0.37f);
+            sl.plaqueText.enableAutoSizing = true;
+            sl.plaqueText.fontSizeMax = sl.plaqueText.fontSize;
+            sl.plaqueText.fontSizeMin = sl.plaqueText.fontSize * 0.45f;
+            sl.plaque.gameObject.SetActive(false);
+        }
+
+        /// <summary>Shows what the boss IS: its name plate, a power aura in its element's colour, and how it moves.</summary>
+        void ShowTraits(Slot s)
+        {
+            var sh = s.sheet;
+            if (sh == null) return;
+            Color col = BossRules.ElementColor(sh.Element);
+            string hex = ColorUtility.ToHtmlStringRGB(Color.Lerp(col, Color.white, 0.35f));
+            if (s.plaqueText != null)
+            {
+                string Line(string label, string v) => string.IsNullOrEmpty(v) ? "" : $"\n<size=70%><color=#FFE45C>{label}</color></size>  {v}";
+                s.plaqueText.text = $"<size=125%><color=#{hex}>{sh.name}</color></size>  <size=70%>{sh.element.ToUpperInvariant()}</size>"
+                    + Line("POWER", sh.power) + Line("PERSONALITY", sh.personality) + Line("WEAKNESS", sh.weakness);
+                s.plaque.gameObject.SetActive(true);
+            }
+            if (s.aura == null)
+            {
+                s.aura = kit.Sparkles(s.mover, new Vector3(0, BossSize * 0.5f, 0), new Vector3(BossSize * 0.7f, BossSize, BossSize * 0.7f), col, Color.white, Env, 70);
+                var m = s.aura.main;
+                m.startSize = new ParticleSystem.MinMaxCurve(0.02f, 0.06f);
+                m.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.25f);
+            }
+            s.mood = MoodOf(sh.personality);
+        }
+
+        /// <summary>Its personality as a way of moving: 0 calm, 1 hyper, 2 grumpy/sleepy, 3 show-off, 4 sneaky, 5 fierce.</summary>
+        static int MoodOf(string p)
+        {
+            p = (p ?? "").ToLowerInvariant();
+            bool Has(params string[] w) { foreach (var x in w) if (p.Contains(x)) return true; return false; }
+            if (Has("hyper", "giggl", "chaotic", "unpredictable", "friend", "hungry", "excit", "silly", "playful")) return 1;
+            if (Has("grump", "nap", "sleep", "lazy", "shy", "sore", "tired", "bored")) return 2;
+            if (Has("dramatic", "show", "pop star", "overconfident", "monologue", "gentleman", "fancy", "vain", "diva")) return 3;
+            if (Has("sneak", "prank", "trick", "mysterious", "wise", "sly", "pirate")) return 4;
+            if (Has("brave", "warrior", "competitive", "honor", "angry", "fierce", "gamer", "rage")) return 5;
+            return 0;
+        }
+
+        /// <summary>A speech bubble over the boss's head for a few seconds (its battle cry, its last words).</summary>
+        void Say(Slot s, string text, float seconds)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            var at = Local(s.mover.position) + new Vector3(0, BossSize + 0.35f, 0.1f);
+            var g = VisualKit.Group(transform, "Speech", at, Quaternion.Euler(0, 180f, 0));
+            VisualKit.Box(g, "Bubble", new Vector3(0, 0, 0.01f), new Vector3(1.1f, 0.26f, 0.01f), kit.Surface(Palette.White, Color.black, Env, 0.3f, Palette.White));
+            var t = VisualKit.Text(g, "\u201C" + text + "\u201D", Vector3.zero, 0.06f, Palette.Deep, 1.02f, true);
+            t.rectTransform.sizeDelta = new Vector2(1.02f, 0.24f);
+            t.enableAutoSizing = true;
+            t.fontSizeMax = t.fontSize;
+            t.fontSizeMin = t.fontSize * 0.5f;
+            Destroy(g.gameObject, seconds);
         }
 
         void ShowShield(Slot s, bool on)

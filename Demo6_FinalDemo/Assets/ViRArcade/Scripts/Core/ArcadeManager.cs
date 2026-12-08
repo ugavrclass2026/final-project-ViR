@@ -227,11 +227,7 @@ namespace ViR
             var boothPose = BoothPoseFor(machines);
             Booth = Photobooth.Build(kit, arcade.transform, boothPose, Avatars);
 
-            // PLAYER 2 pad: where a friend who joins appears
-            var pad = kit.Ring(arcade.transform, "JoinPad", JoinPad.position + Vector3.up * 0.012f, 0.32f, Palette.Cyan, EnvironmentId.Arcade, 0.012f);
-            pad.AddComponent<Pulse>().amount = 0.05f;
-            var padLabel = VisualKit.Text(arcade.transform, "PLAYER 2", JoinPad.position + JoinPad.rotation * new Vector3(0, 0.02f, -0.45f), 0.06f, Palette.Cyan, 0.6f, true, Palette.Purple);
-            padLabel.transform.localRotation = JoinPad.rotation * Quaternion.Euler(90, 0, 0);
+            // (A joining friend still appears at JoinPad, but it's no longer marked on the floor: the games have their own P1 / P2 circles.)
 
             move = gameObject.AddComponent<Locomotion>();
             // Hops snap onto every game's play spot, and onto the booth's stand spot (facing the mirror).
@@ -333,6 +329,7 @@ namespace ViR
                 else if (label == "SETTINGS" && (Current == State.Lobby || Current == State.Welcome)) { if (settings.IsOpen) settings.Close(); else settings.Open(); }
             };
             settings.LinedUp += ApplyLineUp;
+            settings.BoardCalibrateRequested += CalibrateBoardFromSettings;
             var burst = kit.Burst(transform, "TransitionBurst", Palette.Pink, Palette.Cyan);
             transitionBurst = burst;
             Environments.Init(burst, sfx);
@@ -446,10 +443,17 @@ namespace ViR
 
         void SetState(State s)
         {
+            // Into a game (or up above) part way through the board screens: drop them
+            if (welcomeStep > 0 && s != State.Welcome && s != State.Lobby)
+            {
+                BalanceBoard.Instance?.Motion.CancelCalibration();
+                welcomeStep = 0;
+                ui.HideAll();
+            }
             Current = s;
             if (Track != null) Track.SetControlsEnabled(s == State.Lobby);
             if (move != null) move.InputEnabled = s == State.Lobby || s == State.InGame; // hop away to leave a game (never up above)
-            if (move != null) move.BoardWalkEnabled = false; // the board is only ever a game controller (no walking on it)
+            if (move != null) move.BoardWalkEnabled = s == State.Lobby; // march on the board to walk the arcade (in games the board is the game's)
             ControllerPointer.HandRays = s != State.InGame;   // in games, pinch grabs things
             if (palm != null)
             {
@@ -464,7 +468,8 @@ namespace ViR
         /// <summary>Games give the host (first headset in the arcade) the main spot, so the host lines up on it.</summary>
         bool HostOrSolo => Session == null || !Session.Connected || Session.IsHost;
 
-        // The start menu's WII BOARD screens: 1 = "are you on a Wii Balance Board?", 2 = connecting to it (0 = the menu)
+        // The WII BOARD screens: 1 = "are you on a Wii Balance Board?", 2 = connecting to it, 3 = calibrating it to
+        // you (0 = none). From the start menu, or SETTINGS > WII BOARD on the arcade floor.
         int welcomeStep;
 
         void AskAboutBoard()
@@ -477,7 +482,7 @@ namespace ViR
 
         void BoardYes()
         {
-            if (Current != State.Welcome) return;
+            if (welcomeStep == 0) return;
             var board = BalanceBoard.Ensure();
             if (welcomeStep == 1)
             {
@@ -485,22 +490,61 @@ namespace ViR
                 board.Connect();
                 welcomeStep = 2;
             }
-            else if (welcomeStep == 2 && board.Status == BalanceBoard.State.Connected) LeaveWelcome();
+            else if (welcomeStep == 2 && board.Status == BalanceBoard.State.Connected) StartBoardCalibration();
+            else if (welcomeStep == 3)
+            {
+                var m = board.Motion;
+                if (m.Calibrated && !m.Calibrating) LeaveWelcome();   // LET'S GO
+                else { sfx.PlayOneShot(confirmClip, 0.6f); m.BeginCalibration(); }   // START OVER
+            }
         }
 
         void BoardNo()
         {
-            if (Current != State.Welcome || welcomeStep == 0) return;
-            BalanceBoard.Instance?.Disconnect();
+            if (welcomeStep == 0) return;
+            if (welcomeStep == 3)
+            {
+                var m = BalanceBoard.Instance?.Motion;
+                if (m != null && m.Calibrated && !m.Calibrating) { sfx.PlayOneShot(confirmClip, 0.6f); m.BeginCalibration(); return; }   // REDO
+                m?.CancelCalibration();   // SKIP (keeps any calibration you had)
+                LeaveWelcome();
+                return;
+            }
+            if (Current == State.Welcome) BalanceBoard.Instance?.Disconnect();
             LeaveWelcome();
+        }
+
+        /// <summary>Connected: calibrate it to you once (stand, jump, right foot, left foot, forward, back); it's saved.</summary>
+        void StartBoardCalibration()
+        {
+            sfx.PlayOneShot(confirmClip, 0.6f);
+            welcomeStep = 3;
+            BalanceBoard.Ensure().Motion.BeginCalibration();
+        }
+
+        /// <summary>SETTINGS > WII BOARD: (connect and) calibrate the board, on the start menu or the arcade floor.</summary>
+        bool CalibrateBoardFromSettings()
+        {
+            if (Current != State.Welcome && Current != State.Lobby) return false;
+            if (settings.IsOpen) settings.Close();
+            var b = BalanceBoard.Ensure();
+            if (b.Status == BalanceBoard.State.Connected) StartBoardCalibration();
+            else { sfx.PlayOneShot(confirmClip, 0.6f); b.Connect(); welcomeStep = 2; }
+            return true;
         }
 
         void UpdateBoardMenu()
         {
             var b = BalanceBoard.Instance;
-            if (welcomeStep != 2 || b == null) return;
-            ui.ShowBoardConnecting(b.StatusLine, b.Status == BalanceBoard.State.Connected,
-                b.Status == BalanceBoard.State.Busy || b.Status == BalanceBoard.State.NoBoard);
+            if (b == null) return;
+            if (welcomeStep == 2)
+                ui.ShowBoardConnecting(b.StatusLine, b.Status == BalanceBoard.State.Connected,
+                    b.Status == BalanceBoard.State.Busy || b.Status == BalanceBoard.State.NoBoard);
+            else if (welcomeStep == 3)
+            {
+                var m = b.Motion;
+                ui.ShowBoardCalibrating(m.CalibStep, BoardMotion.CalibSteps, m.CalibPrompt, m.CalibProgress, m.Calibrated && !m.Calibrating, b.Live);
+            }
         }
 
         /// <summary>Done with the board screens: back to the start menu.</summary>
@@ -623,7 +667,20 @@ namespace ViR
             if (bay < 0 || bay >= machineViews.Count) return;
             if (Current == State.Spectate || busy) return; // watching from above: nothing down there is yours to press
             SkipTitle();
-            if (Current == State.InGame && bay == myBay) { games.StartPressed(); return; }
+            if (Current == State.InGame && bay == myBay)
+            {
+                // 1 PLAYER ↔ 2 PLAYER between rounds: start again in the other mode
+                if (seat != mySeat && games.Get(machines[bay].id) is IHasStartButtons hs && hs.PlayerCountButtons && !hs.RoundRunning)
+                {
+                    games.End();
+                    myBay = -1;
+                    SetState(State.Lobby);
+                    EnterGame(bay, seat);
+                    return;
+                }
+                games.StartPressed();
+                return;
+            }
             if (Current == State.InGame) LeaveGame(share: true);
             if (Current != State.Lobby) return;
             EnterGame(bay, seat);
@@ -742,6 +799,13 @@ namespace ViR
 
                 case State.Lobby:
                     UpdateLobbyStatus();
+                    // SETTINGS > WII BOARD on the arcade floor
+                    if (welcomeStep > 0)
+                    {
+                        UpdateBoardMenu();
+                        if (Nav.SelectPressed) BoardYes();
+                        else if (Nav.BackPressed) BoardNo();
+                    }
                     break;
 
                 case State.InGame:
@@ -853,7 +917,7 @@ namespace ViR
         public static float StandDistance(MachineConfig m) =>
             m.style == CabinetStyle.AirHockey ? new AirHockey.TableSpec().HalfLength + 0.45f : m.style == CabinetStyle.ZapAZorb ? 0.85f : 0.75f;
 
-        int myBay = -1, friendBay = -1;
+        int myBay = -1, friendBay = -1, mySeat;
 
         /// <summary>
         /// Light a game up at its machine (its table / saucer / stage appear where the cabinet stood), or put
@@ -919,6 +983,17 @@ namespace ViR
             var style = machine.config.style;
             bool friendOnIt = Session != null && Session.Connected && friendBay == bay;
             bool secondPlayer = seat == 1 || (style == CabinetStyle.ZapAZorb && friendOnIt);
+            // 1 PLAYER / 2 PLAYER games: the button is the mode, not the side. Two players: the host is player one.
+            var hsb = games.Get(machine.config.id) as IHasStartButtons;
+            bool countButtons = hsb != null && hsb.PlayerCountButtons;
+            bool twoPlayerMode = countButtons && seat == 1;
+            if (countButtons)
+            {
+                // Your side is the P1 / P2 circle you're standing in (no circles: the host is player one)
+                int circle = cam != null ? hsb.SeatFor(cam.transform.position) : -1;
+                secondPlayer = circle >= 0 ? circle == 1 : twoPlayerMode && Session != null && Session.Connected && !Session.IsHost;
+            }
+            mySeat = seat;
             myBay = bay;
             leaveTimer = 0f;
             worldSyncedThisGame = false;
@@ -934,6 +1009,7 @@ namespace ViR
                 nav = Nav,
                 requestExit = OnGameRequestsExit,
                 secondPlayer = secondPlayer,
+                twoPlayerMode = twoPlayerMode,
                 friendHere = () => Session != null && Session.Connected && friendBay == myBay,
             });
             if (games.StartsOnEnter) games.StartPressed();

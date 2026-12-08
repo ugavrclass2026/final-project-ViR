@@ -14,11 +14,11 @@ namespace ViR.Tower
     ///    stick). At a ladder, GRAB A RAIL with grip and keep stepping on the board to climb (or pull yourself
     ///    up hand over hand). Hop (or press A) to jump a drum. You won't see most drums coming: they roll down
     ///    from above, drop through the ladder holes and rumble up behind you. Listen.
-    ///  • BOSS: you're at the top by the drum pile. Walk over (board or stick), grab a drum with grip, carry it
-    ///    to the glowing edge and let it go (shove it: a harder throw rolls faster). Time it. The pile is plain
-    ///    barrels; the specials (bouncy ball, fireball, spiky ball) each have a button on your console with a
-    ///    cooldown on the console that walks with you: press one and it rolls down into the tray at your hand,
-    ///    then grab it and throw it. A live map beside you shows where the climber is.
+    ///  • BOSS: you're at the top beside the DISPENSER, a machine with four buttons (BARREL, BOUNCY, FIREBALL,
+    ///    SPIKY), each with its own cooldown. Press one: it drops out of the machine's hatch and slides down the
+    ///    chute into the tray at your hand. Grab it with grip, carry it to the glowing edge and let it go (shove
+    ///    it: a harder throw rolls faster). A live map beside you shows where the climber is.
+    ///  • Both: the right stick (or leaning and holding on the board) turns you round, so you can walk either way.
     ///
     /// Tower space: x runs along the girders (the sim's x), y up, z out of the front of the tower. One sim
     /// unit is <see cref="S"/> metres. The tower is moved under you (you stay where you stand in your room).
@@ -35,7 +35,6 @@ namespace ViR.Tower
         readonly List<Transform> drumViews = new List<Transform>();
         readonly List<AudioSource> rumbles = new List<AudioSource>();
         readonly List<Renderer> ladderGlow = new List<Renderer>();
-        readonly Transform[] pile = new Transform[3];
         readonly Transform held, dropZone, trophy;
         readonly TowerMini climberFig, bossFig;
         readonly Material glowOff, glowOn, glowNear;
@@ -53,7 +52,7 @@ namespace ViR.Tower
 
         // climber input state
         int lastHops = -1;
-        float headPrevY, jumpReadyAt;
+        float headPrevY = float.NaN, jumpReadyAt;
         int gripHand = -1;
         float gripPrevY;
         bool aWas;
@@ -63,16 +62,17 @@ namespace ViR.Tower
         Vector3 carryPrev, carryVel;
         readonly System.Action<float, int> throwDrum;
         int carryKind;
-        // Specials: a button each (with a cooldown), a chute they roll down, and a tray they wait in
-        static readonly int[] SpecialKinds = { TowerSim.Bouncer, TowerSim.Fireball, TowerSim.Spiky };
-        static readonly string[] SpecialNames = { "BOUNCY", "FIREBALL", "SPIKY" };
-        static readonly float[] SpecialCooldown = { 6f, 10f, 14f };
-        readonly float[] specialReadyAt = new float[3];
-        readonly PokeButton[] specialButtons = new PokeButton[3];
-        readonly TextMeshPro[] specialLabels = new TextMeshPro[3];
-        Transform special;            // the special on its way down the ramp or waiting in the tray
+        // The dispenser: a button each (with a cooldown), a hatch it drops out of, a chute it slides down, a tray
+        static readonly int[] SpecialKinds = { TowerSim.Barrel, TowerSim.Bouncer, TowerSim.Fireball, TowerSim.Spiky };
+        static readonly string[] SpecialNames = { "BARREL", "BOUNCY", "FIREBALL", "SPIKY" };
+        static readonly float[] SpecialCooldown = { 2.5f, 6f, 10f, 14f };
+        const int Buttons = 4;
+        readonly float[] specialReadyAt = new float[Buttons];
+        readonly PokeButton[] specialButtons = new PokeButton[Buttons];
+        readonly TextMeshPro[] specialLabels = new TextMeshPro[Buttons];
+        Transform special;            // the item on its way out of the machine and down the chute, or waiting in the tray
         int specialKind = -1;         // its kind, or -1 when there's none
-        float specialT = -1f;         // 0..1 down the ramp; 1 = in the tray
+        float specialT = -1f;         // 0..1 out of the hatch and down the chute; 1 = in the tray
         readonly AudioClip grabClip, dropClip;
         readonly AudioSource sfx;
 
@@ -103,14 +103,9 @@ namespace ViR.Tower
             foreach (float s in new[] { -1f, 1f })
                 VisualKit.Primitive(PrimitiveType.Sphere, trophy, "Handle", new Vector3(s * 0.38f, 0.85f, 0), new Vector3(0.16f, 0.28f, 0.12f), gold);
             kit.Halo(trophy, new Vector3(0, 0.8f, 0), 4f, Palette.Lemon, E, 0.9f);
+            // (No pile of barrels behind you any more: everything comes out of the dispenser at your side)
             var top = sim.girders[sim.Goal - 1];
             var pileAt = L(-0.575f, top.Y(-0.575f), -0.2f);
-            for (int i = 0; i < 3; i++)
-            {
-                pile[i] = BuildDrum(root, "PileDrum");
-                float r = TowerSim.DrumR * S;
-                pile[i].localPosition = pileAt + new Vector3(i == 2 ? 0f : (i == 0 ? -0.36f : 0.36f), r + (i == 2 ? r * 1.75f : 0f), 0);
-            }
             held = BuildDrum(root, "HeldDrum");
             held.gameObject.SetActive(false);
             dropZone = VisualKit.Group(root, "DropZone", L(sim.SpawnX, top.Y(sim.SpawnX), 0f));
@@ -148,7 +143,6 @@ namespace ViR.Tower
         Transform console, map, mapClimber, mapYou;
         readonly List<Transform> mapDrums = new List<Transform>();
         Material[] mapKindMat;
-        static readonly Vector3 RampTop = new Vector3(-0.45f, 0.12f, -0.2f), Tray = new Vector3(-0.45f, -0.14f, 0.06f);
         const float MapS = 0.44f;   // map metres per sim unit
         Vector3 consoleAt;
         /// <summary>The boss's console + map hang off this: fixed in the ROOM where you stand (not on the tower,
@@ -156,25 +150,45 @@ namespace ViR.Tower
         Transform hudFrame;
         bool consolePlaced;
 
+        // The dispenser (console space): the machine stands at your right of the button panel; the item comes out
+        // of its hatch (Mouth), slides down a curving chute and stops in the tray at your hand.
+        static readonly Vector3 MachineAt = new Vector3(-0.62f, 0f, -0.05f), Inside = new Vector3(-0.62f, 0.15f, -0.08f),
+            Mouth = new Vector3(-0.62f, 0.15f, 0.24f), ChuteA = new Vector3(-0.66f, -0.02f, 0.42f), ChuteB = new Vector3(-0.38f, -0.2f, 0.4f),
+            Tray = new Vector3(-0.2f, -0.3f, 0.24f);
+        const float ItemScale = 0.5f, EmergeT = 0.28f, DispenseSeconds = 1.4f;
+        Transform hatch, machineBase;
+        Renderer[] machineLights;
+        Material lightOff, lightOn;
+        float chuteLength;
+
+        /// <summary>A point on the chute, 0 at the hatch, 1 in the tray.</summary>
+        static Vector3 Chute(float u)
+        {
+            float v = 1f - u;
+            return v * v * v * Mouth + 3f * v * v * u * ChuteA + 3f * v * u * u * ChuteB + u * u * u * Tray;
+        }
+
         void BuildSpecials(Vector3 pileAt)
         {
             var steel = kit.Surface(Palette.Deep, Color.black, E, 0.6f, Palette.Purple);
+            var metal = kit.Surface(new Color(0.55f, 0.57f, 0.63f), Color.black, E, 1.1f, Color.white);
+            var paint = kit.Surface(new Color(0.75f, 0.12f, 0.2f), new Color(0.1f, 0.01f, 0.02f), E, 0.8f, Palette.Pink);
             // Console space: +Z points back at you, +X is your left, y = 0 the middle row of buttons.
             // It's an upright panel flat against the handrail, the buttons facing you like a wall of arcade buttons.
             console = VisualKit.Group(root, "BossConsole");
-            VisualKit.Box(console, "Panel", new Vector3(0.0f, 0.04f, -0.17f), new Vector3(0.66f, 0.42f, 0.03f), steel);
-            kit.NeonFrame(console, new Vector3(0.0f, 0.04f, -0.15f), 0.66f, 0.42f, Palette.Lemon, E, 0.007f);
-            var title = VisualKit.Text(console, "SPECIALS", new Vector3(0.0f, 0.2f, -0.145f), 0.045f, Palette.Lemon, 0.6f, true, Palette.Warm);
+            VisualKit.Box(console, "Panel", new Vector3(0.0f, 0.04f, -0.17f), new Vector3(0.74f, 0.42f, 0.03f), steel);
+            kit.NeonFrame(console, new Vector3(0.0f, 0.04f, -0.15f), 0.74f, 0.42f, Palette.Lemon, E, 0.007f);
+            var title = VisualKit.Text(console, "DISPENSER", new Vector3(0.0f, 0.2f, -0.145f), 0.045f, Palette.Lemon, 0.6f, true, Palette.Warm);
             title.transform.localRotation = Quaternion.Euler(0, 180, 0);
-            Color[] cols = { Palette.Pink, new Color(1f, 0.5f, 0.1f), new Color(1f, 0.25f, 0.3f) };
-            for (int i = 0; i < 3; i++)
+            Color[] cols = { new Color(0.95f, 0.5f, 0.15f), Palette.Pink, new Color(1f, 0.5f, 0.1f), new Color(1f, 0.25f, 0.3f) };
+            for (int i = 0; i < Buttons; i++)
             {
-                var pos = new Vector3((1 - i) * 0.2f, -0.02f, -0.14f);   // left to right as you see them, sticking out at you
-                var go = VisualKit.Primitive(PrimitiveType.Cylinder, console, "Button_" + SpecialNames[i], pos, new Vector3(0.13f, 0.02f, 0.13f), kit.Neon(cols[i], E, 1.2f), Quaternion.Euler(90, 0, 0));
+                var pos = new Vector3((1.5f - i) * 0.17f, -0.02f, -0.14f);   // left to right as you see them, sticking out at you
+                var go = VisualKit.Primitive(PrimitiveType.Cylinder, console, "Button_" + SpecialNames[i], pos, new Vector3(0.12f, 0.02f, 0.12f), kit.Neon(cols[i], E, 1.2f), Quaternion.Euler(90, 0, 0));
                 var b = go.AddComponent<PokeButton>();
-                b.radius = 0.085f;
+                b.radius = 0.075f;
                 // its name just above it on the panel
-                var label = VisualKit.Text(console, SpecialNames[i], new Vector3(pos.x, 0.1f, -0.148f), 0.032f, Palette.White, 0.17f, true, cols[i]);
+                var label = VisualKit.Text(console, SpecialNames[i], new Vector3(pos.x, 0.1f, -0.148f), 0.03f, Palette.White, 0.16f, true, cols[i]);
                 label.transform.localRotation = Quaternion.Euler(0, 180, 0);
                 b.label = label;
                 specialButtons[i] = b;
@@ -182,15 +196,80 @@ namespace ViR.Tower
                 int k = i;
                 b.Pressed += () => ReleaseSpecial(k);
             }
-            // The ramp (on your right) and the tray at the bottom of it
-            var ramp = Tray - RampTop;
-            VisualKit.Box(console, "Ramp", (RampTop + Tray) * 0.5f + Vector3.down * 0.05f, new Vector3(0.16f, 0.015f, ramp.magnitude), steel, Quaternion.LookRotation(ramp));
-            foreach (float sx in new[] { -0.08f, 0.08f })
-                kit.NeonTube(console, RampTop + new Vector3(sx, -0.03f, 0), Tray + new Vector3(sx, -0.03f, 0), Palette.Purple, E, 0.01f, halo: false);
-            VisualKit.Box(console, "Tray", Tray + Vector3.down * 0.06f, new Vector3(0.24f, 0.02f, 0.22f), steel);
-            kit.Ring(console, "TrayGlow", Tray + Vector3.down * 0.045f, 0.11f, Palette.Lemon, E, 0.008f);
+
+            // ---- The machine: a tall cabinet with a glass front full of stock, a hatch, warning lights
+            var m = VisualKit.Group(console, "Dispenser", MachineAt);
+            const float W = 0.48f, D = 0.4f, Y0 = -0.25f, Y1 = 1.1f;
+            float H = Y1 - Y0, yc = (Y0 + Y1) * 0.5f;
+            VisualKit.Box(m, "Back", new Vector3(0, yc, -D * 0.5f), new Vector3(W, H, 0.02f), paint);
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                VisualKit.Box(m, "Side", new Vector3(sx * W * 0.5f, yc, 0), new Vector3(0.02f, H, D), paint);
+                kit.NeonTube(m, new Vector3(sx * (W * 0.5f + 0.012f), Y0, D * 0.5f), new Vector3(sx * (W * 0.5f + 0.012f), Y1, D * 0.5f), Palette.Lemon, E, 0.006f, halo: false);
+            }
+            VisualKit.Box(m, "Top", new Vector3(0, Y1, 0), new Vector3(W + 0.04f, 0.04f, D + 0.04f), metal);
+            VisualKit.Box(m, "Shelf", new Vector3(0, 0.38f, 0), new Vector3(W, 0.02f, D), metal);
+            // lower front with the hatch opening
+            VisualKit.Box(m, "FrontLow", new Vector3(0, (Y0 - 0.04f) * 0.5f, D * 0.5f), new Vector3(W, -0.04f - Y0, 0.02f), paint);
+            VisualKit.Box(m, "FrontMid", new Vector3(0, 0.37f, D * 0.5f), new Vector3(W, 0.06f, 0.02f), paint);
+            VisualKit.Box(m, "Chamber", new Vector3(0, 0.15f, -0.02f), new Vector3(W - 0.04f, 0.36f, D - 0.06f), kit.Surface(new Color(0.03f, 0.02f, 0.05f), Color.black, E, 0.2f, Palette.Purple));
+            kit.NeonFrame(VisualKit.Group(m, "HatchFrame", new Vector3(0, 0.16f, D * 0.5f + 0.012f)), Vector3.zero, W - 0.04f, 0.38f, Palette.Cyan, E, 0.008f);
+            hatch = VisualKit.Group(m, "Hatch", new Vector3(0, 0.34f, D * 0.5f + 0.02f));   // hinged along its top edge
+            VisualKit.Box(hatch, "Flap", new Vector3(0, -0.18f, 0), new Vector3(W - 0.06f, 0.36f, 0.015f), kit.Glass(Palette.WithAlpha(new Color(0.4f, 0.7f, 1f), 0.35f), Palette.Cyan, E, 0.6f));
+            // the glass hopper on top, stocked: the barrels you'd have grabbed off the pile are in here now
+            VisualKit.Box(m, "Window", new Vector3(0, 0.72f, D * 0.5f), new Vector3(W - 0.04f, 0.62f, 0.01f), kit.Glass(Palette.WithAlpha(new Color(0.6f, 0.8f, 1f), 0.12f), new Color(0.7f, 0.85f, 1f), E, 0.4f));
+            float sr = TowerSim.DrumR * S * 0.32f;
+            Vector3[] stock = { new Vector3(-0.11f, 0.39f + sr, 0), new Vector3(0.11f, 0.39f + sr, 0), new Vector3(0, 0.39f + sr * 2.75f, 0), new Vector3(-0.12f, 0.39f + sr * 4.5f, 0.02f), new Vector3(0.12f, 0.39f + sr * 4.5f, -0.02f) };
+            int[] stockKind = { TowerSim.Barrel, TowerSim.Barrel, TowerSim.Bouncer, TowerSim.Fireball, TowerSim.Spiky };
+            for (int i = 0; i < stock.Length; i++)
+            {
+                var d = TowerHazards.Build(kit, m, "Stock", TowerSim.DrumR * S * 0.32f, 0.45f, E);
+                d.localPosition = stock[i];
+                d.localRotation = Quaternion.Euler(0, 90, 0);
+                TowerHazards.Show(d, stockKind[i]);
+            }
+            var sign = VisualKit.Text(m, "AMMO", new Vector3(0, Y1 + 0.09f, D * 0.5f), 0.07f, Palette.Lemon, 0.5f, true, Palette.Warm);
+            sign.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            // warning lights either side of the hatch: they flash while it dispenses
+            lightOff = kit.Surface(new Color(0.3f, 0.2f, 0.05f), Color.black, E, 0.4f, Palette.Warm);
+            lightOn = kit.Neon(new Color(1f, 0.6f, 0.1f), E, 2.4f);
+            machineLights = new Renderer[2];
+            for (int i = 0; i < 2; i++)
+                machineLights[i] = VisualKit.Primitive(PrimitiveType.Sphere, m, "Light", new Vector3((i == 0 ? -1f : 1f) * (W * 0.5f - 0.04f), 0.42f, D * 0.5f + 0.02f), Vector3.one * 0.05f, lightOff).GetComponent<Renderer>();
+            // the stand down to the floor (its height is set for you when it's placed)
+            machineBase = VisualKit.Box(m, "Base", new Vector3(0, Y0 - 0.4f, 0), new Vector3(W - 0.04f, 0.8f, D - 0.04f), metal).transform;
+
+            // ---- The chute: a curving slide (bed + side rails) from the hatch down to the tray at your hand
+            const int Segs = 14;
+            float r = TowerSim.DrumR * S * ItemScale;
+            chuteLength = 0f;
+            for (int i = 0; i < Segs; i++)
+            {
+                Vector3 a = Chute(i / (float)Segs), b = Chute((i + 1) / (float)Segs);
+                Vector3 dir = b - a;
+                chuteLength += dir.magnitude;
+                Vector3 side = Vector3.Cross(Vector3.up, dir).normalized;
+                Vector3 up = Vector3.Cross(dir, side).normalized;
+                if (up.y < 0f) up = -up;
+                var rotation = Quaternion.LookRotation(dir, up);
+                VisualKit.Box(console, "ChuteBed", (a + b) * 0.5f - up * (r + 0.01f), new Vector3(2f * r + 0.06f, 0.012f, dir.magnitude + 0.01f), metal, rotation);
+                foreach (float sx in new[] { -1f, 1f })
+                {
+                    Vector3 off = side * sx * (r + 0.035f) - up * (r * 0.4f);
+                    kit.NeonTube(console, a + off, b + off, Palette.Purple, E, 0.009f, halo: false);
+                    VisualKit.Box(console, "ChuteWall", (a + b) * 0.5f + side * sx * (r + 0.03f) - up * (r * 0.55f), new Vector3(0.01f, r * 0.9f, dir.magnitude + 0.01f), steel, rotation);
+                }
+            }
+            // The tray: a shallow bowl with a lip, glowing when something's waiting
+            VisualKit.Box(console, "Tray", Tray + Vector3.down * (r + 0.02f), new Vector3(2f * r + 0.12f, 0.02f, 2f * r + 0.12f), metal);
+            foreach (var (o, sz) in new[] { (new Vector3(0, 0, r + 0.06f), new Vector3(2f * r + 0.14f, 0.07f, 0.02f)), (new Vector3(0, 0, -(r + 0.06f)), new Vector3(2f * r + 0.14f, 0.07f, 0.02f)), (new Vector3(r + 0.06f, 0, 0), new Vector3(0.02f, 0.07f, 2f * r + 0.14f)) })
+                VisualKit.Box(console, "TrayLip", Tray + Vector3.down * (r - 0.015f) + o, sz, metal);
+            kit.Ring(console, "TrayGlow", Tray + Vector3.down * (r + 0.005f), r + 0.03f, Palette.Lemon, E, 0.008f);
+            var tl = VisualKit.Text(console, "GRAB IT HERE", Tray + new Vector3(0, -r - 0.005f, r + 0.1f), 0.028f, Palette.Lemon, 0.4f, true);
+            tl.transform.localRotation = Quaternion.Euler(70, 180, 0);
+
             special = BuildDrum(console, "Special");
-            special.localScale = Vector3.one * 0.5f;   // hand-sized while you hold it
+            special.localScale = Vector3.one * ItemScale;   // hand-sized while you hold it
             special.gameObject.SetActive(false);
             BuildMap(steel);
             console.gameObject.SetActive(false);
@@ -245,7 +324,16 @@ namespace ViR.Tower
         /// the map's dots.
         /// </summary>
         /// <summary>Editor previews: put the boss's console and map up as if the round just started.</summary>
-        public void PreviewBoss() => StepBossHud(0f);
+        public void PreviewBoss()
+        {
+            StepBossHud(0f);
+            // a barrel on its way down the chute
+            specialKind = TowerSim.Barrel;
+            specialT = 0.62f;
+            TowerHazards.Show(special, specialKind);
+            special.gameObject.SetActive(true);
+            StepSpecials(0f);
+        }
 
         void StepBossHud(float dt)
         {
@@ -261,6 +349,10 @@ namespace ViR.Tower
                 consoleAt = new Vector3(h.x + 0.1f, elbow, -Deep * 0.5f + 0.27f);
                 console.localPosition = consoleAt;
                 console.localRotation = Quaternion.identity;   // its +Z points in off the rail, at you
+                // the dispenser's stand reaches down to the floor whatever your height
+                float baseTop = -0.25f - MachineAt.y, baseBottom = -elbow - MachineAt.y;
+                machineBase.localPosition = new Vector3(0, (baseTop + baseBottom) * 0.5f, 0);
+                machineBase.localScale = new Vector3(machineBase.localScale.x, Mathf.Max(0.05f, baseTop - baseBottom), machineBase.localScale.z);
                 // The map: out past the LEFT rail, a bit ahead, off to the side of where you look
                 Vector3 mapAt = new Vector3(h.x + 0.35f, Mathf.Clamp(h.y - 0.1f, 1.2f, 1.75f), Deep * 0.5f + 0.25f);
                 map.localPosition = mapAt;
@@ -289,35 +381,61 @@ namespace ViR.Tower
         /// <summary>A special's button: if it's off cooldown and the tray is free, it rolls down the ramp to you.</summary>
         void ReleaseSpecial(int i)
         {
-            if (!Active || Seat != 1 || specialKind >= 0 || carryKind > 0 && carryHand >= 0) return;
+            if (!Active || Seat != 1 || specialKind >= 0) return;   // one at a time: the tray has to be empty
             if (Time.time < specialReadyAt[i]) return;
             specialReadyAt[i] = Time.time + SpecialCooldown[i];
             specialKind = SpecialKinds[i];
             specialT = 0f;
             TowerHazards.Show(special, specialKind);
             special.gameObject.SetActive(true);
+            special.localPosition = Inside;
             sfx.PlayOneShot(grabClip, 0.7f);
         }
 
         void StepSpecials(float dt)
         {
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < Buttons; i++)
             {
                 float wait = specialReadyAt[i] - Time.time;
                 bool busy = specialKind >= 0;
                 specialLabels[i].text = wait > 0f ? $"{SpecialNames[i]}\n<size=80%>{Mathf.CeilToInt(wait)}s</size>" : busy ? SpecialNames[i] : $"{SpecialNames[i]}\n<size=80%>READY</size>";
                 specialLabels[i].alpha = wait > 0f || busy ? 0.45f : 1f;
             }
-            if (specialKind < 0 || specialT < 0f || specialT >= 1f) return;
-            specialT = Mathf.Min(1f, specialT + dt / 0.6f);
-            special.localPosition = Vector3.Lerp(RampTop, Tray, specialT * specialT);   // speeds up down the ramp
-            special.localRotation = Quaternion.Euler(-specialT * 600f, 0, 0);
-            if (specialT >= 1f) sfx.PlayOneShot(dropClip, 0.4f);
+            bool moving = specialKind >= 0 && specialT >= 0f && specialT < 1f;
+            // The hatch swings open and the lights flash while it dispenses
+            float open = moving && specialT < EmergeT + 0.15f ? Mathf.Clamp01(specialT / (EmergeT * 0.5f)) : 0f;
+            hatch.localRotation = Quaternion.Euler(-75f * open, 0, 0);   // swings up and out, hinged along its top
+            var lm = moving && Mathf.Repeat(Time.time * 6f, 1f) < 0.5f ? lightOn : lightOff;
+            foreach (var l in machineLights) if (l.sharedMaterial != lm) l.sharedMaterial = lm;
+            if (!moving) return;
+            float r = TowerSim.DrumR * S * ItemScale;
+            float before = specialT;
+            specialT = Mathf.Min(1f, specialT + dt / DispenseSeconds);
+            if (specialT < EmergeT)
+            {
+                // pushed out of the machine through the hatch
+                float u = Mathf.SmoothStep(0f, 1f, specialT / EmergeT);
+                special.localPosition = Vector3.Lerp(Inside, Mouth, u);
+                special.localRotation = Quaternion.LookRotation(Vector3.right, Vector3.up);
+                if (before == 0f) sfx.PlayOneShot(dropClip, 0.3f);
+            }
+            else
+            {
+                // then down the chute, picking up speed, rolling as it goes
+                float u = (specialT - EmergeT) / (1f - EmergeT);
+                float along = u * u;
+                Vector3 p = Chute(along), ahead = Chute(Mathf.Min(1f, along + 0.02f)) - Chute(Mathf.Max(0f, along - 0.02f));
+                special.localPosition = p;
+                Vector3 side = Vector3.Cross(Vector3.up, ahead.sqrMagnitude > 1e-6f ? ahead : Vector3.forward).normalized;
+                float roll = along * chuteLength / Mathf.Max(0.01f, r) * Mathf.Rad2Deg;
+                special.localRotation = Quaternion.LookRotation(side, Vector3.up) * Quaternion.Euler(0, 0, roll);
+            }
+            if (specialT >= 1f) { special.localPosition = Tray; sfx.PlayOneShot(dropClip, 0.5f); }
         }
 
         void ResetSpecials()
         {
-            for (int i = 0; i < 3; i++) specialReadyAt[i] = 0f;
+            for (int i = 0; i < Buttons; i++) specialReadyAt[i] = 0f;
             specialKind = -1;
             specialT = -1f;
             consolePlaced = false;
@@ -467,8 +585,9 @@ namespace ViR.Tower
             bossX = -0.5f;
             zShift = 0f;
             carryHand = gripHand = -1;
-            lastHops = -1;
+            HoldJumps(1.5f);
             ResetSpecials();
+            Locomotion.TurnsElsewhere = true;   // the right stick turns you on the tower, not the hidden arcade
             if (hudFrame == null)
             {
                 hudFrame = new GameObject("TowerBossHud").transform;
@@ -492,10 +611,65 @@ namespace ViR.Tower
         public void Exit()
         {
             Active = false;
+            Locomotion.TurnsElsewhere = false;
             root.gameObject.SetActive(false);
             if (hudFrame != null) hudFrame.gameObject.SetActive(false);
             if (hud != null) hud.gameObject.SetActive(false);
             foreach (var a in rumbles) a.Stop();
+        }
+
+        /// <summary>Ignore hops for a moment (entering, the start of the round): a bob of your head isn't a jump.</summary>
+        public void HoldJumps(float seconds)
+        {
+            jumpReadyAt = Time.time + seconds;
+            lastHops = -1;
+            headPrevY = float.NaN;
+            aWas = true;
+        }
+
+        // ---------------------------------------------------------------- turning round
+
+        bool turnHeld;
+        float leanSince = -1f;
+        bool leanTurned;
+
+        /// <summary>
+        /// On a board you can't turn your feet round, so: right stick left / right turns you 45°, pull it back to
+        /// turn right round; on the board, lean to one side and hold it to turn round (the girders only go two ways).
+        /// </summary>
+        void TurnTick()
+        {
+            float deg = 0f;
+            if (DesktopRig.XRActive)
+            {
+                Vector2 st = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.RTouch);
+                if (!turnHeld && Mathf.Abs(st.x) > 0.7f) { turnHeld = true; deg = Mathf.Sign(st.x) * 45f; }
+                else if (!turnHeld && st.y < -0.7f) { turnHeld = true; deg = 180f; }
+                if (st.magnitude < 0.3f) turnHeld = false;
+            }
+            var kb = Keyboard.current;
+            if (kb != null && kb.qKey.wasPressedThisFrame) deg = -45f;
+            if (kb != null && kb.eKey.wasPressedThisFrame) deg = 45f;
+            if (kb != null && kb.tKey.wasPressedThisFrame) deg = 180f;
+            var board = BalanceBoard.Instance;
+            if (deg == 0f && board != null && board.Live && board.Motion.OnBoard && !board.Motion.Calibrating
+                && Locomotion.BoardLeanTurn(board.Motion, ref leanSince, ref leanTurned, out float lean)) deg = Mathf.Sign(lean) * 180f;
+            if (deg != 0f) Turn(deg);
+        }
+
+        /// <summary>Turn you on the spot (positive = to your right): the tower swings round your head.</summary>
+        void Turn(float degrees)
+        {
+            if (rig == null || cam == null) return;
+            var q = Quaternion.Euler(0, degrees, 0);
+            Vector3 h = rig.InverseTransformPoint(cam.transform.position); h.y = 0f;
+            // the world turns the other way about your head: you end up facing `degrees` round from before
+            var inv = Quaternion.Inverse(q);
+            anchor = h + inv * (anchor - h);
+            rot = inv * rot;
+            if (hudFrame != null) hudFrame.SetLocalPositionAndRotation(anchor, rot);
+            Place();
+            sfx.PlayOneShot(grabClip, 0.25f);
         }
 
         /// <summary>Where your feet are on the tower right now (tower space).</summary>
@@ -574,10 +748,10 @@ namespace ViR.Tower
             }
             trophy.localRotation = Quaternion.Euler(0, Time.time * 40f, 0);
 
-            // Hurt: a red flash, then a blink while you're put back at the start (no spinning)
+            // Hurt: a red flash; the game then fades you slowly to black, back to the start, and slowly up again
             bool hurt = Seat == 0 && sim.state == ClimberState.Hit;
             Show(redFlash, hurt && sim.stateTime < 0.35f);
-            Show(blackout, hurt && sim.stateTime > 1.05f);
+            Show(blackout, false);
         }
 
         static void Show(GameObject g, bool on) { if (g != null && g.activeSelf != on) g.SetActive(on); }
@@ -594,8 +768,10 @@ namespace ViR.Tower
             tip = "";
             if (!Active || cam == null) return input;
             float now = Time.realtimeSinceStartup;
+            TurnTick();
             Vector3 fwd = root.InverseTransformDirection(cam.transform.forward);
             int way = fwd.x >= 0f ? 1 : -1;
+            bool hop = false;
 
             // How hard you're "walking": board marching, the left stick, or the keyboard
             float effort = 0f;
@@ -606,20 +782,21 @@ namespace ViR.Tower
                 var m = board.Motion;
                 if (m.Marching(now)) effort = Mathf.Clamp01(Mathf.Max(0.6f, m.Cadence / 2f));
                 if (lastHops < 0) lastHops = m.Hops;
-                if (m.Hops != lastHops) { lastHops = m.Hops; input.jump = true; }
+                if (m.Hops != lastHops) { lastHops = m.Hops; hop = true; }
             }
             Vector2 stick = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.LTouch);
             if (Mathf.Abs(stick.y) > 0.3f) { effort = Mathf.Abs(stick.y); if (stick.y < 0) way = -way; }
             var kb = Keyboard.current;
             if (kb != null && (kb.wKey.isPressed || kb.upArrowKey.isPressed)) effort = 1f;
             bool aNow = OVRInput.Get(OVRInput.Button.One) || OVRInput.Get(OVRInput.Button.Three) || (kb != null && kb.spaceKey.isPressed);
-            if (aNow && !aWas) input.jump = true;
+            if (aNow && !aWas) hop = true;
             aWas = aNow;
-            // A real hop: your head pops up fast
-            float hy = cam.transform.position.y, vy = (hy - headPrevY) / Mathf.Max(1e-3f, dt);
+            // A real hop: your head pops up fast (measured from the second frame on: never a jump just for starting)
+            float hy = cam.transform.position.y;
+            if (!float.IsNaN(headPrevY) && (hy - headPrevY) / Mathf.Max(1e-3f, dt) > 1.1f) hop = true;
             headPrevY = hy;
-            if (vy > 1.1f && Time.time > jumpReadyAt) { input.jump = true; }
-            if (input.jump) jumpReadyAt = Time.time + 0.6f;
+            // No jumps while jumps are held (the start of the round) and none straight after another
+            if (hop && Time.time >= jumpReadyAt) { input.jump = true; jumpReadyAt = Time.time + 0.6f; }
 
             // Ladders: the one you're at (or on), and whether a hand is gripping it
             Ladder near = null;
@@ -704,6 +881,7 @@ namespace ViR.Tower
             if (kb != null && kb.aKey.isPressed) { effort = 1f; way = -1; }
             if (kb != null && kb.dKey.isPressed) { effort = 1f; way = 1; }
             bossX = Mathf.Clamp(bossX + way * effort * TowerSim.WalkSpeed * 0.8f * dt, -0.56f, sim.SpawnX + 0.02f);
+            TurnTick();
 
             StepBossHud(dt);
             StepSpecials(dt);
@@ -714,23 +892,22 @@ namespace ViR.Tower
                     var s = Hand(h);
                     if (!s.tracked || s.grip < 0.6f) continue;
                     Vector3 p = root.InverseTransformPoint(s.palm);
-                    // A special waiting in the tray (or still rolling down the end of the chute)
-                    bool trayReach = specialKind >= 0 && specialT > 0.7f && Vector3.Distance(p, root.InverseTransformPoint(special.position)) < 0.25f;
-                    bool reach = false;
-                    foreach (var d in pile) reach |= Vector3.Distance(p, d.localPosition) < TowerSim.DrumR * S + 0.35f;
-                    if (!reach && !trayReach) continue;
+                    // What the dispenser gave you, waiting in the tray (or nearly there at the end of the chute)
+                    bool trayReach = specialKind >= 0 && specialT > 0.85f && Vector3.Distance(p, root.InverseTransformPoint(special.position)) < 0.3f;
+                    if (!trayReach) continue;
                     carryHand = h;
                     carryPrev = p;
                     carryVel = Vector3.zero;
-                    carryKind = trayReach ? specialKind : TowerSim.Barrel;
-                    if (trayReach) { specialKind = -1; specialT = -1f; special.gameObject.SetActive(false); }
+                    carryKind = specialKind;
+                    specialKind = -1; specialT = -1f; special.gameObject.SetActive(false);
                     held.gameObject.SetActive(true);
                     TowerHazards.Show(held, carryKind);
                     sfx.PlayOneShot(grabClip, 0.6f);
                     break;
                 }
                 if (specialKind >= 0 && specialT >= 1f) return $"Your {TowerSim.KindName(specialKind).ToLower()} is in the tray: grab it!";
-                return Mathf.Abs(bossX - (-0.56f)) < 0.06f ? "Grab a barrel off the pile (grip)  ·  or press a SPECIAL button" : "Walk back to the drum pile";
+                if (specialKind >= 0) return "Here it comes down the chute…";
+                return "Press BARREL (or a special) on the dispenser";
             }
             var hs = Hand(carryHand);
             Vector3 hand = root.InverseTransformPoint(hs.palm);
@@ -748,8 +925,8 @@ namespace ViR.Tower
             else
             {
                 sfx.PlayOneShot(dropClip, 0.5f);
-                // A special dropped anywhere else goes back in the tray (you don't lose it)
-                if (carryKind != TowerSim.Barrel) { specialKind = carryKind; specialT = 1f; TowerHazards.Show(special, specialKind); special.gameObject.SetActive(true); special.localPosition = Tray; }
+                // Dropped anywhere else it goes back in the tray (you don't lose it)
+                if (specialKind < 0) { specialKind = carryKind; specialT = 1f; TowerHazards.Show(special, specialKind); special.gameObject.SetActive(true); special.localPosition = Tray; }
             }
             return "";
         }

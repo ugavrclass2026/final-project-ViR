@@ -38,7 +38,9 @@ namespace ViR.Mini
             "No board? Left stick steers, A jumps.",
         };
         protected override Vector3[] StartPosts => new[] { new Vector3(-0.82f, 0f, 0.5f), new Vector3(0.82f, 0f, 0.5f) };
-        protected override string StartLabel(int seat) => seat == 0 ? "P1 START" : "P2 START";
+        protected override bool UsesPlayerCount => true;   // 1 PLAYER / 2 PLAYER
+        /// <summary>P1 rides the lane on your right, P2 the one on your left.</summary>
+        protected override Vector3[] SeatSpots => new[] { new Vector3(-0.45f, 0f, 0.85f), new Vector3(0.45f, 0f, 0.85f) };
 
         TowerMini surfer, rival;
         Transform board, rivalBoard, wake;

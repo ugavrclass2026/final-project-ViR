@@ -13,10 +13,15 @@ namespace ViR.Mini
     /// Two frames of five axes. Between frames (and after the game) the axe return runs: a magnet carriage on
     /// the overhead rail rolls out to the target, pulls each axe out of the wood (and up off the floor), rides
     /// back and hangs them on your rack again.
+    ///
+    /// 1 PLAYER / 2 PLAYER: two players take turns, a frame each (five axes, the axe return, then the other
+    /// thrower). With a friend on the link each throws on their own headset and the other side sees the axes land;
+    /// on one headset you pass it over. The scoreboard under the target keeps everyone's frames.
     /// </summary>
-    public class AxeThrow : MiniGame
+    public class AxeThrow : VersusGame
     {
         const int Axes = 5, Frames = 2;
+        const byte EvStick = 1, EvMiss = 2;
         const float BoardZ = -1.95f, BoardY = 1.5f, ThrowLineZ = 0.42f, Gravity = 5.5f, StickSpeed = 3f;
         const float Handle = 0.42f, RetrieveDur = 6.5f;
         static readonly float[] RingR = { 0.065f, 0.14f, 0.21f, 0.28f, 0.35f };
@@ -46,8 +51,13 @@ namespace ViR.Mini
             "Throw it firmly! A soft toss bounces off the wood.",
             "Rings score 1-4, the red bullseye 6, the small blue KILL SHOT dots 8.",
             "Two frames of five axes. The magnet carriage brings your axes back.",
+            "2 PLAYER: take turns, one frame each. Wait in your P1 / P2 circle while the other throws.",
         };
-        protected override Vector3[] StartPosts => new[] { new Vector3(0.75f, 0f, 0.55f) };
+        protected override byte Channel => 16;
+        protected override Vector3[] StartPosts => new[] { new Vector3(0.62f, 0f, 0.55f), new Vector3(0.9f, 0f, 0.55f) };
+        protected override bool UsesPlayerCount => true;   // 1 PLAYER / 2 PLAYER (take turns, a frame each)
+        /// <summary>Where each player waits, behind the throw line (clear of the rack).</summary>
+        protected override Vector3[] SeatSpots => new[] { new Vector3(0.34f, 0f, 1.1f), new Vector3(-0.34f, 0f, 1.1f) };
         protected override float ResetSeconds => RetrieveDur;
 
         readonly Axe[] axes = new Axe[Axes];
@@ -56,16 +66,27 @@ namespace ViR.Mini
         Transform carriage, magnet, cable, popup;
         TextMeshPro popupText, frameText;
         AudioClip thunk, clank, whoosh, hum, cheer;
-        int frame, thrown, lastPts;
-        float settleAt = -1f, retrieveT = -1f, popupT;
-        readonly List<int> frameScores = new List<int>();
+        int turn, thrown;        // turn: whose five axes are up (frame by frame; two players alternate)
+        float settleAt = -1f, retrieveT = -1f, popupT, lagSince = -1f;
+        int friendTurn, friendThrown;
+        bool previewTwo;
+        readonly int[,] frameScore = new int[2, Frames];
+        readonly int[] totals = new int[2];
+        readonly TextMeshPro[,] cells = new TextMeshPro[3, 4];   // header + two rows: name, frame 1, frame 2, total
+
+        bool TwoUp => previewTwo || (ctx != null && ctx.twoPlayerMode);
+        int Turns => TwoUp ? Frames * 2 : Frames;
+        int Thrower => TwoUp ? turn % 2 : 0;
+        int FrameNo => TwoUp ? turn / 2 : turn;
+        /// <summary>The axes are yours to throw this turn (with a friend on the link, they throw their own turns).</summary>
+        bool LocalTurn => !TwoUp || !friendHere || Thrower == Seat;
+        string Name(int p) => TwoUp ? $"P{p + 1}" : "YOU";
 
         // ---------------------------------------------------------------- build
 
         protected override void BuildGame(Transform root)
         {
             HideCounter();
-            MoveScorePost(new Vector3(1.05f, 0, 0.1f), -30f);
             Color a = cfg.primaryColor, b = cfg.secondaryColor;
             thunk = MiniAudio.Make("Thunk", 0.35f, t => (0.5f * Mathf.Sin(2 * Mathf.PI * (95f + 60f * Mathf.Exp(-t * 30f)) * t) + 0.3f * (Mathf.PerlinNoise(t * 3000f, 0.2f) - 0.5f)) * Mathf.Exp(-t * 14f));
             clank = MiniAudio.Make("Clank", 0.4f, t => 0.2f * (Mathf.Sin(2 * Mathf.PI * 1250f * t) + 0.7f * Mathf.Sin(2 * Mathf.PI * 1870f * t) + 0.4f * Mathf.Sin(2 * Mathf.PI * 3100f * t)) * Mathf.Exp(-t * 11f));
@@ -119,8 +140,16 @@ namespace ViR.Mini
                 var kt = VisualKit.Text(board, "8", new Vector3(k.x, k.y - 0.07f, 0.012f), 0.035f, Palette.Cyan, 0.1f, true);
                 kt.transform.localRotation = Quaternion.Euler(0, 180, 0);
             }
-            var sign = VisualKit.Text(root, "BULLSEYE 6  ·  KILL SHOT 8", new Vector3(0, BoardY + 0.95f, BoardZ + 0.02f), 0.06f, Palette.Lemon, 1.6f, true, Palette.Warm);
+            // The sign: up above the cage on two posts, clear of the axe return's rail and magnet
+            var signBoard = VisualKit.Group(root, "Sign", new Vector3(0, 2.72f, BoardZ + 0.02f));
+            VisualKit.Box(signBoard, "Plaque", new Vector3(0, 0, -0.03f), new Vector3(1.75f, 0.2f, 0.04f), dark);
+            kit.NeonFrame(signBoard, Vector3.zero, 1.75f, 0.2f, b, Env, 0.008f);
+            foreach (float sx in new[] { -0.8f, 0.8f })
+                VisualKit.Box(root, "SignPost", new Vector3(sx, 2.51f, BoardZ - 0.04f), new Vector3(0.04f, 0.22f, 0.04f), steel);
+            var sign = VisualKit.Text(signBoard, "BULLSEYE 6  ·  KILL SHOT 8", new Vector3(0, 0, 0.006f), 0.06f, Palette.Lemon, 1.6f, true, Palette.Warm);
             sign.transform.localRotation = Quaternion.Euler(0, 180, 0);
+
+            BuildScoreboard(root, a, b, dark);
 
             // The axe rack at your right hand
             var rack = VisualKit.Group(root, "Rack", RackAt);
@@ -166,6 +195,67 @@ namespace ViR.Mini
             RackAll();
         }
 
+        /// <summary>
+        /// The scoreboard: under the target, the big score (and the 3-2-1) on one side and everyone's frames on
+        /// the other. An axe thrown that low clanks off it.
+        /// </summary>
+        void BuildScoreboard(Transform root, Color a, Color b, Material dark)
+        {
+            const float W = 1.5f, H = 0.54f;
+            var sb = VisualKit.Group(root, "Scoreboard", new Vector3(0, 0.36f, BoardZ + 0.03f));
+            VisualKit.Box(sb, "Panel", new Vector3(0, 0, -0.015f), new Vector3(W, H, 0.03f), dark);
+            kit.NeonFrame(sb, Vector3.zero, W, H, a, Env, 0.01f);
+            kit.NeonTube(sb, new Vector3(0.3f, -0.24f, 0.004f), new Vector3(0.3f, 0.24f, 0.004f), b, Env, 0.005f, halo: false);
+            foreach (float y in new[] { 0.115f, -0.05f })
+                kit.NeonTube(sb, new Vector3(0.27f, y, 0.004f), new Vector3(-0.72f, y, 0.004f), Palette.WithAlpha(b, 0.6f), Env, 0.003f, halo: false);
+
+            // Left (as you look at it): the score, the countdown and what's happening
+            var head = VisualKit.Text(sb, "SCORE", new Vector3(0.52f, 0.2f, 0.006f), 0.035f, Palette.Lemon, 0.4f, true);
+            head.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            UseOwnScoreboard(sb, new Vector3(0.52f, 0.04f, 0.006f), 0.16f, new Vector2(0.4f, 0.2f), new Vector3(0.52f, -0.17f, 0.006f), 0.036f, new Vector2(0.42f, 0.13f));
+
+            // Right: frames
+            float[] colX = { 0.165f, -0.06f, -0.29f, -0.54f };
+            float[] colW = { 0.2f, 0.2f, 0.2f, 0.32f };
+            float[] rowY = { 0.18f, 0.035f, -0.135f };
+            string[] heads = { "", "FRAME 1", "FRAME 2", "TOTAL" };
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 4; c++)
+                {
+                    float h = r == 0 ? 0.034f : 0.085f;
+                    var t = VisualKit.Text(sb, r == 0 ? heads[c] : "", new Vector3(colX[c], rowY[r], 0.006f), h, r == 0 ? Palette.Lemon : Palette.Cream, colW[c], true);
+                    t.transform.localRotation = Quaternion.Euler(0, 180, 0);
+                    t.rectTransform.sizeDelta = new Vector2(colW[c], r == 0 ? 0.06f : 0.14f);
+                    t.enableAutoSizing = true;
+                    t.fontSizeMax = h * 10f;
+                    t.fontSizeMin = h * 4f;
+                    cells[r, c] = t;
+                }
+            ShowBoard();
+        }
+
+        /// <summary>Fill in the frames: the thrower who's up glows yellow; frames not thrown yet show a dash.</summary>
+        void ShowBoard()
+        {
+            if (cells[1, 0] == null) return;
+            int rows = TwoUp ? 2 : 1;
+            for (int p = 0; p < 2; p++)
+            {
+                bool shown = p < rows;
+                bool up = shown && (playing || previewTwo) && p == Thrower;
+                for (int c = 0; c < 4; c++)
+                {
+                    var t = cells[p + 1, c];
+                    t.color = up ? Palette.Lemon : Palette.Cream;
+                    if (!shown) { t.text = ""; continue; }
+                    if (c == 0) { t.text = Name(p); continue; }
+                    if (c == 3) { t.text = totals[p].ToString(); continue; }
+                    int f = c - 1, turnOf = TwoUp ? f * 2 + p : f;
+                    t.text = turnOf < turn || (turnOf == turn && (playing || previewTwo || IsOver)) ? frameScore[p, f].ToString() : "–";
+                }
+            }
+        }
+
         // ---------------------------------------------------------------- poses
 
         /// <summary>The axe's rotation for a handle pointing along dir (machine space): the blade leads, the handle trails.</summary>
@@ -202,10 +292,13 @@ namespace ViR.Mini
 
         protected override void OnRoundStart()
         {
-            frame = 0; thrown = 0; settleAt = -1f; retrieveT = -1f;
-            frameScores.Clear(); frameScores.Add(0);
+            turn = 0; thrown = 0; settleAt = -1f; retrieveT = -1f; lagSince = -1f;
+            friendTurn = friendThrown = 0;
+            System.Array.Clear(frameScore, 0, frameScore.Length);
+            totals[0] = totals[1] = 0;
             RackAll();
             popupText.text = "";
+            if (TwoUp) Popup("P1 IS UP!", Palette.Mint);
         }
 
         protected override void OnRoundTick(float dt)
@@ -215,12 +308,19 @@ namespace ViR.Mini
                 // Between frames: the carriage is out fetching the axes
                 retrieveT += dt;
                 RetrieveTick(retrieveT);
-                if (retrieveT >= RetrieveDur) { retrieveT = -1f; frame++; thrown = 0; frameScores.Add(0); RackAll(); }
+                if (retrieveT >= RetrieveDur)
+                {
+                    retrieveT = -1f; turn++; thrown = 0; lagSince = -1f; RackAll();
+                    if (TwoUp) Popup($"P{Thrower + 1} IS UP!", Palette.Mint);
+                }
                 ShowScore();
+                SendState(false, turn, thrown);
                 return;
             }
-            for (int h = 0; h < 2; h++) HandTick(h, dt);
+            if (LocalTurn) for (int h = 0; h < 2; h++) HandTick(h, dt);
             foreach (var ax in axes) if (ax.state == AxeState.Flying) Fly(ax, dt);
+            CatchUp();
+            SendState(false, turn, thrown);
             // All five thrown and landed: next frame (or the end)
             if (thrown >= Axes && System.Array.TrueForAll(axes, x => x.state == AxeState.Stuck || x.state == AxeState.Floor))
             {
@@ -228,7 +328,7 @@ namespace ViR.Mini
                 if (Time.time >= settleAt)
                 {
                     settleAt = -1f;
-                    if (frame + 1 >= Frames) { GameOver(); return; }
+                    if (turn + 1 >= Turns) { ShowScore(); GameOver(); return; }
                     retrieveT = 0f;
                     RetrieveTick(0f);
                 }
@@ -325,17 +425,8 @@ namespace ViR.Mini
             bool onBoard = Mathf.Abs(at.x) < 0.75f && Mathf.Abs(at.y) < 0.85f;
             if (onBoard && ax.vel.magnitude >= StickSpeed)
             {
-                ax.state = AxeState.Stuck;
-                var stuck = AxeRot(new Vector3(Random.Range(-0.08f, 0.08f), 0.85f, -0.5f));
-                ax.head = new Vector3(ax.head.x, ax.head.y, BoardZ + 0.035f);
-                ax.t.localRotation = stuck;
-                ax.t.localPosition = ax.head - stuck * new Vector3(0, 0, Handle);
-                Play(thunk, 0.9f);
-                int pts = Points(at);
-                score += pts;
-                frameScores[frame] += pts;
-                Popup(pts == 8 ? "KILL SHOT! 8" : pts == 6 ? "BULLSEYE! 6" : pts > 0 ? $"+{pts}" : "MISS", pts >= 6 ? Palette.Lemon : pts > 0 ? Palette.Mint : Palette.Pink);
-                if (pts >= 6) Play(cheer, 0.6f);
+                Stick(ax, at, Thrower);
+                SendEvent(EvStick, Pack(at));
                 Buzz(1, 0.7f, 0.1f);
                 return;
             }
@@ -346,8 +437,77 @@ namespace ViR.Mini
             ax.vel = new Vector3(ax.vel.x * 0.2f, Mathf.Min(0f, ax.vel.y) * 0.2f, 0.3f);
         }
 
+        /// <summary>An axe in the wood at this spot on the target (yours, or one your friend threw).</summary>
+        void Stick(Axe ax, Vector2 at, int who)
+        {
+            ax.state = AxeState.Stuck;
+            var stuck = AxeRot(new Vector3(Random.Range(-0.08f, 0.08f), 0.85f, -0.5f));
+            ax.head = new Vector3(at.x, BoardY + at.y, BoardZ + 0.035f);
+            ax.t.localRotation = stuck;
+            ax.t.localPosition = ax.head - stuck * new Vector3(0, 0, Handle);
+            Play(thunk, 0.9f);
+            int pts = Points(at);
+            totals[who] += pts;
+            frameScore[who, Mathf.Min(FrameNo, Frames - 1)] += pts;
+            Tally();
+            string line = pts == 8 ? "KILL SHOT! 8" : pts == 6 ? "BULLSEYE! 6" : pts > 0 ? $"+{pts}" : "MISS";
+            if (TwoUp) line += $"\n<size=45%>{Name(who)}</size>";
+            Popup(line, pts >= 6 ? Palette.Lemon : pts > 0 ? Palette.Mint : Palette.Pink);
+            if (pts >= 6) Play(cheer, 0.6f);
+        }
+
+        /// <summary>Your score is your own total (on one headset with two players, the better one counts for the high score).</summary>
+        void Tally() => score = !TwoUp ? totals[0] : friendHere ? totals[Seat] : Mathf.Max(totals[0], totals[1]);
+
+        // Where an axe stuck, packed into one number for the link (x and y to the millimetre)
+        static float Pack(Vector2 at) => Mathf.RoundToInt((Mathf.Clamp(at.x, -1f, 1f) + 1f) * 1000f) * 2001 + Mathf.RoundToInt((Mathf.Clamp(at.y, -1f, 1f) + 1f) * 1000f);
+        static Vector2 Unpack(float v) { int n = Mathf.RoundToInt(v); return new Vector2(n / 2001 / 1000f - 1f, n % 2001 / 1000f - 1f); }
+
+        /// <summary>Your friend's throw landed on their side: the same axe shows up on yours.</summary>
+        protected override void OnFriendEvent(int seat, byte code, float value)
+        {
+            if (!playing || LocalTurn || retrieveT >= 0f || thrown >= Axes) return;
+            var ax = System.Array.Find(axes, x => x.state == AxeState.Rack);
+            if (ax == null) return;
+            thrown++;
+            lagSince = -1f;
+            Play(whoosh, 0.3f);
+            if (code == EvStick) Stick(ax, Unpack(value), Thrower);
+            else FloorAxe(ax);
+        }
+
+        protected override void OnFriendState(int seat, int theirScore, float theirTime, float[] extra)
+        {
+            totals[seat] = Mathf.Max(totals[seat], theirScore);
+            if (extra.Length >= 2) { friendTurn = Mathf.RoundToInt(extra[0]); friendThrown = Mathf.RoundToInt(extra[1]); }
+        }
+
+        /// <summary>A throw of theirs we never heard about (their side has more axes down for a while): count it as a miss.</summary>
+        void CatchUp()
+        {
+            int theirs = friendTurn > turn ? Axes : friendTurn == turn ? friendThrown : 0;
+            if (LocalTurn || !friendHere || theirs <= thrown) { lagSince = -1f; return; }
+            if (lagSince < 0f) { lagSince = Time.time; return; }
+            if (Time.time - lagSince < 2f) return;
+            lagSince = -1f;
+            var ax = System.Array.Find(axes, x => x.state == AxeState.Rack);
+            if (ax == null) return;
+            thrown++;
+            FloorAxe(ax);
+        }
+
+        /// <summary>One of your friend's axes that missed: down on the floor in front of the target.</summary>
+        void FloorAxe(Axe ax)
+        {
+            ax.head = new Vector3(Random.Range(-0.6f, 0.6f), 0.05f, BoardZ + 0.2f);
+            ax.vel = new Vector3(Random.Range(-0.3f, 0.3f), 0f, -1f);
+            Land(ax);
+            Popup(TwoUp ? $"MISS\n<size=45%>{Name(Thrower)}</size>" : "MISS", Palette.Pink);
+        }
+
         void Land(Axe ax)
         {
+            if (playing && LocalTurn && ax.state == AxeState.Flying) SendEvent(EvMiss);
             ax.state = AxeState.Floor;
             Play(clank, 0.4f);
             // flat on the floor, where it came down
@@ -459,17 +619,33 @@ namespace ViR.Mini
 
         protected override void ShowScore()
         {
-            scoreText.text = score.ToString();
+            Tally();
+            scoreText.text = totals[Thrower].ToString();
             int left = Axes - thrown;
-            string fr = retrieveT >= 0f ? "AXE RETURN…" : $"FRAME {frame + 1}/{Frames}  ·  {left} AXE{(left == 1 ? "" : "S")} LEFT";
-            infoText.text = $"{fr}\nHIGH {HighScore}";
-            frameText.text = retrieveT >= 0f ? "fetching your axes…" : $"FRAME {frame + 1}\n{left} left";
+            string who = TwoUp ? $"{Name(Thrower)} THROWING  ·  " : "";
+            string fr = retrieveT >= 0f ? "AXE RETURN…" : $"{who}FRAME {FrameNo + 1}/{Frames}\n{left} AXE{(left == 1 ? "" : "S")} LEFT";
+            infoText.text = retrieveT >= 0f ? $"{fr}\nHIGH {HighScore}" : $"{fr}  ·  HIGH {HighScore}";
+            frameText.text = retrieveT >= 0f ? "fetching the axes…" : !LocalTurn ? "your friend\nis throwing…" : $"{(TwoUp ? Name(Thrower) + ": " : "")}FRAME {FrameNo + 1}\n{left} left";
+            ShowBoard();
+        }
+
+        protected override string FinalText => TwoUp ? $"{totals[0]} – {totals[1]}" : totals[0].ToString();
+
+        protected override string OverLine(bool best)
+        {
+            if (!TwoUp) return base.OverLine(best);
+            ShowBoard();
+            return totals[0] == totals[1] ? "IT'S A TIE!" : $"<color=#FFE45C>{Name(totals[0] > totals[1] ? 0 : 1)} WINS!</color>";
         }
 
         protected override void ShowAttract()
         {
             base.ShowAttract();
             if (frameText != null) frameText.text = "";
+            turn = 0;
+            totals[0] = totals[1] = 0;
+            System.Array.Clear(frameScore, 0, frameScore.Length);
+            ShowBoard();
         }
 
         /// <summary>Editor stills: two axes in the wood (one in the bull), one in the air.</summary>
@@ -483,10 +659,15 @@ namespace ViR.Mini
             axes[1].t.SetLocalPositionAndRotation(new Vector3(0.4f, BoardY + 0.55f, BoardZ + 0.035f) - s2 * new Vector3(0, 0, Handle), s2);
             var f = AxeRot(PhiDir(-80f));
             axes[2].t.SetLocalPositionAndRotation(new Vector3(-0.1f, 1.7f, -0.7f) - f * new Vector3(0, 0, Handle), f);
-            score = 14;
+            // Two players, P2 throwing their first frame
+            previewTwo = true;
+            turn = 1;
+            frameScore[0, 0] = 17; totals[0] = 17;
+            frameScore[1, 0] = 14; totals[1] = 14;
+            ShowBoard();
             scoreText.text = "14";
-            infoText.text = "FRAME 1/2  ·  2 AXES LEFT\nHIGH 41";
-            Popup("KILL SHOT! 8", Palette.Lemon);
+            infoText.text = "P2 THROWING  ·  FRAME 1/2\n2 AXES LEFT  ·  HIGH 41";
+            Popup("KILL SHOT! 8\n<size=45%>P2</size>", Palette.Lemon);
             carriage.localPosition = Vector3.Lerp(RailHome, RailFar, 0.15f);
         }
     }

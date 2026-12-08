@@ -62,13 +62,16 @@ namespace ViR.Mini
         bool hadCtx;
 
         static ArcadeSession Session => ArcadeSession.Instance;
-        bool Versus => Session != null && Session.Connected && ctx != null && ctx.friendHere();
+        bool Versus => Session != null && Session.Connected && ctx != null && ctx.twoPlayerMode && ctx.friendHere();
 
         protected override string HowTo => "Grab a ball from the tray and shoot!  3 points in the last 10 s";
         protected override string FinalText => "0:00";
 
-        /// <summary>A START post beside each cage (seat 0: the left cage, seat 1: the right one).</summary>
-        protected override Vector3[] StartPosts => new[] { new Vector3(HalfLane + 0.14f, 0f, 0.42f), new Vector3(LaneTwoX - HalfLane - 0.14f, 0f, 0.42f) };
+        /// <summary>1 PLAYER and 2 PLAYER side by side in the middle, between the two cages.</summary>
+        protected override Vector3[] StartPosts => new[] { new Vector3(LaneTwoX * 0.5f + 0.14f, 0f, 0.45f), new Vector3(LaneTwoX * 0.5f - 0.14f, 0f, 0.45f) };
+        protected override bool UsesPlayerCount => true;
+        protected override Vector3[] SeatSpots => new[] { new Vector3(LaneX[0], 0f, SpotZ), new Vector3(LaneX[1], 0f, SpotZ) };
+        protected override bool OwnSeatCircles => true;   // the pulsing P1 / P2 circles in front of each cage
 
         TMPro.TextMeshPro clockText, periodText;
 
@@ -586,6 +589,7 @@ namespace ViR.Mini
 
         public void FriendJoined()
         {
+            if (ctx == null || !ctx.twoPlayerMode) return;   // playing 1 PLAYER: your friend doesn't join this round
             friendHere = true;
             Hook();
             EnterReady(); // either of you presses START and both rounds start together
@@ -644,7 +648,7 @@ namespace ViR.Mini
 
         void OnData(byte channel, byte[] data)
         {
-            if (channel != Channel || data.Length < 1 || ctx == null) return;
+            if (channel != Channel || data.Length < 1 || ctx == null || !ctx.twoPlayerMode) return; // 1 PLAYER: just you
             friendHere = true;
             if (data[0] == MsgRestart)
             {

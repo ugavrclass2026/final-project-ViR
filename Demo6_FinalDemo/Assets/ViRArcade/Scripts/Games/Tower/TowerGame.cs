@@ -307,6 +307,7 @@ namespace ViR.Tower
         {
             controls.Calibrate(Head());
             sim.Reset();
+            world?.HoldJumps(1.5f);   // no jump the instant it starts (a bob of your head on GO isn't a hop)
             roundEnded = false;
             music.time = 0f;
             music.Play();
@@ -476,7 +477,12 @@ namespace ViR.Tower
                 {
                     case TowerEvent.Jump: Play(jumpClip, 0.5f); break;
                     case TowerEvent.JumpedDrum: Play(clearClip, 0.6f); if (mySeat == 0) RumbleBoth(0.3f); break;
-                    case TowerEvent.Hit: Play(hitClip, 0.7f); RumbleBoth(0.8f); break;
+                    case TowerEvent.Hit:
+                        Play(hitClip, 0.7f); RumbleBoth(0.8f);
+                        // Knocked out on the life-size tower: a slow fade to black, back to the start while it's dark,
+                        // and a slow fade up again (no sudden jump across the tower, no motion sickness)
+                        if (mySeat == 0 && world != null && world.Active) ComfortVeil.Swap(kit, () => { }, 0.9f, 0.7f, 1.3f);
+                        break;
                     case TowerEvent.DrumLanded: Play(thudClip, 0.25f); break;
                     case TowerEvent.ClimbedUp: Play(climbClip, 0.5f); break;
                     case TowerEvent.Won: Play(winClip, 0.8f); break;
@@ -686,7 +692,7 @@ namespace ViR.Tower
             string line = mySeat == 0
                 ? $"<color=#FF5C8A>{new string('♥', Mathf.Max(0, sim.lives))}</color>   {clock}   SCORE {sim.score}"
                 : $"HITS {sim.hits}   {clock}   CLIMBER ON FLOOR {sim.cGirder + 1}";
-            string tip = !playing && !IsOver ? (mySeat == 0 ? "Climb to the trophy! March to walk, grip a ladder rail to climb, hop to jump" : "Grab drums off the pile and let them go at the pink ring")
+            string tip = !playing && !IsOver ? (mySeat == 0 ? "Climb to the trophy! March to walk, grip a ladder rail to climb, hop to jump. Lean and hold (or right stick) to turn round" : "Press BARREL (or a special) on the dispenser, grab it from the tray, let it go at the pink ring")
                 : playing ? fpTip : "";
             world.Hud(big, line, tip);
         }
