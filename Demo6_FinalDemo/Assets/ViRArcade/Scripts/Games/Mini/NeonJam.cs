@@ -8,8 +8,9 @@ namespace ViR.Mini
     /// <summary>
     /// NEON JAM: a rock show booth laid out like the dance stage. Pick a song, a level and your instrument on the
     /// setlist console, press START, and the console sinks into the stage while your instrument rises up in front
-    /// of the big screen. Notes fall down neon lanes to the hit line, one lane per drum pad or keyboard key, in
-    /// the same left-to-right order as the instrument in front of you.
+    /// of the big screen. Like Guitar Hero, a glowing note highway runs from your instrument off toward the
+    /// screen, one lane per drum pad or key (lined up with them): notes scroll down it toward you, and you hit
+    /// the pad or key as its note crosses the hit line at your end.
     ///  • DRUMS: four pads (HI-HAT, SNARE, TOM, CRASH), tilted toward you. Strike the pad as its note hits the line.
     ///  • KEYS: four big glowing keys. Press the key as its note hits the line.
     /// Every song is an original rock track with its own guitar and bass (no drums or keys in it: that's you).
@@ -61,13 +62,13 @@ namespace ViR.Mini
         protected override byte Channel => 11;
         protected override bool TeamGame => true;
         protected override float Duration => Song.Length;
-        protected override string HowTo => Part == 0 ? "DRUMS: hit the pad as its note reaches the line" : "KEYS: press the key as its note reaches the line";
+        protected override string HowTo => Part == 0 ? "DRUMS: hit the pad as its note crosses the line" : "KEYS: press the key as its note crosses the line";
         protected override string[] HowToSteps => new[]
         {
             "On the console: pick a SONG, a LEVEL and DRUMS or KEYS, then START.",
-            "Notes fall down the lanes on the big screen toward the white line.",
-            "The pads / keys in front of you are in the same order as the lanes.",
-            "Hit the matching pad or key just as its note crosses the line.",
+            "Notes scroll down the glowing highway toward you, one lane per pad or key.",
+            "Hit the pad or key in that lane as its note crosses the hit line.",
+            "The colours match: the pink lane is the pink pad.",
             "Wrong pad = wrong sound! Streaks multiply your score (x2, x3, x4).",
         };
         protected override Vector3[] StartPosts => new[] { new Vector3(-1.15f, 0f, 0.6f), new Vector3(1.15f, 0f, 0.6f) };
@@ -85,6 +86,9 @@ namespace ViR.Mini
         // instruments
         Transform drumsRoot, keyRoot;
         readonly Transform[] drumPads = new Transform[4], keys = new Transform[4];
+        /// <summary>Editor previews: the middle of the drum pads / the keys, in world space.</summary>
+        public Vector3 DrumsCentre => (drumPads[0].position + drumPads[1].position + drumPads[2].position + drumPads[3].position) * 0.25f;
+        public Vector3 KeysCentre => (keys[0].position + keys[1].position + keys[2].position + keys[3].position) * 0.25f;
         readonly float[] padFlash = new float[4], keyFlash = new float[4], padCool = new float[4], keyCool = new float[4];
         readonly Transform[] sticks = new Transform[2], fingers = new Transform[2];
         readonly Vector3[] tipPrev = new Vector3[2];
@@ -512,6 +516,7 @@ namespace ViR.Mini
                 drumsRoot.localPosition = new Vector3(1.05f, drumsRoot.localPosition.y, -0.6f);
                 keyRoot.localScale = Vector3.one; drumsRoot.localScale = Vector3.one * 0.7f;
             }
+            ResetBoards();
         }
 
         /// <summary>The stage lift: whatever's wanted rises out of the stage floor, the rest sinks into it.</summary>
@@ -855,29 +860,139 @@ namespace ViR.Mini
 
         // ---------------------------------------------------------------- the screen
 
+        // The note highway: the notes come OUT of the bottom of the big screen as coloured disks (squares for the
+        // keys) and slide down a low, gently sloping board to your instrument, one lane per pad / key, each lane
+        // ending ON its pad / key. A note arrives right over its pad on the beat: that's when you hit it. Built in
+        // the instrument's own space (so it rises and sinks with it) and rebuilt when the instruments move.
+        class Highway3D
+        {
+            public Transform group;
+            public Vector3[] near = new Vector3[4], far = new Vector3[4];   // near = just over the pad / key; far = at the screen
+            public Quaternion rot;
+            public float uStop;
+            public Material[] glow;
+            public readonly List<Transform> gems = new List<Transform>();
+            public readonly List<Transform> frets = new List<Transform>();
+        }
+        readonly Highway3D[] boards = new Highway3D[2];
+        const int GemsPerBoard = 28, Frets = 10;
+        const float PadClear = 0.12f;
+
+        void BuildBoard(int part, Transform inst, float gap, Color[] cols, Material[] gemMats, Transform[] pads)
+        {
+            var hw = new Highway3D { group = VisualKit.Group(inst, "Highway") };
+            boards[part] = hw;
+            var g0 = hw.group;
+            // Where the screen's bottom edge is, in the instrument's space (with the instrument up at its playing height)
+            float sc = Mathf.Max(0.01f, inst.localScale.x);
+            Vector3 sp = screen.localPosition;
+            float farY = (sp.y - ScrH * 0.5f + 0.03f) / sc, farZ = (sp.z + 0.06f - inst.localPosition.z) / sc;
+            Vector3 nearC = Vector3.zero, farC = Vector3.zero;
+            for (int i = 0; i < 4; i++)
+            {
+                var t = pads[i];
+                hw.near[i] = inst.InverseTransformPoint(t.position + t.up * 0.035f * inst.lossyScale.y);
+                hw.far[i] = new Vector3(hw.near[i].x, farY, farZ);
+                nearC += hw.near[i] * 0.25f; farC += hw.far[i] * 0.25f;
+            }
+            hw.rot = Quaternion.LookRotation(farC - nearC, Vector3.up);
+            Vector3 up = hw.rot * Vector3.up;
+            float laneLen = (farC - nearC).magnitude;
+            hw.uStop = Mathf.Clamp01(PadClear / laneLen);
+            Vector3 stopC = Vector3.Lerp(nearC, farC, hw.uStop);
+            // No board, lanes or frets: only the notes themselves come down, each with a glow so it stands out
+            hw.glow = new Material[4];
+            for (int i = 0; i < 4; i++) hw.glow[i] = kit.Additive(cols[i], VisualKit.GlowShape.SoftCircle, Env, 0.9f);
+            // the notes: plain coloured disks for the drums, square tiles for the keys
+            for (int g = 0; g < GemsPerBoard; g++)
+            {
+                var gem = VisualKit.Group(g0, "Gem");
+                gem.localRotation = hw.rot;
+                if (part == 0) VisualKit.Primitive(PrimitiveType.Cylinder, gem, "Body", Vector3.zero, new Vector3(gap * 0.6f, 0.02f, gap * 0.6f), gemMats[0]);
+                else VisualKit.Box(gem, "Body", Vector3.zero, new Vector3(gap * 0.6f, 0.035f, gap * 0.6f), gemMats[0]);
+                kit.Halo(gem, Vector3.zero, gap * 1.5f, cols[0], Env, 0.9f);   // a soft glow behind it (recoloured per note)
+                gem.gameObject.SetActive(false);
+                hw.gems.Add(gem);
+            }
+        }
+
+        /// <summary>The instruments moved (solo / with a friend / drums or keys): rebuild the highways next frame.</summary>
+        void ResetBoards()
+        {
+            for (int p = 0; p < 2; p++)
+            {
+                if (boards[p]?.group != null) VisualKit.DestroySafe(boards[p].group.gameObject);
+                boards[p] = null;
+            }
+        }
+
+        /// <summary>The old falling notes on the big screen are off: the highway in front of you has them now.</summary>
+        void HideScreenLanes()
+        {
+            foreach (Transform t in screen)
+            {
+                string n = t.name;
+                if (n == "HighwayBack" || n == "Lane" || n == "LaneEdge" || n == "Target" || n == "HitLine") t.gameObject.SetActive(false);
+                var tm = t.GetComponent<TextMeshPro>();
+                if (tm != null && (System.Array.IndexOf(DrumNames, tm.text) >= 0 || System.Array.IndexOf(KeyNames, tm.text) >= 0)) t.gameObject.SetActive(false);
+            }
+        }
+
         void PoseNotes(float now)
         {
+            if ((boards[0] == null || boards[1] == null) && drumsRoot != null && screen != null)
+            {
+                BuildBoard(0, drumsRoot, 0.25f, DrumCols, drumGemMat, drumPads);
+                BuildBoard(1, keyRoot, 0.245f, KeyCols, keyGemMat, keys);
+                HideScreenLanes();
+            }
             int[] used = { 0, 0 };
             foreach (var n in notes)
             {
                 float ahead = n.time - now;
                 if (ahead > Travel) break;
                 if (n.done || ahead < -Window) continue;
-                var pool = gemPool[n.part];
-                if (used[n.part] >= pool.Count) continue;
-                var g = pool[used[n.part]++];
-                float cx = n.part == 0 ? DrumX : KeyX;
-                float x = cx + (n.lane - 1.5f) * LaneW;
-                float y = HitY + Mathf.Max(ahead, -0.06f) / Travel * (TopY - HitY);
-                g.localPosition = new Vector3(x, y, -0.012f);
-                var mr = g.GetComponent<MeshRenderer>();
+                var hw = boards[n.part];
+                if (used[n.part] >= hw.gems.Count) continue;
+                var g = hw.gems[used[n.part]++];
+                // down the lane toward you: the far end when it appears, right over its pad / key on the beat
+                float u = Mathf.Max(ahead, -0.06f) / Travel;
+                g.localPosition = Vector3.LerpUnclamped(hw.near[n.lane], hw.far[n.lane], u) + hw.rot * Vector3.up * 0.012f;
+                // grows as it comes out of the screen; shrinks away if you miss it
+                g.localScale = Vector3.one * (u < 0f ? Mathf.Max(0.2f, 1f + u * 8f) : Mathf.Lerp(1f, 0.35f, Mathf.InverseLerp(0.85f, 1f, u)));
+                var mr = g.GetChild(0).GetComponent<MeshRenderer>();
                 var m = n.part == 0 ? drumGemMat[n.lane] : keyGemMat[n.lane];
                 if (mr.sharedMaterial != m) mr.sharedMaterial = m;
+                if (g.childCount > 1)
+                {
+                    var gr = g.GetChild(1).GetComponent<MeshRenderer>();
+                    if (gr != null && gr.sharedMaterial != hw.glow[n.lane]) gr.sharedMaterial = hw.glow[n.lane];
+                }
                 if (!g.gameObject.activeSelf) g.gameObject.SetActive(true);
             }
             for (int p = 0; p < 2; p++)
-                for (int i = used[p]; i < gemPool[p].Count; i++)
-                    if (gemPool[p][i].gameObject.activeSelf) gemPool[p][i].gameObject.SetActive(false);
+            {
+                var hw = boards[p];
+                if (hw == null) continue;
+                for (int i = used[p]; i < hw.gems.Count; i++)
+                    if (hw.gems[i].gameObject.activeSelf) hw.gems[i].gameObject.SetActive(false);
+                foreach (var gm in gemPool[p]) if (gm.gameObject.activeSelf) gm.gameObject.SetActive(false);
+                // fret bars every beat, scrolling with the song (still between songs)
+                float beat = Song.Beat;
+                float first = Mathf.Ceil(now / beat) * beat;
+                for (int k = 0; k < hw.frets.Count; k++)
+                {
+                    float ahead = first + k * beat - now;
+                    float fu = ahead / Travel;
+                    bool on = now > 0f && fu <= 1f && fu >= hw.uStop;   // only on the board (not over the pads)
+                    if (hw.frets[k].gameObject.activeSelf != on) hw.frets[k].gameObject.SetActive(on);
+                    if (on)
+                    {
+                        Vector3 nc = (hw.near[0] + hw.near[1] + hw.near[2] + hw.near[3]) * 0.25f, fc = (hw.far[0] + hw.far[1] + hw.far[2] + hw.far[3]) * 0.25f;
+                        hw.frets[k].localPosition = Vector3.Lerp(nc, fc, fu) + hw.rot * Vector3.up * 0.003f;
+                    }
+                }
+            }
             float frac = Mathf.Clamp01(now / Song.Length);
             float full = ScrW - 0.1f;
             progressBar.localScale = new Vector3(Mathf.Max(0.001f, full * frac), 0.014f, 0.004f);

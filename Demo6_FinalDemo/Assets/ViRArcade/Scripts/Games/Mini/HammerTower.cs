@@ -4,10 +4,13 @@ using UnityEngine;
 namespace ViR.Mini
 {
     /// <summary>
-    /// HAMMER TOWER: a fairground high striker. Grab the big mallet off its rack (grip), swing it down hard on the
-    /// red pad, and the puck shoots up the tower: how high depends on how fast the mallet head was going when it
-    /// hit. Ring the bell at the top for a bonus. Three swings each; with a friend you take turns (your swings come
-    /// over the link and fire the puck on both sides) and the best total of three wins.
+    /// HAMMER TOWER: a fairground high striker with a twist. Grab the big mallet anywhere on its handle (grip),
+    /// swing it down on the red pad, and the puck shoots up the tower: how high depends on how fast the mallet
+    /// head was going when it hit. The goal isn't to hit as hard as you can: each swing a glowing TARGET sits at a
+    /// different height, and you score by how close the puck's peak gets to it (a bullseye scores a bonus; the
+    /// bell only rings if the target's at the top). Three swings each; with a friend you take turns (your swings
+    /// come over the link and fire the puck on both sides) and the best total wins. The mallet goes back in its
+    /// rack after the game.
     /// </summary>
     public class HammerTower : VersusGame
     {
@@ -15,11 +18,17 @@ namespace ViR.Mini
         const float Handle = 0.72f, FullSpeed = 9f, MinSpeed = 1.5f, PuckGravity = 9f;
         const byte EvSwing = 1;
         static readonly Vector3 RackSpot = new Vector3(-0.6f, 0f, 0.35f);
-        static readonly string[] Ranks = { "WIMPY", "NOT BAD", "STRONG", "MIGHTY", "HERO!" };
 
         protected override byte Channel => 10;
         protected override float Duration => 0f;
-        protected override string HowTo => "Grab the mallet and SMASH the pad!\nRing the bell. Three swings each.";
+        protected override string HowTo => "Grab the mallet and hit the pad just hard enough\nto send the puck to the TARGET. Three swings each.";
+        /// <summary>Where the target sits for each swing (a fraction of the tower), the same for both players.</summary>
+        static readonly float[] Targets = { 0.5f, 0.8f, 0.35f, 1f, 0.65f, 0.25f };
+        const float Bullseye = 0.04f, ScoreRange = 0.35f;
+        Transform target;
+        TextMeshPro targetText;
+        float targetY = -1f;
+        float gripAt = 0.08f;   // how far up the handle your hand is (metres from the end)
         protected override Vector3[] StartPosts => new[] { new Vector3(0.85f, 0f, 0.5f), new Vector3(-1.05f, 0f, 0.5f) };
         protected override string StartLabel(int seat) => seat == 0 ? "P1 START" : "P2 START";
 
@@ -78,7 +87,7 @@ namespace ViR.Mini
                 bandOn[i] = kit.Neon(Color.Lerp(Palette.Mint, Palette.Pink, i / 9f), Env, 1.6f);
                 if (i % 2 == 1)
                 {
-                    var lbl = VisualKit.Text(root, Ranks[Mathf.Min(4, i / 2)], new Vector3(0.18f, y0 + h * 0.5f, TowerZ - 0.015f), 0.035f, Palette.Deep, 0.2f, true);
+                    var lbl = VisualKit.Text(root, $"{(i + 1) * 10}%", new Vector3(0.18f, y0 + h * 0.5f, TowerZ - 0.015f), 0.035f, Palette.Deep, 0.2f, true);
                     lbl.transform.localRotation = Quaternion.Euler(0, 180, 0);
                     lbl.alignment = TextAlignmentOptions.Right;
                 }
@@ -102,6 +111,18 @@ namespace ViR.Mini
             rankText = VisualKit.Text(sign, "", new Vector3(0, 0, -0.005f), 0.09f, Palette.White, 0.58f, true, Palette.Pink);
             turnText = VisualKit.Text(root, "", new Vector3(0, 0.25f, PadZ + 0.32f), 0.05f, Palette.Lemon, 1f, true, Palette.Deep);
             turnText.transform.localRotation = Quaternion.Euler(70, 180, 0);
+
+            // The target: a bright bar across the tower with arrows each side, moving between swings
+            target = VisualKit.Group(root, "Target", new Vector3(0, TowerBottom, TowerZ + 0.01f));
+            var tcol = Palette.Mint;
+            VisualKit.Box(target, "Bar", Vector3.zero, new Vector3(0.62f, 0.05f, 0.02f), kit.Neon(tcol, Env, 2.2f));
+            foreach (float sx in new[] { -1f, 1f })
+                VisualKit.Box(target, "Arrow", new Vector3(sx * 0.39f, 0, 0), new Vector3(0.07f, 0.07f, 0.02f), kit.Neon(tcol, Env, 2.2f), Quaternion.Euler(0, 0, 45));
+            kit.Halo(target, Vector3.zero, 1.4f, tcol, Env, 0.7f);
+            target.gameObject.AddComponent<Pulse>().amount = 0.06f;
+            targetText = VisualKit.Text(target, "TARGET", new Vector3(-0.45f, 0.0f, 0.01f), 0.05f, tcol, 0.4f, true, Palette.Deep);
+            targetText.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            targetText.alignment = TextAlignmentOptions.Left;
 
             // The mallet, standing in its rack
             VisualKit.Box(root, "Rack", RackSpot + new Vector3(0, 0.3f, 0), new Vector3(0.18f, 0.6f, 0.18f), dark);
@@ -131,6 +152,25 @@ namespace ViR.Mini
             puckY = TowerBottom; puckV = 0f; puckPeak = 0f;
             puck.localPosition = new Vector3(0, puckY, TowerZ + 0.03f);
             LightBands(0f);
+            targetY = -1f;
+        }
+
+        float TargetFrac => Targets[Mathf.Min(swing, Swings - 1) % Targets.Length];
+        float PuckHeight(float frac) => TowerBottom + frac * (TowerTop - 0.05f - TowerBottom);
+
+        /// <summary>Slides the target to this swing's height (and parks it at the bottom between games).</summary>
+        void MoveTarget(float dt)
+        {
+            if (target == null) return;
+            bool show = playing && swing < Swings;
+            if (target.gameObject.activeSelf != show) target.gameObject.SetActive(show);
+            if (!show) return;
+            float want = PuckHeight(TargetFrac);
+            // Wait for the puck to come back down before moving it on, so you can see how close you got
+            if (puckV != 0f || puckY > TowerBottom + 0.01f) want = targetY < 0f ? want : targetY;
+            targetY = targetY < 0f ? want : Mathf.MoveTowards(targetY, want, dt * 2.5f);
+            target.localPosition = new Vector3(0, targetY, TowerZ + 0.01f);
+            targetText.text = TargetFrac >= 0.99f ? "RING\nTHE BELL" : "TARGET";
         }
 
         // ---------------------------------------------------------------- round
@@ -149,21 +189,23 @@ namespace ViR.Mini
             swingCool -= dt;
             HoldMallet(dt);
             if (swing >= Swings && swingCool <= 0f && puckV == 0f && puckY <= TowerBottom + 0.001f) { GameOver(); return; }
-            turnText.text = swing >= Swings ? "" : MyTurn ? (swingCool > 0f ? "" : $"SWING {mySwings + 1} OF 3: SMASH IT!") : "YOUR FRIEND'S SWING…";
+            MoveTarget(dt);
+            turnText.text = swing >= Swings ? "" : MyTurn ? (swingCool > 0f ? "" : $"SWING {mySwings + 1} OF 3: HIT THE TARGET!") : "YOUR FRIEND'S SWING…";
             score = totals[Seat];
             SendState();
         }
 
         void HoldMallet(float dt)
         {
-            // Pick it up: grip near the handle's grip end
+            // Pick it up: grip anywhere along the handle, and it stays in your hand right where you took it
             if (holdHand < 0)
             {
                 for (int h = 1; h >= 0; h--)
                 {
                     if (!Gripping(h) || !PalmLocal(h, out var p)) continue;
-                    Vector3 grip = mallet.localPosition + mallet.localRotation * new Vector3(0, 0, 0.08f);
-                    if ((p - grip).magnitude < 0.2f) { holdHand = h; hadHead = false; Play(grabClip, 0.4f); break; }
+                    Vector3 end = mallet.localPosition, axis = mallet.localRotation * Vector3.forward;
+                    float along = Mathf.Clamp(Vector3.Dot(p - end, axis), 0.04f, Handle - 0.12f);
+                    if ((p - (end + axis * along)).magnitude < 0.15f) { holdHand = h; gripAt = along; hadHead = false; Play(grabClip, 0.4f); break; }
                 }
                 if (holdHand < 0) { RestMallet(false); return; }
             }
@@ -174,7 +216,7 @@ namespace ViR.Mini
             else dir = transform.InverseTransformDirection(s.knuckleAxis.sqrMagnitude > 0.01f ? s.knuckleAxis : s.fingerAxis);
             dir.Normalize();
             Vector3 palm = Local(s.palm);
-            Vector3 head = palm + dir * (Handle - 0.08f);
+            Vector3 head = palm + dir * (Handle - gripAt);
             if (hadHead && dt > 0f) headVel = Vector3.Lerp(headVel, (head - headPrev) / dt, 0.6f);
             hadHead = true;
             headPrev = head;
@@ -187,7 +229,7 @@ namespace ViR.Mini
                 if (headVel.y < -MinSpeed && swingCool <= 0f) Strike(-headVel.y);
                 head.y = PadTop + 0.07f;
             }
-            mallet.localPosition = palm - dir * 0.08f;
+            mallet.localPosition = palm - dir * gripAt;
             mallet.localRotation = Quaternion.LookRotation(head - mallet.localPosition, Vector3.up);
         }
 
@@ -197,7 +239,9 @@ namespace ViR.Mini
             Play(thwack, 0.9f);
             Buzz(holdHand < 0 ? 1 : holdHand, 1f, 0.15f);
             if (!MyTurn) { turnText.text = "WAIT YOUR TURN!"; return; }
-            float strength = Mathf.Clamp01((speed - MinSpeed) / (FullSpeed - MinSpeed));
+            // Choking up on the handle makes a slower head: scale so a grip anywhere can still reach the top
+            float reach = (Handle - gripAt) / (Handle - 0.08f);
+            float strength = Mathf.Clamp01((speed / Mathf.Max(0.4f, reach) - MinSpeed) / (FullSpeed - MinSpeed));
             strength = Mathf.Clamp01(strength * 1.04f);
             Fire(Seat, strength);
             SendEvent(EvSwing, strength);
@@ -209,13 +253,16 @@ namespace ViR.Mini
             float h = strength * (TowerTop - TowerBottom);
             puckPeak = TowerBottom + h;
             puckV = Mathf.Sqrt(2f * PuckGravity * Mathf.Max(0.01f, h));
-            int pts = Mathf.RoundToInt(strength * 1000f) + (strength >= 0.98f ? 250 : 0);
+            // Score by how close the peak gets to the target (the bell counts as the top)
+            float goal = TargetFrac, peak = Mathf.Min(1f, strength / 0.98f), err = Mathf.Abs(peak - goal);
+            bool bull = err <= Bullseye;
+            int pts = Mathf.RoundToInt(1000f * Mathf.Clamp01(1f - Mathf.Max(0f, err - Bullseye) / ScoreRange)) + (bull ? 250 : 0);
             totals[who] += pts;
             swing++;
             swingCool = Mathf.Max(swingCool, 1.6f);
             rankShow = 3f;
-            int rank = Mathf.Min(4, Mathf.FloorToInt(strength * 5f));
-            rankText.text = (strength >= 0.98f ? "<color=#FFE45C>DING! HERO!</color>" : Ranks[rank]) + $"\n<size=60%>+{pts}</size>";
+            string verdict = bull ? "<color=#FFE45C>BULLSEYE!</color>" : err < 0.1f ? "SO CLOSE!" : peak > goal ? "TOO STRONG!" : "TOO SOFT!";
+            rankText.text = verdict + $"\n<size=60%>+{pts}</size>";
             Play(whoosh, 0.5f);
         }
 
@@ -257,7 +304,9 @@ namespace ViR.Mini
                 bell.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(bellRing * 40f) * 12f * bellRing);
             }
             if (rankShow > 0f) { rankShow -= dt; if (rankShow <= 0f && rankText != null) rankText.text = ""; }
-            if (ctx == null) { holdHand = -1; RestMallet(false); }
+            // Not playing (no one at it, or the game's over): the mallet goes back in its rack
+            if (ctx == null || !playing) { holdHand = -1; RestMallet(false); }
+            if (!playing && Application.isPlaying) MoveTarget(dt);
         }
 
         protected override void OnRoundStop()
@@ -290,7 +339,9 @@ namespace ViR.Mini
             puck.localPosition = new Vector3(0, puckY, TowerZ + 0.03f);
             LightBands(puckY);
             rankText.text = "MIGHTY\n<size=60%>+812</size>";
-            turnText.text = "SWING 2 OF 3: SMASH IT!";
+            turnText.text = "SWING 2 OF 3: HIT THE TARGET!";
+            target.gameObject.SetActive(true);
+            target.localPosition = new Vector3(0, PuckHeight(0.8f), TowerZ + 0.01f);
             scoreText.text = "1,447";
             infoText.text = "SWING 2 OF 3   ·   HIGH 2,630";
         }

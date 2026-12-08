@@ -65,7 +65,7 @@ namespace ViR
             var t = Local.tracking;
             t.headset = cam.transform;
             t.floorOrigin = origin;
-            t.hideLocalHead = true;
+            t.hideLocalHead = false;   // your whole body is on its own layer your eyes skip; the spectator view and mirrors still see your head
             t.calibrateOnStart = true;
             Local.Import(PlayerPrefs.GetString(SaveKey, ""));
             Local.SetLayer(OwnBodyLayer);

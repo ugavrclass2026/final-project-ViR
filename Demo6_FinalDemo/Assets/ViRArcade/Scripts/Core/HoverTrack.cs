@@ -18,7 +18,7 @@ namespace ViR
     {
         /// <summary>Loop radius for the current arcade (grows with the number of games: about 5 m of track per game).</summary>
         public static float Radius { get; private set; } = 4.6f;
-        public static float RadiusFor(int games) => Mathf.Max(4.6f, games * 6.5f / (2f * Mathf.PI));
+        public static float RadiusFor(int games) => ArcadeLayout.Pods ? ArcadeLayout.HallRadius - EnvironmentBuilders.HallExtra : Mathf.Max(4.6f, games * 6.5f / (2f * Mathf.PI));
         /// <summary>How close to a play spot counts as "at this game" (m).</summary>
         public const float BayReach = 1.5f;
 
@@ -54,6 +54,7 @@ namespace ViR
         public static Vector3 CenterFor(IReadOnlyList<MachineConfig> configs)
         {
             Radius = RadiusFor(configs.Count);
+            if (ArcadeLayout.Pods) return ArcadeLayout.HallCenter;
             return new Vector3(0, 0, -(Radius - ArcadeManager.StandDistance(configs[0])));
         }
 
@@ -75,7 +76,7 @@ namespace ViR
         {
             var c = CenterFor(configs);
             var poses = new Pose[configs.Count];
-            for (int i = 0; i < poses.Length; i++) poses[i] = MachinePose(i, poses.Length, c);
+            for (int i = 0; i < poses.Length; i++) poses[i] = ArcadeLayout.Pods ? ArcadeLayout.MachinePose(configs[i].id, i) : MachinePose(i, poses.Length, c);
             return poses;
         }
 
@@ -102,8 +103,9 @@ namespace ViR
             spots = Spots(configs);
             const EnvironmentId E = EnvironmentId.Arcade;
 
-            // Monorail loop: two neon rails and chasing light pulses
+            // Monorail loop: two neon rails and chasing light pulses (the RING layout only: the pods are walked)
             var rail = VisualKit.Group(arcadeRoot, "HoverTrack", Center);
+            rail.gameObject.SetActive(!ArcadeLayout.Pods);
             kit.Ring(rail, "RailInner", new Vector3(0, 0.05f, 0), Radius - 0.45f, Palette.Cyan, E, 0.02f);
             kit.Ring(rail, "RailOuter", new Vector3(0, 0.05f, 0), Radius + 0.45f, Palette.Pink, E, 0.02f);
             kit.Ring(rail, "RailGlow", new Vector3(0, 0.01f, 0), Radius, Palette.Purple, E, 0.06f);

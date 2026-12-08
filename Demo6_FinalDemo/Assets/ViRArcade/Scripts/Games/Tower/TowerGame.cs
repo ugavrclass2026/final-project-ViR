@@ -191,7 +191,7 @@ namespace ViR.Tower
 
             sim.Reset();
             Render(0f);
-            if (Application.isPlaying) world = new TowerWorld(kit, sim, push => Throw(push));
+            if (Application.isPlaying) world = new TowerWorld(kit, sim, (push, kind) => Throw(push, kind));
         }
 
         /// <summary>The boss's corner: a crate of drums to grab, and a funnel that launches one up the tube to the top.</summary>
@@ -441,10 +441,12 @@ namespace ViR.Tower
             Throw(riserPush);
         }
 
-        void Throw(float push)
+        void Throw(float push) => Throw(push, nextKind);
+
+        void Throw(float push, int kind)
         {
-            if (authority) { if (sim.Spawn(push, nextKind)) Thrown(); }
-            else { Send(new[] { MsgThrow, (byte)Mathf.RoundToInt(push * 255f), (byte)nextKind }); Thrown(); }
+            if (authority) { if (sim.Spawn(push, kind)) Thrown(); }
+            else { Send(new[] { MsgThrow, (byte)Mathf.RoundToInt(push * 255f), (byte)kind }); Thrown(); }
         }
 
         float Progress => Duration > 0f ? Mathf.Clamp01(1f - timeLeft / Duration) : 0f;
@@ -610,6 +612,16 @@ namespace ViR.Tower
         // ---------------------------------------------------------------- first person
 
         bool leaving;
+
+        /// <summary>Editor previews: stand on the life-size tower as the boss (camera = Camera.main, needs a parent rig).</summary>
+        public void PreviewBossWorld()
+        {
+            world ??= new TowerWorld(kit, sim, (push, kind) => { });
+            world.Enter(1, "", "");
+            world.PreviewBoss();
+            var em = FindAnyObjectByType<EnvironmentManager>();
+            if (em != null) em.SetChannel(EnvironmentId.TowerWorld, 0f);
+        }
 
         /// <summary>Onto the life-size tower. Comfortably: your view dims to black, the arcade goes and the tower
         /// is put round you while it's dark, then it gently lights back up (nothing slides past your eyes).</summary>

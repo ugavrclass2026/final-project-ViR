@@ -175,11 +175,30 @@ namespace ViR.Mini
             rb.mass = 0.06f;
             rb.linearDamping = 0.05f;
             rb.angularDamping = 0.3f;
-            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.interpolation = RigidbodyInterpolation.None;
             rb.collisionDetectionMode = ghost ? CollisionDetectionMode.ContinuousSpeculative : CollisionDetectionMode.ContinuousDynamic;
             rb.maxDepenetrationVelocity = 0.4f;
             rb.isKinematic = true;
             return new Ring { rb = rb, t = go.transform };
+        }
+
+        /// <summary>
+        /// Held, on the peg or rolling home: kinematic and NOT interpolated. (An interpolated body keeps drawing
+        /// at its last physics pose, so a ring moved by hand while interpolated showed where it was built, inside
+        /// the counter: the "missing rings" on a first game.)
+        /// </summary>
+        static void Freeze(Ring r)
+        {
+            r.rb.interpolation = RigidbodyInterpolation.None;
+            r.rb.isKinematic = true;
+        }
+
+        static void Free(Ring r)
+        {
+            r.rb.position = r.t.position;
+            r.rb.rotation = r.t.rotation;
+            r.rb.isKinematic = false;
+            r.rb.interpolation = RigidbodyInterpolation.Interpolate;
         }
 
         void ResetRings()
@@ -189,7 +208,7 @@ namespace ViR.Mini
                 {
                     var r = rings[p][i];
                     r.held = -1; r.ringedOn = -1; r.thrown = false; r.gone = false; r.parked = false; r.restFor = 0f; r.outFor = 0f; r.path = null;
-                    r.rb.isKinematic = true;
+                    Freeze(r);
                     // Stacked on the peg, ten high
                     r.t.SetLocalPositionAndRotation(PegSpot(p, i), Quaternion.Euler(Mathf.Sin(i) * 4f, i * 37f, 0));
                     r.t.gameObject.SetActive(p == Me || Versus);
@@ -245,7 +264,7 @@ namespace ViR.Mini
                 if (best != null)
                 {
                     best.held = h;
-                    best.rb.isKinematic = true;
+                    Freeze(best);
                     if (best.ringedOn >= 0) best.ringedOn = -1;
                     holding = best;
                 }
@@ -275,7 +294,7 @@ namespace ViR.Mini
             r.held = -1;
             r.thrown = true;
             r.restFor = 0f;
-            r.rb.isKinematic = false;
+            Free(r);
             r.rb.linearVelocity = transform.TransformDirection(localVel);
             r.rb.angularVelocity = r.t.up * 9f + Random.insideUnitSphere * 0.5f;
             if (localVel.magnitude > 1f) Play(whoosh, 0.4f);
@@ -361,7 +380,7 @@ namespace ViR.Mini
 
         void StartPath(Ring r, List<Vector3> path, float delay, bool park)
         {
-            r.rb.isKinematic = true;
+            Freeze(r);
             r.path = path;
             r.leg = 0;
             r.legT = 0f;
@@ -430,7 +449,7 @@ namespace ViR.Mini
                     path.AddRange(home);
                     r.ringedOn = -1;
                     r.parked = false;
-                    r.rb.isKinematic = true;
+                    Freeze(r);
                     StartPath(r, path, 0.25f + n * 0.4f, park: false);
                     n++;
                 }
@@ -476,7 +495,7 @@ namespace ViR.Mini
                 var p = new Vector3(extra[i * 7], extra[i * 7 + 1], extra[i * 7 + 2]);
                 var q = new Quaternion(extra[i * 7 + 3], extra[i * 7 + 4], extra[i * 7 + 5], extra[i * 7 + 6]);
                 if (!r.t.gameObject.activeSelf) r.t.gameObject.SetActive(true);
-                r.rb.isKinematic = true;
+                Freeze(r);
                 // Solid ghosts: moved kinematically, so they shove your rings around
                 r.rb.MovePosition(transform.TransformPoint(p));
                 r.rb.MoveRotation(transform.rotation * q.normalized);
@@ -490,7 +509,7 @@ namespace ViR.Mini
 
         protected override void OnRoundStop()
         {
-            foreach (var r in rings[Me]) { if (r.held >= 0) { r.held = -1; r.thrown = true; r.rb.isKinematic = false; } }
+            foreach (var r in rings[Me]) { if (r.held >= 0) { r.held = -1; r.thrown = true; Free(r); } }
         }
 
         protected override void ShowScore()

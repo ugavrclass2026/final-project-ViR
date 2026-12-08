@@ -31,6 +31,7 @@ namespace ViR.Mini
             public Transform t;
             public AxeState state;
             public int hand = -1, slot;
+            public float gripAt = 0.06f;       // where on the handle you're holding it (metres from the end)
             public Vector3 head, vel;          // the head's centre (machine space) and velocity, while flying
             public float phi0, phiEnd, flightT, flightDur;
             public Vector3 from; public Quaternion fromRot;   // for the return animation
@@ -40,7 +41,7 @@ namespace ViR.Mini
         protected override string HowTo => "Grab an axe from the rack, throw it overhand!\nBullseye 6 · KILL SHOT 8";
         protected override string[] HowToSteps => new[]
         {
-            "Grab an axe from the rack at your right (grip the handle).",
+            "Grab an axe from the rack at your right (grip it anywhere on the handle).",
             "Bring it back over your shoulder, then throw overhand: let go as your arm comes forward.",
             "Throw it firmly! A soft toss bounces off the wood.",
             "Rings score 1-4, the red bullseye 6, the small blue KILL SHOT dots 8.",
@@ -246,14 +247,17 @@ namespace ViR.Mini
             bool grip = s.GrabStrength > 0.6f;
             if (held == null && grip && !gripWas[h])
             {
-                Axe best = null; float bd = 0.18f;
+                // Anywhere along the handle: it stays in your hand exactly where you took hold of it
+                Axe best = null; float bd = 0.14f, bestAt = 0.06f;
                 foreach (var ax in axes)
                 {
                     if (ax.state != AxeState.Rack) continue;
-                    float d = (GripOf(ax) - p).magnitude;
-                    if (d < bd) { bd = d; best = ax; }
+                    Vector3 axis = ax.t.localRotation * Vector3.forward;
+                    float along = Mathf.Clamp(Vector3.Dot(p - ax.t.localPosition, axis), 0.03f, Handle - 0.07f);
+                    float d = (ax.t.localPosition + axis * along - p).magnitude;
+                    if (d < bd) { bd = d; best = ax; bestAt = along; }
                 }
-                if (best != null) { best.state = AxeState.Held; best.hand = h; held = best; Buzz(h, 0.4f, 0.05f); }
+                if (best != null) { best.state = AxeState.Held; best.hand = h; best.gripAt = bestAt; held = best; Buzz(h, 0.4f, 0.05f); }
             }
             gripWas[h] = grip;
             if (held == null) return;
@@ -270,7 +274,7 @@ namespace ViR.Mini
             else dir = transform.InverseTransformDirection(s.knuckleAxis.sqrMagnitude > 0.01f ? s.knuckleAxis : s.fingerAxis);
             var rot = AxeRot(dir);
             held.t.localRotation = rot;
-            held.t.localPosition = p - rot * new Vector3(0, 0, 0.06f);
+            held.t.localPosition = p - rot * new Vector3(0, 0, held.gripAt);
         }
 
         Axe Held(int h) { foreach (var ax in axes) if (ax.state == AxeState.Held && ax.hand == h) return ax; return null; }

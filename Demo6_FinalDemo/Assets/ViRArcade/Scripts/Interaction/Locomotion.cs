@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace ViR
@@ -219,7 +220,8 @@ namespace ViR
             vignette.Target = 0f;
 
             var ht = HandTracking.Instance;
-            if (!InputEnabled || GameSettings.MoveMode == (int)Mode.Off || ht == null || animating || SettingsMenu.AnyOpen)
+            // (Settings being open doesn't stop the sticks: people leave it up to read the spectator address)
+            if (!InputEnabled || GameSettings.MoveMode == (int)Mode.Off || ht == null || animating)
             {
                 ResetInput();
                 if (animating) vignette.Target = 1f;
@@ -382,15 +384,60 @@ namespace ViR
             HideArc();
         }
 
-        /// <summary>Stay inside the arcade (a circle a bit bigger than the track).</summary>
+        /// <summary>Something solid on the floor: a box (x, z) in its own space, and the way from arcade space into it.</summary>
+        public struct Obstacle { public Matrix4x4 toLocal; public Rect rect; public string name; }
+        readonly List<Obstacle> obstacles = new List<Obstacle>();
+        const float BodyR = 0.22f;   // how far your body reaches out from the middle of your head
+
+        public void SetObstacles(List<Obstacle> list) { obstacles.Clear(); if (list != null) obstacles.AddRange(list); }
+
+        /// <summary>Is this point (arcade space) inside something solid?</summary>
+        public bool Blocked(Vector3 p)
+        {
+            foreach (var o in obstacles)
+            {
+                Vector3 q = o.toLocal.MultiplyPoint3x4(p);
+                if (q.x > o.rect.xMin - BodyR && q.x < o.rect.xMax + BodyR && q.z > o.rect.yMin - BodyR && q.z < o.rect.yMax + BodyR) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Slides a point (arcade space) out of anything solid it's in, the shortest way.</summary>
+        Vector3 PushOut(Vector3 p)
+        {
+            for (int pass = 0; pass < 3; pass++)
+            {
+                bool moved = false;
+                foreach (var o in obstacles)
+                {
+                    Vector3 q = o.toLocal.MultiplyPoint3x4(p);
+                    float x0 = o.rect.xMin - BodyR, x1 = o.rect.xMax + BodyR, z0 = o.rect.yMin - BodyR, z1 = o.rect.yMax + BodyR;
+                    if (q.x <= x0 || q.x >= x1 || q.z <= z0 || q.z >= z1) continue;
+                    float dl = q.x - x0, dr = x1 - q.x, db = q.z - z0, df = z1 - q.z, m = Mathf.Min(Mathf.Min(dl, dr), Mathf.Min(db, df));
+                    if (m == dl) q.x = x0 - 0.001f; else if (m == dr) q.x = x1 + 0.001f; else if (m == db) q.z = z0 - 0.001f; else q.z = z1 + 0.001f;
+                    p = o.toLocal.inverse.MultiplyPoint3x4(q);
+                    moved = true;
+                }
+                if (!moved) break;
+            }
+            return p;
+        }
+
+        /// <summary>
+        /// Stay inside the arcade (a circle a bit bigger than the track) and out of the machines and scenery:
+        /// walking slides you along them, a hop that would land in one stops just outside it.
+        /// </summary>
         Vector3 KeepInsideHall(Vector3 worldPos, Quaternion worldRot)
         {
             Vector3 head = HeadFloor;
             Vector3 inWorld = Quaternion.Inverse(worldRot) * (head - worldPos);   // you, in arcade coordinates
             Vector3 off = inWorld - hallCenter; off.y = 0;
-            if (off.magnitude <= hallRadius) return worldPos;
-            Vector3 clamped = hallCenter + off.normalized * hallRadius;
-            return head - worldRot * clamped;
+            Vector3 fixedPos = off.magnitude <= hallRadius ? inWorld : hallCenter + off.normalized * hallRadius;
+            fixedPos = PushOut(fixedPos);
+            Vector3 o2 = fixedPos - hallCenter; o2.y = 0;
+            if (o2.magnitude > hallRadius) fixedPos = hallCenter + o2.normalized * hallRadius;   // never pushed out of the hall
+            if ((fixedPos - inWorld).sqrMagnitude < 1e-10f) return worldPos;
+            return head - worldRot * fixedPos;
         }
 
         void Aim(Ray ray)
@@ -430,10 +477,12 @@ namespace ViR
             markerRenderer.sharedMaterial = targetValid ? good : bad;
         }
 
+        /// <summary>A hop target is good if it's on the arcade floor inside the hall and not inside a machine or scenery.</summary>
         bool InsideHall(Vector3 worldPoint)
         {
-            Vector3 local = world.InverseTransformPoint(worldPoint) - hallCenter; local.y = 0;
-            return local.magnitude <= hallRadius;
+            Vector3 inWorld = world.InverseTransformPoint(worldPoint);
+            Vector3 local = inWorld - hallCenter; local.y = 0;
+            return local.magnitude <= hallRadius && !Blocked(new Vector3(inWorld.x, 0f, inWorld.z));
         }
 
         bool NearSpot(Vector3 worldPoint, out Vector3 spotPos)

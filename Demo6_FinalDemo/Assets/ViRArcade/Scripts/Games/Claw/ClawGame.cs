@@ -18,7 +18,7 @@ namespace ViR.Claw
     /// the chute hole is yours: it comes out of the prize door, glowing, and you can pick it up.
     /// Capsules hold claw-only accessories (necklace, crown, cat ears, earrings, bow tie): put it on your
     /// head and you're wearing it, and a little you on the MY PRIZES shelf shows off the new look.
-    /// Won plushies go up on that shelf when you play again.
+    /// Every prize is an accessory capsule (two of each accessory); there are no stuffed animals.
     ///
     /// Local space = the prize-room root (the machine faces +Z; you stand at about z 0.75, facing -Z).
     /// </summary>
@@ -191,6 +191,7 @@ namespace ViR.Claw
             trayLabel.transform.localRotation = Quaternion.Euler(0, 180, 0);
             trayLabel.gameObject.SetActive(false);
             BuildShelf(dark, chrome);
+            ShowWonOnShelf();
 
             SetProngs(RestAng);
             ShowAttract();
@@ -262,22 +263,18 @@ namespace ViR.Claw
 
         void BuildPrizes()
         {
-            foreach (Transform t in machine)
-            {
-                if (t.name != "Prize") continue;
-                if (t.GetComponent<Collider>() == null) t.gameObject.AddComponent<BoxCollider>();
-                prizes.Add(MakeBody(t.gameObject, 0.25f));
-            }
-            // Accessory capsules: claw-only accessories you can't get anywhere else
-            var accs = new[] { AvatarAppearance.Accessory.necklace, AvatarAppearance.Accessory.crown, AvatarAppearance.Accessory.catears,
-                               AvatarAppearance.Accessory.earrings, AvatarAppearance.Accessory.bowtie };
-            var cols = new[] { Palette.Pink, Palette.Lemon, Palette.Purple, Palette.Cyan, Palette.Mint };
-            for (int i = 0; i < accs.Length; i++)
-            {
-                var cap = BuildCapsule(accs[i], cols[i], Vector3.zero);
-                capsules[cap] = accs[i];
-                prizes.Add(cap);
-            }
+            // Every prize is an accessory capsule (no stuffed animals): win one, put it on and everyone sees it.
+            // Any decorative plushies left in the machine by the room builder are removed.
+            var old = new List<GameObject>();
+            foreach (Transform t in machine) if (t.name == "Prize") old.Add(t.gameObject);
+            foreach (var g in old) VisualKit.DestroySafe(g);
+            for (int copy = 0; copy < 3; copy++)
+                for (int i = 0; i < CapsuleAccessories.Length; i++)
+                {
+                    var cap = BuildCapsule(CapsuleAccessories[i], CapsuleColors[i], Vector3.zero);
+                    capsules[cap] = CapsuleAccessories[i];
+                    prizes.Add(cap);
+                }
             foreach (var rb in prizes) prizeSet.Add(rb);
             LayOutPrizes();
             SetPhysics(false);
@@ -362,6 +359,30 @@ namespace ViR.Claw
             var col = go.GetComponent<Collider>();
             if (col != null) col.material = new PhysicsMaterial("Plush") { dynamicFriction = 0.8f, staticFriction = 0.9f, bounciness = 0.05f };
             return rb;
+        }
+
+        /// <summary>The accessories the claw gives out (all of them), and each one's capsule colour.</summary>
+        /// <summary>
+        /// What the claw gives out: ONLY the claw-exclusive accessories (you can't get these anywhere else; the photo
+        /// booth keeps them locked until you win one). The everyday ones (headband, glasses, shades, bow, party hat)
+        /// are free on the booth's shelf, so they're not in here.
+        /// </summary>
+        public static readonly AvatarAppearance.Accessory[] CapsuleAccessories =
+        {
+            AvatarAppearance.Accessory.necklace, AvatarAppearance.Accessory.crown, AvatarAppearance.Accessory.catears,
+            AvatarAppearance.Accessory.earrings, AvatarAppearance.Accessory.bowtie,
+        };
+        public static readonly Color[] CapsuleColors = { Palette.Pink, Palette.Lemon, Palette.Purple, Palette.Cyan, Palette.Mint };
+
+        /// <summary>A capsule's look on its own (no physics): used for the claw cabinet out in the arcade.</summary>
+        public static Transform CapsuleVisual(VisualKit kit, Transform parent, string name, Color col, EnvironmentId env, float r = 0.06f)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            VisualKit.Primitive(PrimitiveType.Sphere, go.transform, "Shell", Vector3.zero, Vector3.one * r * 2f, kit.Glass(Palette.WithAlpha(Color.white, 0.18f), col, env, 1.2f));
+            VisualKit.Primitive(PrimitiveType.Sphere, go.transform, "Bottom", new Vector3(0, -r * 0.35f, 0), new Vector3(r * 1.96f, r * 1.3f, r * 1.96f), kit.Surface(col, col * 0.35f, env, 0.9f, Color.white));
+            VisualKit.Primitive(PrimitiveType.Cylinder, go.transform, "Band", Vector3.zero, new Vector3(r * 2.04f, 0.004f, r * 2.04f), kit.Neon(Palette.White, env, 1f));
+            return go.transform;
         }
 
         /// <summary>A gacha capsule: a coloured bottom half, a clear top half, and a little model of the accessory inside.</summary>
@@ -636,6 +657,7 @@ namespace ViR.Claw
             if (won != null && wonAnim >= 0f) AnimateWon();
             else if (won != null) HandleWon();
             UpdateLook();
+            UpdateShelf();
             if (freezeAt > 0f && Time.time > freezeAt && ctx == null) { SetPhysics(false); freezeAt = -1f; }
             if (ctx == null && railX != null) UpdateGantry();
         }
@@ -816,6 +838,9 @@ namespace ViR.Claw
             if (held == rb) Release();
             if (won != null && won != rb) ReturnWonPrize(); // only one prize in the tray at a time
             won = rb;
+            // Out of the machine it's moved by hand (no physics): not interpolated, or it'd be drawn where its old
+            // physics pose was and drift away from you as you walk up to it
+            rb.interpolation = RigidbodyInterpolation.None;
             rb.isKinematic = true;
             wonFrom = machine.InverseTransformPoint(rb.position);
             wonAnim = 0f;
@@ -885,7 +910,7 @@ namespace ViR.Claw
                 for (int h = 0; h < 2; h++)
                 {
                     var s = ht.Get((HandSide)h);
-                    if (s.tracked && s.grip > 0.6f && Vector3.Distance(s.palm, won.position) < 0.16f)
+                    if (s.tracked && s.grip > 0.6f && Vector3.Distance(s.palm, won.transform.position) < 0.2f)
                     {
                         wonHand = h;
                         sfx.PlayOneShot(grabClip, 0.5f);
@@ -933,6 +958,7 @@ namespace ViR.Claw
             for (int h = 0; h < 2; h++) Rumble(h, 0.5f, 0.15f);
             me?.SetLook(avatars?.Local?.Export() ?? "");
             showLookUntil = Time.time + 10f;
+            ShowWonOnShelf();   // the capsule joins your prizes on the shelf
         }
 
         /// <summary>The tiny you idles on the shelf, and cheers and turns about for a while after a new look.</summary>
@@ -943,6 +969,123 @@ namespace ViR.Claw
             float t = Time.time;
             me.Pose(new Vector3(0, 1.435f, 0), cheer ? Mathf.Sin(t * 1.3f) * 70f : Mathf.Sin(t * 0.4f) * 20f, cheer ? MiniPose.Cheer : MiniPose.Idle, 0f, t);
             if (lookLabel.gameObject.activeSelf != cheer) lookLabel.gameObject.SetActive(cheer);
+        }
+
+        /// <summary>
+        /// MY PRIZES shows every claw accessory you've ever won (saved, so it's still there next time): the accessory
+        /// itself on a little glowing stand, its name under it, two to a plank. Grab one (grip) and bring it to your
+        /// head to put it on; do the same with one you're wearing to take it off. Let go anywhere else and it goes back.
+        /// </summary>
+        void ShowWonOnShelf()
+        {
+            if (shelf == null) return;
+            foreach (var t in shelfPrizes) if (t != null) VisualKit.DestroySafe(t.gameObject);
+            shelfPrizes.Clear();
+            shelfItems.Clear();
+            shelfAccs.Clear();
+            shelfTags.Clear();
+            shelfHeld = -1;
+            int mask = Application.isPlaying ? PlayerPrefs.GetInt(WonKey, 0) : (PreviewAllWon ? ~0 : 0);
+            float[] planks = { 0.035f, 0.515f, 0.965f };
+            for (int k = 0; k < CapsuleAccessories.Length; k++)
+            {
+                var acc = CapsuleAccessories[k];
+                if ((mask & (1 << (int)acc)) == 0) continue;
+                int i = shelfPrizes.Count;
+                if (i >= 6) break;
+                var slot = VisualKit.Group(shelf, "Won_" + acc, new Vector3(i % 2 == 0 ? -0.08f : 0.08f, planks[i / 2], 0.02f));
+                kit.Ring(slot, "Stand", new Vector3(0, 0.006f, 0), 0.055f, CapsuleColors[k], Env, 0.006f);
+                kit.Halo(slot, new Vector3(0, 0.08f, 0.02f), 0.22f, CapsuleColors[k], Env, 0.4f);
+                var item = Photobooth.DisplayModel(kit, acc, Env);
+                item.SetParent(slot, false);
+                item.localPosition = new Vector3(0, 0.08f, 0);
+                item.localRotation = Quaternion.Euler(0, 180, 0);   // facing out at you
+                item.localScale = Vector3.one * 0.9f;
+                var tag = VisualKit.Text(slot, Name(acc).ToUpper(), new Vector3(0, 0.2f, 0.12f), 0.018f, Palette.Lemon, 0.16f, true);
+                tag.transform.localRotation = Quaternion.Euler(0, 180, 0);
+                shelfPrizes.Add(slot);
+                shelfItems.Add(item);
+                shelfAccs.Add(acc);
+                shelfTags.Add(tag);
+            }
+            RefreshShelfTags();
+        }
+
+        /// <summary>Editor previews: show every accessory on the MY PRIZES shelf.</summary>
+        public static bool PreviewAllWon;
+
+        readonly List<Transform> shelfItems = new List<Transform>();
+        readonly List<AvatarAppearance.Accessory> shelfAccs = new List<AvatarAppearance.Accessory>();
+        readonly List<TMPro.TMP_Text> shelfTags = new List<TMPro.TMP_Text>();
+        int shelfHeld = -1, shelfHand = -1;
+
+        bool Wearing(AvatarAppearance.Accessory acc) => avatars?.Local?.appearance != null && avatars.Local.appearance.Has(acc);
+
+        void RefreshShelfTags()
+        {
+            for (int i = 0; i < shelfTags.Count; i++)
+            {
+                if (shelfTags[i] == null) continue;
+                bool on = Application.isPlaying && Wearing(shelfAccs[i]);
+                shelfTags[i].text = Name(shelfAccs[i]).ToUpper() + (on ? "\n<size=70%>WEARING</size>" : "");
+                shelfTags[i].color = on ? Palette.Mint : Palette.Lemon;
+            }
+        }
+
+        /// <summary>Grab a prize off the shelf and put it on (or take it off) by bringing it to your head.</summary>
+        void UpdateShelf()
+        {
+            if (shelfItems.Count == 0) return;
+            avatars ??= FindAnyObjectByType<PlayerAvatars>();
+            var ht = HandTracking.Instance;
+            var cam = Camera.main;
+            if (ht == null || cam == null) return;
+            if (shelfHeld < 0)
+            {
+                for (int h = 0; h < 2 && shelfHeld < 0; h++)
+                {
+                    var s = ht.Get((HandSide)h);
+                    if (!s.tracked || s.grip < 0.6f || (h == wonHand)) continue;
+                    for (int i = 0; i < shelfItems.Count; i++)
+                        if (shelfItems[i] != null && Vector3.Distance(s.palm, shelfItems[i].position) < 0.13f)
+                        {
+                            shelfHeld = i; shelfHand = h;
+                            sfx.PlayOneShot(popClip, 0.4f);
+                            Rumble(h, 0.3f, 0.06f);
+                            break;
+                        }
+                }
+                return;
+            }
+            var held = shelfItems[shelfHeld];
+            var hs = ht.Get((HandSide)shelfHand);
+            if (held == null || !hs.tracked || hs.grip < 0.3f) { PutBack(); return; }
+            held.position = hs.palm;
+            held.rotation = Quaternion.Slerp(held.rotation, Quaternion.LookRotation(cam.transform.position - hs.palm), Time.deltaTime * 8f);
+            if (Vector3.Distance(hs.palm, cam.transform.position) < 0.26f)
+            {
+                var acc = shelfAccs[shelfHeld];
+                bool on = !Wearing(acc);
+                avatars?.ChangeLook(a => a.Wear(acc, on));
+                sfx.PlayOneShot(popClip, 0.8f);
+                Rumble(shelfHand, 0.5f, 0.15f);
+                if (info != null) info.text = on ? "You're wearing the " + Name(acc).ToLower() : "Took off the " + Name(acc).ToLower();
+                me?.SetLook(avatars?.Local?.Export() ?? "");
+                if (on) showLookUntil = Time.time + 6f;
+                PutBack();
+                RefreshShelfTags();
+            }
+        }
+
+        void PutBack()
+        {
+            if (shelfHeld >= 0 && shelfHeld < shelfItems.Count && shelfItems[shelfHeld] != null)
+            {
+                var t = shelfItems[shelfHeld];
+                t.localPosition = new Vector3(0, 0.08f, 0);
+                t.localRotation = Quaternion.Euler(0, 180, 0);
+            }
+            shelfHeld = shelfHand = -1;
         }
 
         /// <summary>A copy of a won plushie goes up on the MY PRIZES shelf (six spots; the oldest makes room).</summary>
@@ -1044,6 +1187,7 @@ namespace ViR.Claw
             SetProngs(OpenAng);
             stick.localRotation = Quaternion.Euler(-18f, 0, 14f);
             info.text = "Press DROP when you're lined up  ·  14";
+            ShowWonOnShelf();
             UpdateGantry();
         }
     }

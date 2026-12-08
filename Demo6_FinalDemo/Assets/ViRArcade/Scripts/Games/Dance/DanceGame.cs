@@ -334,7 +334,7 @@ namespace ViR.Dance
                 new Vector3(1.25f, 1.45f, 0.05f), new Vector3(0, 0, 1.5f), Env, Palette.Pink, "DANCE", () => new[]
                 {
                     "Pick a song and a level on the screen, then press START",
-                    "Copy the dancer: reach your hands to the glowing targets and move the way the trails show",
+                    "Copy the dancer like a mirror: your hands are tracked, so match where their arms point and how they swing",
                     "Moves are judged by your arm positions and swings, so big clear moves score best",
                     "On a Wii board: step left / right when the floor arrows light (it calibrates first)",
                     "On the beat = PERFECT; keep it up for a combo",
@@ -712,14 +712,16 @@ namespace ViR.Dance
         {
             if (!tracked) return 0f;
             Vector3 tPad = YouToPad(head, target);
-            float near = DanceMoves.HandScore(Vector3.Distance(handPad, tPad));
+            // No targets to touch any more (just the dancer to copy), so the exact spot only counts for a little;
+            // the judging is the tracked arm: which way it points, and how it moves
+            float near = 0.8f * DanceMoves.HandScore(Vector3.Distance(handPad, tPad));
             Vector3 shoulder = YouToPad(head, new Vector3(h == 0 ? -0.17f : 0.17f, -0.24f, 0f));
             Vector3 want = tPad - shoulder, got = handPad - shoulder;
             float dir = 0f;
             if (want.sqrMagnitude > 0.004f && got.sqrMagnitude > 0.004f)
             {
                 float ang = Vector3.Angle(want, got);
-                dir = 1f - Mathf.Clamp01((ang - 22f) / 40f);
+                dir = 1f - Mathf.Clamp01((ang - 28f) / 45f);
                 // a hand tucked right in at your chest when the move wants it out isn't the move
                 if (got.magnitude < want.magnitude * 0.35f) dir *= 0.5f;
             }
@@ -755,7 +757,7 @@ namespace ViR.Dance
                 }
         }
 
-        /// <summary>Rings where your hands go (following the move), a shrinking ring for timing, the board's plates, the move names.</summary>
+        /// <summary>The board's plates and the move names. (No rings for your hands: you copy the dancer, and your tracked hands are judged.)</summary>
         void ShowGuides(int focus, Vector3 head, Vector3[] hand, bool[] tracked)
         {
             ringFlash = Mathf.Max(0f, ringFlash - Time.deltaTime);
@@ -765,15 +767,7 @@ namespace ViR.Dance
             DanceMoves.HandsAt(m, Beats(Mathf.Max(0f, -until)), out var tl, out var tr);
             for (int h = 0; h < 2; h++)
             {
-                ring[h].gameObject.SetActive(show);
-                if (!show) continue;
-                Vector3 target = YouToPad(head, h == 0 ? tl : tr);
-                ring[h].localPosition = target;
-                bool on = tracked[h] && Vector3.Distance(hand[h], target) < 0.15f;
-                ringR[h].sharedMaterial = on ? ringLit[h] : ringDim[h];
-                approach[h].localScale = approachScale * Mathf.Lerp(1f, 3.2f, Mathf.Clamp01(until / ShowAhead));
-                approach[h].gameObject.SetActive(until > 0f);
-                ring[h].localScale = Vector3.one * (1f + Mathf.Max(0f, -until) * 0.6f);
+                if (ring[h].gameObject.activeSelf) ring[h].gameObject.SetActive(false);
             }
 
             int want = show && until < ShowAhead ? m.step : 99;
@@ -1003,7 +997,7 @@ namespace ViR.Dance
             DanceMoves.HandsAt(m, 0f, out var tl, out var tr);
             for (int h = 0; h < 2; h++)
             {
-                ring[h].gameObject.SetActive(true);
+                ring[h].gameObject.SetActive(false);
                 ring[h].localPosition = YouToPad(head, h == 0 ? tl : tr);
                 ringR[h].sharedMaterial = h == 1 ? ringLit[h] : ringDim[h];
                 approach[h].localScale = approachScale * 1.6f;

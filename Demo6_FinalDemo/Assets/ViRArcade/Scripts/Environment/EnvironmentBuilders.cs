@@ -36,9 +36,24 @@ namespace ViR
             Vector3 At(float deg, float radius) => c + new Vector3(Mathf.Sin(deg * Mathf.Deg2Rad), 0, Mathf.Cos(deg * Mathf.Deg2Rad)) * radius;
             Quaternion Facing(Vector3 p) { var d = c - p; d.y = 0; return Quaternion.LookRotation(d.normalized); }
 
-            // Scenery in the gaps between games, outside the track
+            // PODS layout: a sign hanging over each pod and the prize counter by the entrance (no ring of gaps)
+            if (ArcadeLayout.Pods)
+            {
+                foreach (var pod in ArcadeLayout.PodCenters)
+                {
+                    var sgn = VisualKit.Group(root, "PodSign", pod.at + Vector3.up * 3.1f);
+                    kit.Ring(sgn, "Halo", Vector3.zero, 1.1f, pod.color, E, 0.03f).AddComponent<Spinner>().degreesPerSecond = new Vector3(0, 20f, 0);
+                    var tx = VisualKit.Text(sgn, pod.name, new Vector3(0, 0.25f, 0), 0.32f, Palette.White, 3f, true, pod.color);
+                    tx.gameObject.AddComponent<Billboard>();
+                    kit.Halo(sgn, Vector3.zero, 3.5f, pod.color, E, 0.35f);
+                }
+                var pc = ArcadeLayout.PrizeCounterPose;
+                ArcadeDecor.PrizeCounter(kit, root, pc.position, pc.rotation, E);
+            }
+
+            // Scenery in the gaps between games, outside the track (RING layout)
             float decorR = r + 1.7f;
-            for (int k = 0; k < n; k++)
+            for (int k = 0; k < (ArcadeLayout.Pods ? 0 : n); k++)
             {
                 if (k == keepClearGap) continue; // the photo booth stands here
                 float gap = (k + 0.5f) * 360f / n;
@@ -227,14 +242,7 @@ namespace ViR
             foreach (var r in claw.GetComponentsInChildren<MeshRenderer>())
                 if (r.name == "Light") r.sharedMaterial = kit.Neon(lemon, E, 1.3f);
 
-            var prizeCols = new[] { pink, cyan, lemon, mint, Palette.Purple, warm };
-            var rng = new System.Random(11);
-            for (int i = 0; i < 26; i++)
-            {
-                var rot = Quaternion.Euler((float)rng.NextDouble() * 60f - 30f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 60f - 30f);
-                kit.Prize(big, "Prize", i, new Vector3((float)rng.NextDouble() * 1.1f - 0.55f, 1.0f + (float)rng.NextDouble() * 0.1f, (float)rng.NextDouble() * 0.9f - 0.45f),
-                    rot, 0.9f + (float)rng.NextDouble() * 0.3f, E);
-            }
+            // (The big machine's prizes are accessory capsules, made and simulated by ClawGame.)
 
             // Prize shelves on both sides
             var shelfMat = kit.Surface(new Color(0.12f, 0.06f, 0.2f), Color.black, E, 0.8f, pink);
@@ -247,11 +255,13 @@ namespace ViR
                     float y = 0.3f + row * 0.5f;
                     VisualKit.Box(shelf, "Board", new Vector3(0, y, 0), new Vector3(1.6f, 0.04f, 0.4f), shelfMat);
                     kit.NeonTube(shelf, new Vector3(-0.8f, y + 0.03f, 0.2f), new Vector3(0.8f, y + 0.03f, 0.2f), row % 2 == 0 ? lemon : pink, E, 0.01f, false);
+                    // What you can win: accessory capsules (you wear what you win), with the accessory's name
                     for (int k = 0; k < 5; k++)
                     {
-                        var prize = kit.Prize(shelf, "ShelfPrize", row * 5 + k + (side > 0 ? 3 : 0), new Vector3(-0.6f + k * 0.3f, y + 0.02f, 0),
-                            Quaternion.Euler(0, (k - 2) * 12f, 0), 1.4f + 0.3f * ((k + row) % 2), E);
-                        var tag = VisualKit.Text(shelf, $"{(row + 1) * 500 + k * 100}", new Vector3(-0.6f + k * 0.3f, y + 0.012f, 0.205f), 0.022f, Palette.Lemon, 0.2f);
+                        int idx = (row * 5 + k + (side > 0 ? 3 : 0)) % ViR.Claw.ClawGame.CapsuleAccessories.Length;
+                        var cap = ViR.Claw.ClawGame.CapsuleVisual(kit, shelf, "ShelfCapsule", ViR.Claw.ClawGame.CapsuleColors[idx], E, 0.085f);
+                        cap.localPosition = new Vector3(-0.6f + k * 0.3f, y + 0.11f, 0);
+                        var tag = VisualKit.Text(shelf, ViR.Claw.ClawGame.CapsuleAccessories[idx].ToString().ToUpper(), new Vector3(-0.6f + k * 0.3f, y + 0.012f, 0.205f), 0.022f, Palette.Lemon, 0.28f);
                         tag.transform.localRotation = Quaternion.Euler(0, 180, 0);
                     }
                 }

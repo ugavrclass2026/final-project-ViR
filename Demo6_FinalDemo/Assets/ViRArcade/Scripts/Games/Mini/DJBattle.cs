@@ -7,9 +7,10 @@ namespace ViR.Mini
     /// <summary>
     /// DJ BATTLE: two DJ booths, one track, and you trade turns like a rap battle. The music is made right here (a
     /// 124 BPM dance track synthesized note by note and scheduled on the audio clock: kick, hats, claps, bass,
-    /// chord stabs, and a lead when it drops). On your turn, notes fall down the screen behind your decks:
-    /// tap the four FX pads on the beat (HORN, LASER, HEY!, BOOM) and, when a SCRATCH bar comes, grab the
-    /// record and scratch it back and forth (it really scratches: the faster you move it, the higher the pitch,
+    /// chord stabs, and a lead when it drops). On your turn, notes slide down a low highway lined up with your
+    /// decks: a lane for each FX pad (HORN, LASER, HEY!, BOOM) ending on that pad, so tap the pad as its note
+    /// arrives over it; and a wide SCRATCH lane ending at the record. A scratch note is a wavy line: grab the
+    /// record and turn it back and forth so its yellow dot follows the wave (it really scratches: the faster you move it, the higher the pitch,
     /// backwards plays it backwards). Hits hype up your half of the crowd. Eight four-bar turns, then the crowd
     /// picks a winner. Solo, a CPU DJ takes the other booth. No AI involved.
     /// </summary>
@@ -28,12 +29,12 @@ namespace ViR.Mini
 
         protected override byte Channel => 15;
         protected override float Duration => 0f;
-        protected override string HowTo => "On your turn: tap the pads on the beat,\ngrab the record and scratch on SCRATCH bars!";
+        protected override string HowTo => "On your turn: tap each pad as its note arrives,\nand scratch the record to follow the wavy line!";
         protected override string[] HowToSteps => new[]
         {
             "You and your rival trade turns: four bars each, eight turns in all",
-            "On your turn, notes fall down the screen behind your decks: tap that pad as a note hits the line",
-            "A long SCRATCH bar: grab the record (grip, or press your palm on it) and scratch it back and forth",
+            "On your turn, notes slide down the highway to your pads: tap each pad as its note arrives over it",
+            "A wavy SCRATCH line comes down to the record: grab it (grip, or press your palm on it) and turn it so the yellow dot follows the line",
             "Every hit hypes up your half of the crowd. Big combos, big hype",
             "Off your turn? Freestyle the pads all you like (it just doesn't score)",
         };
@@ -57,6 +58,9 @@ namespace ViR.Mini
             public readonly float[] tipYWas = { 9f, 9f };
             public readonly List<Note> notes = new List<Note>();
             public LineRenderer[] beams = new LineRenderer[2];
+            public readonly List<Transform> frets = new List<Transform>();
+            public Transform target;
+            public Quaternion boardRot = Quaternion.identity;
         }
 
         class Dancer { public Transform t, armL, armR; public float phase, height; public int side; }
@@ -214,6 +218,8 @@ namespace ViR.Mini
             VisualKit.Primitive(PrimitiveType.Cylinder, bo.platter, "Vinyl", Vector3.zero, new Vector3(PlatterR * 2f, 0.006f, PlatterR * 2f), kit.Surface(new Color(0.04f, 0.04f, 0.05f), Color.black, Env, 1.2f, col));
             VisualKit.Primitive(PrimitiveType.Cylinder, bo.platter, "Label", new Vector3(0, 0.004f, 0), new Vector3(0.09f, 0.004f, 0.09f), kit.Neon(col, Env, 1.1f));
             VisualKit.Box(bo.platter, "Marker", new Vector3(0, 0.0075f, 0.09f), new Vector3(0.012f, 0.002f, 0.08f), kit.Neon(Palette.White, Env, 1.5f));
+            // the dot you line up with the scratch wave
+            VisualKit.Primitive(PrimitiveType.Sphere, bo.platter, "Dot", new Vector3(0, 0.012f, PlatterR * 0.86f), Vector3.one * 0.03f, kit.Neon(Palette.Lemon, Env, 2.4f));
             kit.Ring(tt, "Glow", new Vector3(0, 0.046f, 0), PlatterR + 0.01f, col, Env, 0.004f);
             var arm = VisualKit.Group(tt, "ToneArm", new Vector3(0.17f, 0.06f, -0.15f), Quaternion.Euler(0, -25f, 0));
             VisualKit.Box(arm, "Arm", new Vector3(0, 0, 0.1f), new Vector3(0.012f, 0.012f, 0.2f), kit.Surface(Palette.Cream, Color.black, Env, 0.8f, Color.white));
@@ -232,20 +238,12 @@ namespace ViR.Mini
                 t.transform.localRotation = Quaternion.Euler(90, 0, 0);
             }
 
-            // The note highway standing behind the decks (tilted back a little)
-            bo.highway = VisualKit.Group(bo.root, "Highway", new Vector3(0, HwyY, HwyZ), Quaternion.Euler(12f, 0, 0));
-            VisualKit.Box(bo.highway, "Back", new Vector3(0, 0, 0.012f), new Vector3(HwyW + 0.08f, HwyH + 0.1f, 0.02f), kit.Surface(new Color(0.05f, 0.03f, 0.1f), Color.black, Env, 0.4f, col));
-            kit.NeonFrame(bo.highway, Vector3.zero, HwyW + 0.08f, HwyH + 0.1f, col, Env, 0.006f);
-            for (int lane = 0; lane < 5; lane++)
-            {
-                float x = LaneX(lane);
-                Color lc = lane == 0 ? Palette.White : PadColors[lane - 1];
-                VisualKit.Box(bo.highway, "Lane", new Vector3(x, 0, 0.0f), new Vector3(0.004f, HwyH, 0.002f), kit.Neon(lc * 0.3f, Env, 0.5f));
-                var lt = VisualKit.Text(bo.highway, lane == 0 ? "SCR" : PadNames[lane - 1], new Vector3(x, -HwyH * 0.5f - 0.025f, -0.005f), 0.016f, lc, 0.11f, true);
-            }
-            bo.hitLine = VisualKit.Box(bo.highway, "HitLine", new Vector3(0, HitY, -0.004f), new Vector3(HwyW, 0.008f, 0.004f), kit.Neon(Palette.White, Env, 1.6f)).transform;
-            bo.judge = VisualKit.Text(bo.highway, "", new Vector3(0, HitY + 0.08f, -0.01f), 0.04f, Palette.Lemon, HwyW, true, Palette.Pink);
-            bo.turnText = VisualKit.Text(bo.highway, "", new Vector3(0, HwyH * 0.5f + 0.09f, -0.005f), 0.035f, Palette.White, HwyW + 0.2f, true, col);
+            // The judge and whose-turn text, standing up behind the far end of the highway
+            bo.highway = VisualKit.Group(bo.root, "Sign", new Vector3(0, DeckY + 0.72f, BoardFarZ + 0.08f));
+            bo.hitLine = VisualKit.Group(bo.highway, "Unused");
+            bo.judge = VisualKit.Text(bo.highway, "", new Vector3(0, 0f, 0f), 0.05f, Palette.Lemon, 0.9f, true, Palette.Pink);
+            bo.turnText = VisualKit.Text(bo.highway, "", new Vector3(0, 0.12f, 0f), 0.045f, Palette.White, 1.1f, true, col);
+            BuildBoard(bo, col);
 
             bo.scratchSrc = bo.root.gameObject.AddComponent<AudioSource>();
             bo.scratchSrc.clip = scratchClip;
@@ -606,11 +604,11 @@ namespace ViR.Mini
                 bo.platterAngle -= delta;
                 float w = -delta * Mathf.Deg2Rad / Mathf.Max(dt, 1e-4f);
                 bo.omega = Mathf.Lerp(bo.omega, w, 0.5f);
-                if (myTurn && InScratchWindow(bo))
+                // Scoring: keep the record's dot on the wave (where the line meets the record's edge) as it wiggles
+                if (myTurn && ActiveScratch(bo, out float want, out _) && Mathf.Abs(Mathf.DeltaAngle(bo.platterAngle, want)) < ScratchTolerance)
                 {
-                    float add = Mathf.Abs(delta) * Mathf.Deg2Rad;
-                    bo.scratchGauge += add;
-                    if (bo.scratchGauge > 0.8f)
+                    bo.scratchGauge += dt;
+                    if (bo.scratchGauge > 0.45f)
                     {
                         bo.scratchGauge = 0f;
                         Award(bo, 30, "WICKA WICKA!", Palette.Mint, 2.5f, true);
@@ -638,6 +636,8 @@ namespace ViR.Mini
             }
             else bo.scratchSrc.volume = Mathf.MoveTowards(bo.scratchSrc.volume, 0f, 0.2f);
         }
+
+        const float ScratchTolerance = 25f;
 
         bool InScratchWindow(Booth bo)
         {
@@ -715,30 +715,159 @@ namespace ViR.Mini
 
         // ---------------------------------------------------------------- visuals
 
+        // ---------------------------------------------------------------- the highway (lined up with your decks)
+
+        // A low board running back from the decks: one lane per FX pad, ending ON its pad, and a wide SCRATCH lane
+        // ending at the record. Pad notes are tiles that arrive over their pad on the beat. A scratch note is a
+        // wavy line: as it reaches the record, turn the record so its yellow dot sits where the line meets the edge.
+        const float BoardFarZ = 1.1f, BoardFarRise = 0.38f, BoardStartZ = 0.21f, WaveAmp = 0.09f;
+        static float BoardY(float z) => DeckY + 0.035f + BoardFarRise * Mathf.InverseLerp(BoardStartZ, BoardFarZ, z);
+
+        /// <summary>Where lane <paramref name="lane"/>'s notes land (0 = the far edge of the record, 1-4 = over the pads).</summary>
+        Vector3 LaneNear(Booth bo, int lane)
+        {
+            if (lane == 0)
+            {
+                var c = bo.platter.parent.localPosition;
+                return new Vector3(c.x, DeckY + 0.06f, c.z + PlatterR);
+            }
+            return bo.pads[lane - 1].localPosition + Vector3.up * 0.02f;
+        }
+
+        Vector3 LaneFar(Booth bo, int lane)
+        {
+            var n = LaneNear(bo, lane);
+            return new Vector3(n.x, BoardY(BoardFarZ), BoardFarZ);
+        }
+
+        /// <summary>A point u of the way up lane <paramref name="lane"/> (0 = where notes land, 1 = the far end), riding the board.</summary>
+        Vector3 LanePoint(Booth bo, int lane, float u)
+        {
+            Vector3 a = LaneNear(bo, lane), b = LaneFar(bo, lane);
+            Vector3 p = Vector3.LerpUnclamped(a, b, u);
+            if (p.z >= BoardStartZ) p.y = BoardY(p.z) + 0.012f;   // on the board; over the deck it glides down to the pad
+            return p;
+        }
+
+        void BuildBoard(Booth bo, Color col)
+        {
+            var g = VisualKit.Group(bo.root, "Highway3D");
+            float x0 = LaneNear(bo, 0).x - 0.16f, x1 = LaneNear(bo, 4).x + 0.07f;
+            Vector3 s0 = new Vector3((x0 + x1) * 0.5f, BoardY(BoardStartZ), BoardStartZ), s1 = new Vector3((x0 + x1) * 0.5f, BoardY(BoardFarZ), BoardFarZ);
+            var rot = Quaternion.LookRotation(s1 - s0, Vector3.up);
+            bo.boardRot = rot;
+            Vector3 up = rot * Vector3.up;
+            VisualKit.Box(g, "Board", (s0 + s1) * 0.5f - up * 0.008f, new Vector3(x1 - x0, 0.01f, (s1 - s0).magnitude), kit.Surface(new Color(0.03f, 0.015f, 0.07f), Color.black, Env, 0.3f, col), rot);
+            for (int lane = 0; lane < 5; lane++)
+            {
+                float x = LaneNear(bo, lane).x, w = lane == 0 ? 0.26f : 0.09f;
+                Color lc = lane == 0 ? Palette.White : PadColors[lane - 1];
+                Vector3 a = new Vector3(x, BoardY(BoardStartZ), BoardStartZ), b = new Vector3(x, BoardY(BoardFarZ), BoardFarZ);
+                VisualKit.Box(g, "Lane", (a + b) * 0.5f, new Vector3(w, 0.003f, (b - a).magnitude), kit.Neon(Color.Lerp(new Color(0.03f, 0.02f, 0.06f), lc, lane == 0 ? 0.18f : 0.3f), Env, 0.9f), rot);
+                VisualKit.Box(g, "LaneEnd", a + up * 0.003f, new Vector3(w - 0.01f, 0.004f, 0.01f), kit.Neon(lc, Env, 1.6f), rot);
+            }
+            foreach (float x in new[] { x0, x1 })
+                kit.NeonTube(g, new Vector3(x, BoardY(BoardStartZ) + 0.004f, BoardStartZ), new Vector3(x, BoardY(BoardFarZ) + 0.004f, BoardFarZ), col, Env, 0.008f, halo: false);
+            for (int k = 0; k < 5; k++)
+            {
+                var f = VisualKit.Box(g, "Fret", Vector3.zero, new Vector3(x1 - x0 - 0.01f, 0.002f, 0.005f), kit.Neon(new Color(0.5f, 0.45f, 0.75f), Env, 0.6f), rot).transform;
+                f.gameObject.SetActive(false);
+                bo.frets.Add(f);
+            }
+            // where the wave meets the record: the target your dot has to sit on
+            bo.target = VisualKit.Primitive(PrimitiveType.Sphere, bo.root, "ScratchTarget", Vector3.zero, Vector3.one * 0.04f, kit.Additive(Palette.White, VisualKit.GlowShape.SoftCircle, Env, 1.4f)).transform;
+            kit.Ring(bo.target, "Ring", Vector3.zero, 0.6f, Palette.White, Env, 0.08f);
+            bo.target.gameObject.SetActive(false);
+        }
+
+        /// <summary>A scratch note's wave: how far across (m) the line is at beat <paramref name="b"/>.</summary>
+        static float Wave(Note n, float b) => WaveAmp * Mathf.Sin(2f * Mathf.PI * (n.len >= 3f ? 0.5f : 1f) * (b - n.beat));
+
+        /// <summary>The scratch note playing right now, and the record angle its wave wants (degrees; 0 = the dot pointing up the lane).</summary>
+        bool ActiveScratch(Booth bo, out float targetDeg, out float across)
+        {
+            targetDeg = 0f; across = 0f;
+            foreach (var n in bo.notes)
+                if (n.lane == 0 && songBeat >= n.beat && songBeat <= n.beat + n.len)
+                {
+                    across = Wave(n, songBeat);
+                    targetDeg = Mathf.Atan2(across, PlatterR) * Mathf.Rad2Deg;
+                    return true;
+                }
+            return false;
+        }
+
         void DrawHighway(Booth bo, int seat)
         {
-            float speed = (HwyH - 0.07f) / BeatsShown;
             foreach (var n in bo.notes)
             {
-                float y0 = HitY + (n.beat - songBeat) * speed;
-                float y1 = n.lane == 0 ? y0 + n.len * speed : y0;
-                bool visible = y0 < HwyH * 0.5f && y1 > -HwyH * 0.5f && !(n.done && n.lane != 0) && songBeat < n.beat + n.len + 0.4f;
-                if (!visible)
+                float ahead = n.beat - songBeat;
+                if (n.lane == 0)
                 {
-                    if (n.view != null) n.view.gameObject.SetActive(false);
+                    // the wave: from where the line is now (or the record's edge) up the lane to its end
+                    float b0 = Mathf.Max(n.beat, songBeat), b1 = Mathf.Min(n.beat + n.len, songBeat + BeatsShown);
+                    bool show = b1 > b0;
+                    if (!show) { if (n.view != null) n.view.gameObject.SetActive(false); continue; }
+                    if (n.view == null)
+                    {
+                        var go = new GameObject("ScratchWave");
+                        go.transform.SetParent(bo.root, false);
+                        var lr = go.AddComponent<LineRenderer>();
+                        lr.useWorldSpace = false;
+                        lr.widthMultiplier = 0.016f;
+                        lr.numCornerVertices = 2;
+                        lr.material = kit.Neon(Palette.White, Env, 2f);
+                        lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        n.view = go.transform;
+                    }
+                    n.view.gameObject.SetActive(true);
+                    var line = n.view.GetComponent<LineRenderer>();
+                    int count = Mathf.Clamp(Mathf.CeilToInt((b1 - b0) / 0.06f) + 1, 2, 80);
+                    line.positionCount = count;
+                    for (int k = 0; k < count; k++)
+                    {
+                        float b = Mathf.Lerp(b0, b1, k / (float)(count - 1));
+                        line.SetPosition(k, LanePoint(bo, 0, (b - songBeat) / BeatsShown) + Vector3.right * Wave(n, b) + Vector3.up * 0.004f);
+                    }
                     continue;
                 }
+                bool visible = !n.done && ahead <= BeatsShown && ahead > -0.3f;
+                if (!visible) { if (n.view != null) n.view.gameObject.SetActive(false); continue; }
                 if (n.view == null)
                 {
-                    Color c = n.lane == 0 ? Palette.White : PadColors[n.lane - 1];
-                    n.view = VisualKit.Box(bo.highway, "Note", Vector3.zero, Vector3.one, kit.Neon(c, Env, 1.4f)).transform;
+                    n.view = VisualKit.Group(bo.root, "Note");   // (the tile is a child: the group's scale is free to animate)
+                    VisualKit.Box(n.view, "Tile", Vector3.zero, new Vector3(0.08f, 0.022f, 0.06f), kit.Neon(PadColors[n.lane - 1], Env, 1.8f));
                 }
                 n.view.gameObject.SetActive(true);
-                float lo = Mathf.Max(y0, -HwyH * 0.5f), hi = Mathf.Min(y1, HwyH * 0.5f);
-                float h = n.lane == 0 ? Mathf.Max(0.01f, hi - lo) : 0.025f;
-                float y = n.lane == 0 ? (lo + hi) * 0.5f : Mathf.Clamp(y0, -HwyH * 0.5f, HwyH * 0.5f);
-                n.view.localPosition = new Vector3(LaneX(n.lane), y, -0.008f);
-                n.view.localScale = new Vector3(n.lane == 0 ? 0.05f : 0.085f, h, 0.01f);
+                float u = Mathf.Max(ahead, -0.15f) / BeatsShown;
+                n.view.localPosition = LanePoint(bo, n.lane, u);
+                n.view.localRotation = u * (LaneFar(bo, n.lane) - LaneNear(bo, n.lane)).magnitude > 0.2f ? bo.boardRot : Quaternion.identity;
+                // grows as it comes up the board; shrinks away if you miss it
+                n.view.localScale = Vector3.one * (u < 0f ? Mathf.Max(0.2f, 1f + u * 6f) : Mathf.Lerp(1f, 0.5f, Mathf.InverseLerp(0.85f, 1f, u)));
+            }
+            // the scratch target on the record's edge while a wave is coming through
+            bool scratching = ActiveScratch(bo, out float want, out _);
+            if (bo.target.gameObject.activeSelf != scratching) bo.target.gameObject.SetActive(scratching);
+            if (scratching)
+            {
+                var c = bo.platter.parent.localPosition;
+                float r = PlatterR * 0.86f, a = want * Mathf.Deg2Rad;
+                bo.target.localPosition = new Vector3(c.x + Mathf.Sin(a) * r, DeckY + 0.07f, c.z + Mathf.Cos(a) * r);
+                bool lined = Mathf.Abs(Mathf.DeltaAngle(bo.platterAngle, want)) < ScratchTolerance;
+                bo.target.localScale = Vector3.one * (lined ? 0.06f : 0.04f);
+            }
+            // beat bars down the board
+            float frac = songBeat - Mathf.Floor(songBeat);
+            for (int k = 0; k < bo.frets.Count; k++)
+            {
+                float u = (k + 1f - frac) / BeatsShown;
+                bool on = u <= 1f;
+                if (bo.frets[k].gameObject.activeSelf != on) bo.frets[k].gameObject.SetActive(on);
+                if (on)
+                {
+                    float z = Mathf.Lerp(BoardStartZ, BoardFarZ, u);
+                    bo.frets[k].localPosition = new Vector3((LaneNear(bo, 0).x - 0.16f + LaneNear(bo, 4).x + 0.07f) * 0.5f, BoardY(z) + 0.003f, z);
+                }
             }
         }
 

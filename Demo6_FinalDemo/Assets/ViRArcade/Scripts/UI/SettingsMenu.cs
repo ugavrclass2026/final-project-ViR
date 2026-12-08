@@ -32,10 +32,10 @@ namespace ViR
 
         public static void SetVolume(float v) { Volume = Mathf.Clamp01(v); Muted = false; Save(); ApplyAudio(); }
         public static void SetMuted(bool m) { Muted = m; Save(); ApplyAudio(); }
-        public static void SetFloor(float y) { FloorOffset = Mathf.Clamp(y, -0.6f, 0.6f); Save(); }
+        public static void SetFloor(float y) { FloorOffset = Mathf.Clamp(y, -0.8f, 0.8f); Save(); }
         public static void SetMoveMode(int m) { MoveMode = (m % 3 + 3) % 3; Save(); }
         public static void SetComfortFade(bool on) { ComfortFade = on; Save(); }
-        public static void ResetMovement() { MoveMode = 0; ComfortFade = true; Save(); }
+        public static void ResetMovement() { MoveMode = 1; ComfortFade = true; Save(); }   // back to WALK + HOP (the default)
 
         static void ApplyAudio() => AudioListener.volume = Muted ? 0f : Volume;
 
@@ -63,7 +63,7 @@ namespace ViR
 
         WorldPanel panel;
         TextMeshPro volumeText, heightText, statusText, moveText, fadeText;
-        PokeButton volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn;
+        PokeButton volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn, layout;
 
         /// <summary>LINE UP finished: the first and second real spots you touched (world space).</summary>
         public event System.Action<Vector3, Vector3> LinedUp;
@@ -108,10 +108,11 @@ namespace ViR
             volumeText = Value(kit, p, new Vector2(0.13f, 0.28f));
             volUp = Button(kit, p, "+", new Vector2(0.24f, 0.28f), Palette.Cyan);
 
-            Label(kit, p, "HEIGHT", new Vector2(-0.2f, 0.18f));
-            heightDown = Button(kit, p, "DOWN", new Vector2(0.02f, 0.18f), Palette.Pink);
+            // Your height in the arcade: taller lowers the whole world under you (and shorter raises it)
+            Label(kit, p, "MY\nHEIGHT", new Vector2(-0.2f, 0.18f));
+            heightDown = Button(kit, p, "SHORTER", new Vector2(0.02f, 0.18f), Palette.Pink);
             heightText = Value(kit, p, new Vector2(0.13f, 0.18f));
-            heightUp = Button(kit, p, "UP", new Vector2(0.24f, 0.18f), Palette.Pink);
+            heightUp = Button(kit, p, "TALLER", new Vector2(0.24f, 0.18f), Palette.Pink);
 
             Label(kit, p, "MOVE", new Vector2(-0.2f, 0.08f));
             moveOff = Button(kit, p, "<", new Vector2(0.02f, 0.08f), Palette.Lemon);
@@ -132,14 +133,15 @@ namespace ViR
             mute = Button(kit, p, "MUTE", new Vector2(0.02f, -0.23f), Palette.Purple);
             reset = Button(kit, p, "RESET", new Vector2(0.2f, -0.23f), Palette.Warm);
             close = Button(kit, p, "CLOSE", new Vector2(0f, -0.33f), Palette.Mint);
+            layout = Button(kit, p, "LAYOUT", new Vector2(-0.2f, -0.33f), Palette.Cyan);   // RING or PODS (next start)
             statusText = VisualKit.Text(p, "", new Vector3(0, -0.395f, -0.006f), 0.022f, Palette.Cream, 0.58f, false);
-            all = new[] { volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn };
+            all = new[] { volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn, layout };
 
             volDown.Pressed += () => GameSettings.SetVolume(GameSettings.Volume - 0.1f);
             volUp.Pressed += () => GameSettings.SetVolume(GameSettings.Volume + 0.1f);
             mute.Pressed += () => GameSettings.SetMuted(!GameSettings.Muted);
-            heightDown.Pressed += () => { GameSettings.SetFloor(GameSettings.FloorOffset - 0.02f); ApplyFloor(); };
-            heightUp.Pressed += () => { GameSettings.SetFloor(GameSettings.FloorOffset + 0.02f); ApplyFloor(); };
+            heightDown.Pressed += () => { GameSettings.SetFloor(GameSettings.FloorOffset + HeightStep); ApplyFloor(); };
+            heightUp.Pressed += () => { GameSettings.SetFloor(GameSettings.FloorOffset - HeightStep); ApplyFloor(); };
             reset.Pressed += () => { GameSettings.SetFloor(0f); GameSettings.SetVolume(0.8f); GameSettings.ResetMovement(); ApplyFloor(); };
             moveOff.Pressed += () => GameSettings.SetMoveMode(GameSettings.MoveMode - 1);
             moveOn.Pressed += () => GameSettings.SetMoveMode(GameSettings.MoveMode + 1);
@@ -148,6 +150,14 @@ namespace ViR
             fadeOn.Pressed += () => GameSettings.SetComfortFade(true);
             foreach (var b in all) b.Pressed += Refresh; // pointer presses update the values too
             setFloor.Pressed += () => { lineStep = 0; StartFloorCalibration(); };
+            layout.Pressed += () =>
+            {
+                ArcadeLayout.SetPodsNextStart(!ArcadeLayout.PodsNextStart);
+                Refresh();
+                statusText.text = ArcadeLayout.PodsNextStart == ArcadeLayout.Pods
+                    ? $"Layout: {(ArcadeLayout.Pods ? "PODS" : "RING")} (what you're in now)"
+                    : $"<color=#FFE45C>Layout {(ArcadeLayout.PodsNextStart ? "PODS" : "RING")} next time the app starts</color> (close and reopen it)";
+            };
             close.Pressed += Close;
 
             // Gear by the left hip
@@ -185,6 +195,19 @@ namespace ViR
             return b;
         }
 
+        const float HeightStep = 0.05f;
+
+        /// <summary>About how tall you are in the arcade (your eyes above its floor, plus the top of your head).</summary>
+        string HeightLabel()
+        {
+            if (cam == null) cam = Camera.main;
+            float cm = -GameSettings.FloorOffset * 100f;
+            string change = Mathf.Abs(cm) < 0.5f ? "" : $"\n<size=60%>{(cm > 0 ? "+" : "")}{cm:0} cm</size>";
+            if (cam == null || worldRoot == null || !DesktopRig.XRActive) return $"{(cm >= 0 ? "+" : "")}{cm:0} cm";
+            float tall = (cam.transform.position.y - worldRoot.position.y + 0.11f) * 100f;
+            return $"{tall:0} cm" + change;
+        }
+
         void ApplyFloor()
         {
             if (worldRoot == null) return;
@@ -219,11 +242,17 @@ namespace ViR
         {
             if (volumeText == null) return;
             volumeText.text = GameSettings.Muted ? "MUTED" : $"{Mathf.RoundToInt(GameSettings.Volume * 100)}%";
-            float cm = GameSettings.FloorOffset * 100f;
-            heightText.text = $"{(cm >= 0 ? "+" : "")}{cm:0} cm";
+            heightText.text = HeightLabel();
+            if (layout != null && layout.label != null) layout.label.text = "LAYOUT\n" + (ArcadeLayout.PodsNextStart ? "PODS" : "RING");
             moveText.text = GameSettings.MoveMode == 2 ? "OFF" : GameSettings.MoveMode == 1 ? "WALK + HOP" : "HOP";
             fadeText.text = GameSettings.ComfortFade ? "ON" : "OFF";
-            if (!calibrating && lineStep == 0) statusText.text = "Floor wrong? Touch SET FLOOR, then touch the floor.";
+            if (!calibrating && lineStep == 0)
+            {
+                var spec = SpectatorStream.Instance;
+                statusText.text = spec != null && spec.Url.Length > 0
+                    ? $"Watch on a laptop (same Wi-Fi): <color=#7CFFB2>{spec.Url}</color>" + (spec.Watchers > 0 ? $"  <color=#FFE45C>({spec.Watchers} watching)</color>" : "")
+                    : "Floor wrong? Touch SET FLOOR, then touch the floor.";
+            }
         }
 
         void Update()
@@ -235,6 +264,7 @@ namespace ViR
             bool menuButton = (OVRInput.GetDown(OVRInput.Button.Start)) ||
                               (Keyboard.current != null && Keyboard.current.f2Key.wasPressedThisFrame);
             if (menuButton) { if (IsOpen) Close(); else Open(); }
+            if (IsOpen && heightText != null && Time.frameCount % 20 == 0) heightText.text = HeightLabel(); // follows you standing up / sitting down
 
             PlaceGear();
             if (ht == null) return;

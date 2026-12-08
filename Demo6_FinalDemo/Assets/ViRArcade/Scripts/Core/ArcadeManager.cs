@@ -53,6 +53,7 @@ namespace ViR
         /// </summary>
         public static Pose BoothPoseFor(IReadOnlyList<MachineConfig> configs)
         {
+            if (ArcadeLayout.Pods) return ArcadeLayout.BoothPose;
             float angle = -0.5f * 360f / Mathf.Max(1, configs.Count);   // the gap before game 0
             var center = HoverTrack.CenterFor(configs);
             float radius = HoverTrack.RadiusFor(configs.Count) + 2.1f;  // front edge clears the outer rail
@@ -214,10 +215,13 @@ namespace ViR
             }
             Track = arcade.gameObject.AddComponent<HoverTrack>();
             Track.Build(kit, arcade.transform, machineViews);
+            ClearDecorAround(arcade.transform, machineGroup);
             Track.PlayPressed += OnPlayPressed; // keyboard Enter / debug panel only: in VR you press a game's own START
 
             // Your avatar (and your friend's), and the photo booth where you style it.
             // Avatars live in origin space (your real body), the booth in the arcade world (it moves with it).
+            // Spectator view: a live web page any laptop on the same Wi-Fi can open (no headset needed)
+            if (Application.isPlaying && GetComponent<SpectatorStream>() == null) gameObject.AddComponent<SpectatorStream>();
             Avatars = gameObject.AddComponent<PlayerAvatars>();
             Avatars.Build(kit, world, cam); // in arcade-world space: your friend's avatar is where they are in the arcade
             var boothPose = BoothPoseFor(machines);
@@ -237,6 +241,9 @@ namespace ViR
                 JoinPad,
             }.ToArray();
             move.Build(kit, origin, world, () => spotList, Track.Center, HoverTrack.RadiusFor(machines.Count) + EnvironmentBuilders.HallExtra);
+            move.SetObstacles(BuildObstacles(arcade.transform, machineViews, world));
+            foreach (var sp in spotList)
+                if (move.Blocked(new Vector3(sp.position.x, 0f, sp.position.z))) Debug.LogWarning($"[Arcade] A play spot at {sp.position} is inside something solid");
 
             // One game environment per machine, built around where that machine hovers
             for (int mi = 0; mi < machines.Count; mi++)
@@ -752,6 +759,97 @@ namespace ViR
         Vector3 PlayerFloor => new Vector3(cam.transform.position.x, origin.position.y, cam.transform.position.z);
 
         /// <summary>Where you stand to play, measured from the machine toward you (m).</summary>
+        static readonly string[] DecorNames = { "BgCabinet", "TokenMachine", "PrizeCounter", "HighScores" };
+        static readonly string[] SolidDecor = { "BgCabinet", "TokenMachine", "PrizeCounter", "HighScores", "Pillar", "Pylon" };
+
+        /// <summary>
+        /// What you can't walk or hop through, in arcade-world space: every machine's body (only the part behind
+        /// where you stand to play it, so you can still walk right up to it) and the solid scenery.
+        /// </summary>
+        static List<Locomotion.Obstacle> BuildObstacles(Transform arcadeRoot, List<ArcadeMachineInteraction> views, Transform world)
+        {
+            var list = new List<Locomotion.Obstacle>();
+            void Add(Transform t, Rect r)
+            {
+                var toWorld = world.worldToLocalMatrix * t.localToWorldMatrix;
+                list.Add(new Locomotion.Obstacle { toLocal = toWorld.inverse, rect = r, name = t.name });
+            }
+            foreach (var v in views)
+            {
+                if (v == null || !LocalFootprint(v.transform, 1.2f, out var r)) continue;
+                float front = StandDistance(v.config) - 0.45f;   // the play spot (and a step before it) stays open
+                if (r.yMin >= front) continue;
+                Add(v.transform, Rect.MinMaxRect(r.xMin, r.yMin, r.xMax, Mathf.Min(r.yMax, front)));
+            }
+            foreach (Transform d in arcadeRoot)
+                if (System.Array.IndexOf(SolidDecor, d.name) >= 0 && LocalFootprint(d, 1.2f, out var r)) Add(d, r);
+            Debug.Log($"[Arcade] {list.Count} solid things to walk around");
+            return list;
+        }
+
+        /// <summary>
+        /// The scenery between games is laid out on a circle without knowing how big each game is, and the deep
+        /// ones (the axe lane, skee-ball, ring fling) reach back through it. Take out any piece of scenery that
+        /// stands inside a machine's footprint (its meshes, in its own space, plus a little room).
+        /// </summary>
+        /// <summary>
+        /// A piece's floor footprint in its own space (x, z): the box round its meshes, leaving out glows, skies and
+        /// anything whose bottom is higher than <paramref name="maxBottom"/> (signs overhead don't block the floor).
+        /// </summary>
+        static bool LocalFootprint(Transform t, float maxBottom, out Rect r, float limit = 4f)
+        {
+            bool any = false;
+            float x0 = 0, x1 = 0, z0 = 0, z1 = 0;
+            foreach (var mf in t.GetComponentsInChildren<MeshFilter>(false))
+            {
+                if (mf.sharedMesh == null || mf.name.Contains("Halo") || mf.name.Contains("Glow") || mf.name.Contains("Beam")) continue;
+                var mr = mf.GetComponent<MeshRenderer>();
+                if (mr == null || !mr.enabled) continue;
+                var b = mf.sharedMesh.bounds;
+                var toLocal = t.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+                float lowY = float.MaxValue;
+                var pts = new Vector3[8];
+                for (int c = 0; c < 8; c++)
+                {
+                    var corner = b.center + Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                    pts[c] = toLocal.MultiplyPoint3x4(corner);
+                    lowY = Mathf.Min(lowY, pts[c].y);
+                }
+                if (lowY > maxBottom) continue;
+                foreach (var p in pts)
+                {
+                    if (Mathf.Abs(p.x) > limit || Mathf.Abs(p.z) > limit || p.y > Mathf.Max(4f, limit * 0.5f)) continue;   // skies, sparkles: not the footprint
+                    if (!any) { x0 = x1 = p.x; z0 = z1 = p.z; any = true; }
+                    else { x0 = Mathf.Min(x0, p.x); x1 = Mathf.Max(x1, p.x); z0 = Mathf.Min(z0, p.z); z1 = Mathf.Max(z1, p.z); }
+                }
+            }
+            r = any ? Rect.MinMaxRect(x0, z0, x1, z1) : default;
+            return any && r.width > 0.01f && r.height > 0.01f;
+        }
+
+        static void ClearDecorAround(Transform arcadeRoot, Transform machines)
+        {
+            const float Room = 0.5f;
+            var feet = new List<(Transform t, Rect r)>();
+            foreach (Transform m in machines)
+                if (LocalFootprint(m, 99f, out var fr)) feet.Add((m, Rect.MinMaxRect(fr.xMin - Room, fr.yMin - Room, fr.xMax + Room, fr.yMax + Room)));
+            var doomed = new List<GameObject>();
+            foreach (Transform d in arcadeRoot)
+            {
+                if (System.Array.IndexOf(DecorNames, d.name) < 0) continue;
+                // A cabinet's body sits behind its pivot; test both its front and its middle
+                Vector3[] probes = { d.position, d.position - d.forward * 0.3f, d.position - d.forward * 0.6f };
+                foreach (var (t, r) in feet)
+                {
+                    bool hit = false;
+                    foreach (var pr in probes) { var l = t.InverseTransformPoint(pr); if (r.Contains(new Vector2(l.x, l.z))) { hit = true; break; } }
+                    if (hit) { doomed.Add(d.gameObject); break; }
+                }
+            }
+            foreach (var g in doomed) VisualKit.DestroySafe(g);
+            if (doomed.Count > 0) Debug.Log($"[Arcade] Cleared {doomed.Count} scenery piece(s) out of the games' way");
+        }
+
         public static float StandDistance(MachineConfig m) =>
             m.style == CabinetStyle.AirHockey ? new AirHockey.TableSpec().HalfLength + 0.45f : m.style == CabinetStyle.ZapAZorb ? 0.85f : 0.75f;
 

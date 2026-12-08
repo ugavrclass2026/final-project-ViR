@@ -218,8 +218,10 @@ namespace ViR.Mini
             Wall(new Vector2(0f, 1.0f), new Vector2(0.14f, 0.966f), roof);
             // Slingshots: the inner face kicks
             var slingMat = kit.Neon(Palette.Mint, Env, 1.4f);
-            Sling(new Vector2(-0.215f, 0.36f), new Vector2(-0.145f, 0.22f), new Vector2(-0.215f, 0.22f), slingMat, wall2);
-            Sling(new Vector2(0.165f, 0.36f), new Vector2(0.11f, 0.23f), new Vector2(0.165f, 0.23f), slingMat, wall2);
+            // Raised so the lanes underneath them (between each sling and the guide wall) are wider than the ball:
+            // lower, a ball that dropped beside a sling wedged against its corner and the game stalled.
+            Sling(new Vector2(-0.215f, 0.40f), new Vector2(-0.145f, 0.26f), new Vector2(-0.215f, 0.26f), slingMat, wall2);
+            Sling(new Vector2(0.165f, 0.40f), new Vector2(0.11f, 0.27f), new Vector2(0.165f, 0.27f), slingMat, wall2);
         }
 
         void Sling(Vector2 top, Vector2 tip, Vector2 corner, Material kicker, Material wall)

@@ -201,9 +201,11 @@ namespace ViR
                 float px = (float)(rng.NextDouble() * 0.7 - 0.35);
                 float pz = (float)(rng.NextDouble() * 0.6 - 0.25);
                 if (px < -0.2f && pz > 0.1f) continue; // keep the chute corner clear
-                // Toys heaped in a pile: some lying on their side, some upright
-                var rot = Quaternion.Euler((float)rng.NextDouble() * 60f - 30f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 60f - 30f);
-                kit.Prize(prizes, "Prize", i, new Vector3(px, (float)rng.NextDouble() * 0.07f, pz), rot, 0.7f + (float)rng.NextDouble() * 0.25f, Env);
+                // Accessory capsules heaped in a pile (the prizes are things you can wear)
+                int k = i % ViR.Claw.ClawGame.CapsuleColors.Length;
+                var cap = ViR.Claw.ClawGame.CapsuleVisual(kit, prizes, "Capsule", ViR.Claw.ClawGame.CapsuleColors[k], Env, 0.05f);
+                cap.localPosition = new Vector3(px, 0.05f + (float)rng.NextDouble() * 0.07f, pz);
+                cap.localRotation = Quaternion.Euler((float)rng.NextDouble() * 40f - 20f, (float)rng.NextDouble() * 360f, 0f);
             }
 
             // Marquee chaser bulbs + coin door with a blinking INSERT COIN

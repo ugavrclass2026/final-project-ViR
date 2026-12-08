@@ -427,6 +427,25 @@ namespace ViR.Editor
             Two<Mini.HammerTower>("hammer", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.5f, -0.45f), new Vector3(1.9f, 1.9f, 2.4f), new Vector3(0, 1.5f, -0.4f));
             Two<Mini.NeonJam>("jam_select", g => g.PreviewSelect(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.2f, -0.4f), new Vector3(1.9f, 2.0f, 2.4f), new Vector3(0, 1.3f, -0.4f));
             Two<Mini.NeonJam>("jam", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.4f, -1.0f), new Vector3(1.9f, 2.0f, 2.4f), new Vector3(0, 1.1f, -0.3f));
+            {
+                // Close-ups of the drums and the keys while notes come down to them
+                var jam = Object.FindAnyObjectByType<Mini.NeonJam>(FindObjectsInactive.Include);
+                if (jam != null)
+                {
+                    jam.PreviewPlaying();
+                    var m = jam.transform;
+                    Vector3 d = jam.DrumsCentre, k = jam.KeysCentre, fwd = -m.forward;   // toward the screen
+                    Place(d - fwd * 0.55f + Vector3.up * 0.6f, d + fwd * 0.35f, 70f);
+                    Shot("jam_drums_closeup");
+                    Vector3 outD = Vector3.Project(d - m.position, m.right).normalized, outK = Vector3.Project(k - m.position, m.right).normalized;
+                    Place(d - fwd * 0.2f + outD * 0.9f + Vector3.up * 0.45f, d + fwd * 0.2f, 70f);
+                    Shot("jam_drums_side");
+                    Place(k - fwd * 0.55f + Vector3.up * 0.6f, k + fwd * 0.35f, 70f);
+                    Shot("jam_keys_closeup");
+                    Place(k - fwd * 0.2f + outK * 0.9f + Vector3.up * 0.45f, k + fwd * 0.2f, 70f);
+                    Shot("jam_keys_side");
+                }
+            }
             Two<Mini.RingFling>("ringfling", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 0.9f, -1.2f), new Vector3(1.9f, 1.9f, 1.4f), new Vector3(0, 0.9f, -1.1f));
             Two<Mini.AxeThrow>("axethrow", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.4f, -1.9f), new Vector3(2.0f, 2.3f, 1.8f), new Vector3(0, 1.2f, -0.8f));
             Two<Mini.BoardSurfer>("surfer", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 0.9f, -1.0f), new Vector3(1.6f, 1.8f, 0.9f), new Vector3(0, 0.9f, -1.2f));
@@ -450,6 +469,22 @@ namespace ViR.Editor
             Shot("tower_boss_view");
             Place(m.TransformPoint(new Vector3(-1.9f, 2.0f, 2.2f)), m.TransformPoint(new Vector3(0, 1.0f, -0.1f)), 65f);
             Shot("tower_wide");
+            // On the life-size tower as the boss: the SPECIALS panel on the right rail, the map past the left rail
+            var rigGo = new GameObject("PreviewRig");
+            rigGo.transform.position = new Vector3(0f, 0f, 300f);
+            var r = rigGo.transform;
+            cam.transform.SetParent(r, false);
+            Place(r.TransformPoint(new Vector3(0, 1.65f, 0)), r.TransformPoint(new Vector3(0, 1.5f, 1f)), 80f);
+            tower.PreviewBossWorld();
+            Place(r.TransformPoint(new Vector3(0, 1.65f, 0)), r.TransformPoint(new Vector3(0, 1.3f, 2f)), 85f);
+            Shot("tower_boss_world_ahead");
+            Place(r.TransformPoint(new Vector3(0, 1.65f, 0)), r.TransformPoint(new Vector3(0.63f, 1.0f, 0.1f)), 70f);
+            Shot("tower_boss_specials_panel");
+            Place(r.TransformPoint(new Vector3(0, 1.65f, 0)), r.TransformPoint(new Vector3(-1.15f, 1.5f, 0.35f)), 70f);
+            Shot("tower_boss_map");
+            Place(r.TransformPoint(new Vector3(-0.5f, 2.3f, -1.4f)), r.TransformPoint(new Vector3(0.2f, 1.0f, 0.5f)), 75f);
+            Shot("tower_boss_wide");
+            cam.transform.SetParent(null, true);
         }
 
         static void HoopShots(EnvironmentManager env)
@@ -471,12 +506,15 @@ namespace ViR.Editor
             var m = claw.Machine;
             env.SetImmediate(EnvironmentId.Claw);
             foreach (var ps in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include)) ps.Simulate(5f, true, true);
+            Claw.ClawGame.PreviewAllWon = true;
             claw.Preview();
             // You stand ~1.2 m in front of the machine's centre (machine space), facing it
             Place(m.TransformPoint(new Vector3(0, 1.6f, 1.2f)), m.TransformPoint(new Vector3(0, 1.1f, 0.2f)), 80f);
             Shot("claw_player_view");
             Place(m.TransformPoint(new Vector3(1.4f, 1.8f, 1.6f)), m.TransformPoint(new Vector3(0, 1.2f, 0.2f)), 70f);
             Shot("claw_wide");
+            Place(m.TransformPoint(new Vector3(0.98f, 1.2f, 1.15f)), m.TransformPoint(new Vector3(0.98f, 0.65f, 0.32f)), 58f);
+            Shot("claw_my_prizes_shelf");
             env.SetImmediate(EnvironmentId.Arcade);
         }
 
