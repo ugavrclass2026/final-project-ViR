@@ -430,6 +430,9 @@ namespace ViR.Editor
             Two<Mini.RingFling>("ringfling", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 0.9f, -1.2f), new Vector3(1.9f, 1.9f, 1.4f), new Vector3(0, 0.9f, -1.1f));
             Two<Mini.AxeThrow>("axethrow", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 1.4f, -1.9f), new Vector3(2.0f, 2.3f, 1.8f), new Vector3(0, 1.2f, -0.8f));
             Two<Mini.BoardSurfer>("surfer", g => g.PreviewPlaying(), new Vector3(0, 1.6f, 0.75f), new Vector3(0, 0.9f, -1.0f), new Vector3(1.6f, 1.8f, 0.9f), new Vector3(0, 0.9f, -1.2f));
+            Two<Mini.BossForge>("bossforge", g => g.PreviewPlaying(), new Vector3(-0.72f, 1.6f, 0.8f), new Vector3(-0.3f, 1.0f, -1.2f), new Vector3(2.4f, 2.2f, 2.2f), new Vector3(0, 1.2f, -1.0f));
+            Two<Mini.BossForge>("bossforge_console", g => g.PreviewBuilding(), new Vector3(-0.72f, 1.6f, 0.75f), new Vector3(-0.72f, 1.05f, 0.1f), new Vector3(0, 1.7f, 1.3f), new Vector3(0, 1.1f, 0.1f), 60f);
+            Two<Mini.DJBattle>("djbattle", g => g.PreviewPlaying(), new Vector3(-0.62f, 1.6f, 0.85f), new Vector3(-0.62f, 1.2f, -0.2f), new Vector3(2.3f, 2.2f, 2.0f), new Vector3(0, 1.1f, -0.8f));
         }
 
         static void TowerShots(EnvironmentManager env)

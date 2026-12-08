@@ -429,6 +429,10 @@ namespace ViR
                 CabinetStyle.AxeThrow, EnvironmentId.Arcade, Palette.Warm, Palette.Lemon, Vector3.zero, 0f),
             MachineConfig.CreateDefault("surfer", "BOARD SURFER", "Lean to carve, hop to jump. Ride the neon wave!",
                 CabinetStyle.BoardSurfer, EnvironmentId.Arcade, Palette.Cyan, Palette.Pink, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("bossforge", "BOSS FORGE", "Build a boss with the AI, in secret. Then battle!",
+                CabinetStyle.BossForge, EnvironmentId.Arcade, Palette.Purple, Palette.Warm, Vector3.zero, 0f),
+            MachineConfig.CreateDefault("djbattle", "DJ BATTLE", "Trade turns on the decks. Scratch, tap, hype the crowd!",
+                CabinetStyle.DJBattle, EnvironmentId.Arcade, Palette.Pink, Palette.Cyan, Vector3.zero, 0f),
         };
 
         // ---------------------------------------------------------------- flow

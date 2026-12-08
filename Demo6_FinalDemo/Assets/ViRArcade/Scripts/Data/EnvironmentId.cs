@@ -38,5 +38,7 @@ namespace ViR
         RingFling = 13,
         AxeThrow = 14,
         BoardSurfer = 15,
+        BossForge = 16,
+        DJBattle = 17,
     }
 }

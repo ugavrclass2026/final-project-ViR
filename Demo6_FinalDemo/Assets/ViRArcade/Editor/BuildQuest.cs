@@ -49,12 +49,32 @@ namespace ViR.Editor
             };
             CliUtil.Log($"Building {options.scenes.Length} scene(s) ({(development ? "development" : "release")}) -> {OutputPath}");
 
-            var summary = BuildPipeline.BuildPlayer(options).summary;
+            // The VelChat address goes into this build only (git-ignored, deleted again right after).
+            bool wroteHost = WriteVelChatHost();
+            BuildSummary summary;
+            try { summary = BuildPipeline.BuildPlayer(options).summary; }
+            finally { if (wroteHost) { AssetDatabase.DeleteAsset(HostAsset); } }
             CliUtil.Log($"Build result: {summary.result}, errors: {summary.totalErrors}, warnings: {summary.totalWarnings}, time: {summary.totalTime}");
             if (summary.result != BuildResult.Succeeded) return false;
             if (!File.Exists(OutputPath)) { CliUtil.Error("Build reported success but the APK is missing."); return false; }
             CliUtil.Log($"APK: {Path.GetFullPath(OutputPath)} ({new FileInfo(OutputPath).Length / (1024f * 1024f):0.0} MB)");
             return true;
         }
+
+        const string HostAsset = "Assets/ViRArcade/Resources/" + VelChat.HostResource + ".txt";
+
+        /// <summary>Copies the host from Secrets/velchat.local.json into Resources for the build (false: none).</summary>
+        static bool WriteVelChatHost()
+        {
+            const string config = "Secrets/velchat.local.json";
+            string host = File.Exists(config) ? UnityEngine.JsonUtility.FromJson<HostConfig>(File.ReadAllText(config))?.host?.Trim() : null;
+            if (string.IsNullOrEmpty(host)) { CliUtil.Log("No VelChat host in Secrets: Boss Forge will use its offline bosses."); return false; }
+            File.WriteAllText(HostAsset, host);
+            AssetDatabase.ImportAsset(HostAsset, ImportAssetOptions.ForceSynchronousImport);
+            CliUtil.Log("VelChat host included in this build.");
+            return true;
+        }
+
+        [System.Serializable] class HostConfig { public string host; }
     }
 }

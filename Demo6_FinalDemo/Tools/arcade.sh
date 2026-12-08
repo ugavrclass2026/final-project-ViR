@@ -53,6 +53,7 @@ case "${1:-}" in
             run_unity setup -quit -executeMethod ViR.Editor.ProjectSetup.Run "${extra[@]+"${extra[@]}"}" ;;
   prizes)   run_unity prizes -quit -executeMethod ViR.Editor.PrizeBaker.Run
             run_unity preview -quit -executeMethod ViR.Editor.PrizeBaker.Preview ;;
+  ai)       run_unity ai -quit -executeMethod ViR.Editor.AiCheck.Run ;;
   preview)  run_unity preview -quit -executeMethod ViR.Editor.ScenePreview.Capture
             ls "$PROJECT/Builds/Previews" ;;
   test)     results="$LOGS/editmode-results.xml"

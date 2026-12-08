@@ -1,0 +1,847 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+
+namespace ViR.Mini
+{
+    /// <summary>
+    /// DJ BATTLE: two DJ booths, one track, and you trade turns like a rap battle. The music is made right here (a
+    /// 124 BPM dance track synthesized note by note and scheduled on the audio clock: kick, hats, claps, bass,
+    /// chord stabs, and a lead when it drops). On your turn, notes fall down the screen behind your decks:
+    /// tap the four FX pads on the beat (HORN, LASER, HEY!, BOOM) and, when a SCRATCH bar comes, grab the
+    /// record and scratch it back and forth (it really scratches: the faster you move it, the higher the pitch,
+    /// backwards plays it backwards). Hits hype up your half of the crowd. Eight four-bar turns, then the crowd
+    /// picks a winner. Solo, a CPU DJ takes the other booth. No AI involved.
+    /// </summary>
+    public class DJBattle : VersusGame
+    {
+        const float Bpm = 124f, Bps = Bpm / 60f;
+        const int IntroBeats = 8, TradeBeats = 16, Trades = 8, OutroBeats = 8;
+        const int SongBeats = IntroBeats + Trades * TradeBeats + OutroBeats;
+        const float BoothX = 0.62f, BoothZ = 0.2f, DeckY = 0.98f;
+        const float PlatterR = 0.15f, PadSize = 0.095f;
+        const float HwyY = 1.5f, HwyH = 0.62f, HwyW = 0.56f, HwyZ = 0.32f, BeatsShown = 3.5f;
+        const float Latency = 0.045f;
+        const byte EvPad = 1, EvMiss = 2;
+        static readonly string[] PadNames = { "HORN", "LASER", "HEY!", "BOOM" };
+        static readonly Color[] PadColors = { Palette.Pink, Palette.Cyan, Palette.Lemon, Palette.Mint };
+
+        protected override byte Channel => 15;
+        protected override float Duration => 0f;
+        protected override string HowTo => "On your turn: tap the pads on the beat,\ngrab the record and scratch on SCRATCH bars!";
+        protected override string[] HowToSteps => new[]
+        {
+            "You and your rival trade turns: four bars each, eight turns in all",
+            "On your turn, notes fall down the screen behind your decks: tap that pad as a note hits the line",
+            "A long SCRATCH bar: grab the record (grip, or press your palm on it) and scratch it back and forth",
+            "Every hit hypes up your half of the crowd. Big combos, big hype",
+            "Off your turn? Freestyle the pads all you like (it just doesn't score)",
+        };
+        protected override Vector3[] StartPosts => new[] { new Vector3(-1.3f, 0f, 0.55f), new Vector3(1.3f, 0f, 0.55f) };
+        protected override string StartLabel(int seat) => seat == 0 ? "P1 START" : "P2 START";
+
+        class Note { public float beat, len; public int lane; public bool done; public Transform view; }
+
+        class Booth
+        {
+            public Transform root, platter, highway, hitLine;
+            public Transform[] pads = new Transform[4];
+            public MeshRenderer[] padRenderers = new MeshRenderer[4];
+            public float[] padFlash = new float[4];
+            public TextMeshPro judge, turnText;
+            public float judgeT, platterAngle, omega, hype, scratchGauge;
+            public AudioSource scratchSrc;
+            public bool holding;
+            public float holdAngle;
+            public int holdHand = -1;
+            public readonly float[] tipYWas = { 9f, 9f };
+            public readonly List<Note> notes = new List<Note>();
+            public LineRenderer[] beams = new LineRenderer[2];
+        }
+
+        class Dancer { public Transform t, armL, armR; public float phase, height; public int side; }
+
+        readonly Booth[] booths = { new Booth(), new Booth() };
+        readonly List<Dancer> crowd = new List<Dancer>();
+        readonly List<AudioSource> voices = new List<AudioSource>();
+        int voiceNext;
+        AudioSource dropSrc;
+        AudioClip kick, clap, hat, openHat, scratchClip, drop;
+        AudioClip[] bassClips, stabClips, leadClips, padClips;
+        double startDsp, startReal;
+        int scheduledStep;
+        int combo, cpuScore, friendCombo;
+        float songBeat, cpuHype;
+        bool dropped;
+        Transform meterKnob, screen;
+        readonly List<(float beat, int lane, bool hit, float err)> cpuPlan = new List<(float, int, bool, float)>();
+        int cpuPlanNext;
+        TextMeshPro scoresText;
+
+        int Me => Seat;
+        int Other => 1 - Seat;
+        bool CpuRival => !friendHere;
+
+        // ---------------------------------------------------------------- sounds
+
+        static float Saw(float f, float t, int harmonics)
+        {
+            float s = 0f;
+            for (int k = 1; k <= harmonics; k++) s += Mathf.Sin(2 * Mathf.PI * k * f * t) / k;
+            return s * 0.6f;
+        }
+
+        void MakeSounds()
+        {
+            kick = MiniAudio.Make("Kick", 0.4f, t => 0.9f * Mathf.Sin(2 * Mathf.PI * (45f * t + 105f / 30f * (1f - Mathf.Exp(-t * 30f)))) * Mathf.Exp(-t * 7f));
+            clap = MiniAudio.Make("Clap", 0.3f, t =>
+            {
+                float env = Mathf.Exp(-t * 18f) + (t > 0.012f ? 0.6f * Mathf.Exp(-(t - 0.012f) * 30f) : 0f) + (t > 0.024f ? 0.5f * Mathf.Exp(-(t - 0.024f) * 14f) : 0f);
+                return 0.35f * (Random.value * 2f - 1f) * env * (0.6f + 0.4f * Mathf.Sin(2 * Mathf.PI * 1200f * t));
+            });
+            hat = MiniAudio.Make("Hat", 0.06f, t => 0.18f * (Random.value * 2f - 1f) * Mathf.Exp(-t * 70f));
+            openHat = MiniAudio.Make("OpenHat", 0.25f, t => 0.14f * (Random.value * 2f - 1f) * Mathf.Exp(-t * 12f));
+            drop = MiniAudio.Make("Drop", 1.6f, t => 0.8f * Mathf.Sin(2 * Mathf.PI * (30f * t + 50f / 2.5f * (1f - Mathf.Exp(-t * 2.5f)))) * Mathf.Exp(-t * 1.6f)
+                                                    + 0.3f * (Random.value * 2f - 1f) * Mathf.Exp(-t * 6f));
+            // A vocal "aaah" to scratch (pulses through two resonances), looped
+            scratchClip = MiniAudio.Make("ScratchVox", 1.2f, t =>
+            {
+                float f0 = 170f - 40f * t;
+                float ph = (t * f0) % 1f;
+                float pulse = Mathf.Exp(-ph * 9f);
+                float s = pulse * (Mathf.Sin(2 * Mathf.PI * 760f * t) * 0.8f + Mathf.Sin(2 * Mathf.PI * 1250f * t) * 0.5f + Mathf.Sin(2 * Mathf.PI * 2600f * t) * 0.2f);
+                return 0.55f * s * Mathf.Clamp01(t * 20f) * Mathf.Clamp01((1.2f - t) * 6f);
+            });
+            padClips = new[]
+            {
+                // HORN: three detuned brassy saws with a wobble
+                MiniAudio.Make("Horn", 0.7f, t => 0.32f * (Saw(440f + 6f * Mathf.Sin(2 * Mathf.PI * 6f * t), t, 7) + Saw(443f, t, 7) + Saw(554f, t, 5)) / 2.2f * Mathf.Clamp01(t * 30f) * Mathf.Clamp01((0.7f - t) * 5f)),
+                // LASER: a falling square sweep
+                MiniAudio.Make("Laser", 0.45f, t => 0.25f * Mathf.Sign(Mathf.Sin(2 * Mathf.PI * (2400f * Mathf.Exp(-t * 7f) + 150f) * t)) * Mathf.Exp(-t * 5f)),
+                // HEY!: a shouted vowel burst
+                MiniAudio.Make("Hey", 0.3f, t =>
+                {
+                    float ph = (t * 220f) % 1f;
+                    float v = Mathf.Exp(-ph * 7f) * (Mathf.Sin(2 * Mathf.PI * 600f * t) + 0.7f * Mathf.Sin(2 * Mathf.PI * 1900f * t));
+                    float n = (Random.value * 2f - 1f) * Mathf.Exp(-t * 40f) * 0.6f;
+                    return 0.45f * (v * Mathf.Clamp01(t * 25f) + n) * Mathf.Exp(-t * 7f);
+                }),
+                // BOOM: sub drop
+                MiniAudio.Make("Boom", 0.9f, t => 0.9f * Mathf.Sin(2 * Mathf.PI * (38f * t + 80f / 12f * (1f - Mathf.Exp(-t * 12f)))) * Mathf.Exp(-t * 3.5f)),
+            };
+            // A minor: Am – F – C – G
+            int[] roots = { 45, 41, 48, 43 };
+            int[][] chords = { new[] { 57, 60, 64 }, new[] { 53, 57, 60 }, new[] { 55, 60, 64 }, new[] { 55, 59, 62 } };
+            bassClips = new AudioClip[4];
+            stabClips = new AudioClip[4];
+            for (int i = 0; i < 4; i++)
+            {
+                float fb = MiniAudio.Midi(roots[i]);
+                bassClips[i] = MiniAudio.Make("Bass", 0.22f, t => 0.5f * (Saw(fb, t, 5) * 0.7f + Mathf.Sin(2 * Mathf.PI * fb * 0.5f * t) * 0.6f) * Mathf.Clamp01(t * 80f) * Mathf.Exp(-t * 7f));
+                var ch = chords[i];
+                stabClips[i] = MiniAudio.Make("Stab", 0.3f, t =>
+                {
+                    float s = 0f;
+                    foreach (int n in ch) { float f = MiniAudio.Midi(n + 12); s += Saw(f, t, 5) + Saw(f * 1.006f, t, 5); }
+                    return 0.09f * s * Mathf.Clamp01(t * 100f) * Mathf.Exp(-t * 9f);
+                });
+            }
+            int[] scale = { 69, 72, 74, 76, 79, 81, 84, 86 }; // A minor pentatonic
+            leadClips = new AudioClip[scale.Length];
+            for (int i = 0; i < scale.Length; i++)
+            {
+                float f = MiniAudio.Midi(scale[i]);
+                leadClips[i] = MiniAudio.Make("Lead", 0.25f, t => 0.22f * (Mathf.Sin(2 * Mathf.PI * f * t) + 0.5f * Mathf.Sin(4 * Mathf.PI * f * t) * Mathf.Exp(-t * 20f) + 0.3f * Saw(f * 1.004f, t, 4)) * Mathf.Exp(-t * 10f));
+            }
+        }
+
+        // ---------------------------------------------------------------- build
+
+        protected override void BuildGame(Transform root)
+        {
+            Color a = cfg.primaryColor, b = cfg.secondaryColor;
+            HideCounter();
+            var post = root.Find("ScorePost");
+            if (post != null) post.gameObject.SetActive(false);
+            var mq = root.Find("Marquee");
+            if (mq != null) mq.localPosition = new Vector3(0, 3.55f, -2.32f);
+            MakeSounds();
+            for (int i = 0; i < 20; i++)
+            {
+                var src = root.gameObject.AddComponent<AudioSource>();
+                src.playOnAwake = false;
+                src.spatialBlend = 0.45f;
+                src.volume = 0.9f;
+                voices.Add(src);
+            }
+            dropSrc = root.gameObject.AddComponent<AudioSource>();
+            dropSrc.playOnAwake = false;
+            dropSrc.spatialBlend = 0.3f;
+
+            var dark = kit.Surface(Palette.Deep, Color.black, Env, 0.5f, b);
+            var stage = kit.Surface(new Color(0.1f, 0.06f, 0.16f), Color.black, Env, 0.6f, a);
+            VisualKit.Box(root, "Floor", new Vector3(0, 0.01f, -0.9f), new Vector3(3.4f, 0.02f, 2.8f), stage);
+            // Checker dance floor lights
+            for (int x = 0; x < 8; x++)
+                for (int z = 0; z < 4; z++)
+                    VisualKit.Box(root, "Tile", new Vector3(-1.4f + x * 0.4f, 0.022f, -0.9f - z * 0.4f), new Vector3(0.38f, 0.004f, 0.38f),
+                        kit.Neon(((x + z) % 2 == 0 ? a : b) * 0.35f, Env, 0.6f));
+
+            for (int s = 0; s < 2; s++) BuildBooth(root, s, s == 0 ? a : b);
+            BuildScreen(root, a, b);
+            BuildCrowd(root, a, b);
+        }
+
+        static float SeatX(int seat) => seat == 0 ? -BoothX : BoothX;
+
+        void BuildBooth(Transform root, int seat, Color col)
+        {
+            var bo = booths[seat];
+            // Local +X is the player's right, local -Z faces the player
+            bo.root = VisualKit.Group(root, "Booth" + seat, new Vector3(SeatX(seat), 0, BoothZ), Quaternion.Euler(0, 180f, 0));
+            var dark = kit.Surface(Palette.Deep, Color.black, Env, 0.5f, col);
+            var metal = kit.Surface(new Color(0.18f, 0.18f, 0.24f), Color.black, Env, 0.9f, col);
+            VisualKit.Box(bo.root, "Table", new Vector3(0, DeckY * 0.5f - 0.02f, 0), new Vector3(1.0f, DeckY - 0.04f, 0.5f), dark);
+            VisualKit.Box(bo.root, "Top", new Vector3(0, DeckY - 0.02f, 0), new Vector3(1.04f, 0.04f, 0.54f), metal);
+            kit.NeonTube(bo.root, new Vector3(-0.5f, DeckY - 0.04f, -0.27f), new Vector3(0.5f, DeckY - 0.04f, -0.27f), col, Env, 0.01f, halo: false);
+            var front = VisualKit.Text(bo.root, seat == 0 ? "DJ ONE" : "DJ TWO", new Vector3(0, DeckY * 0.55f, -0.255f), 0.08f, col, 0.9f, true, col);
+            front.transform.localRotation = Quaternion.identity;
+
+            // Turntable on the left
+            var tt = VisualKit.Group(bo.root, "Turntable", new Vector3(-0.24f, DeckY, 0.02f));
+            VisualKit.Box(tt, "Plinth", new Vector3(0, 0.02f, 0), new Vector3(0.4f, 0.04f, 0.4f), metal);
+            bo.platter = VisualKit.Group(tt, "Platter", new Vector3(0, 0.045f, 0));
+            VisualKit.Primitive(PrimitiveType.Cylinder, bo.platter, "Vinyl", Vector3.zero, new Vector3(PlatterR * 2f, 0.006f, PlatterR * 2f), kit.Surface(new Color(0.04f, 0.04f, 0.05f), Color.black, Env, 1.2f, col));
+            VisualKit.Primitive(PrimitiveType.Cylinder, bo.platter, "Label", new Vector3(0, 0.004f, 0), new Vector3(0.09f, 0.004f, 0.09f), kit.Neon(col, Env, 1.1f));
+            VisualKit.Box(bo.platter, "Marker", new Vector3(0, 0.0075f, 0.09f), new Vector3(0.012f, 0.002f, 0.08f), kit.Neon(Palette.White, Env, 1.5f));
+            kit.Ring(tt, "Glow", new Vector3(0, 0.046f, 0), PlatterR + 0.01f, col, Env, 0.004f);
+            var arm = VisualKit.Group(tt, "ToneArm", new Vector3(0.17f, 0.06f, -0.15f), Quaternion.Euler(0, -25f, 0));
+            VisualKit.Box(arm, "Arm", new Vector3(0, 0, 0.1f), new Vector3(0.012f, 0.012f, 0.2f), kit.Surface(Palette.Cream, Color.black, Env, 0.8f, Color.white));
+            var label = VisualKit.Text(tt, "SCRATCH", new Vector3(0, 0.001f, -0.215f), 0.022f, Palette.White, 0.3f, true, col);
+            label.transform.localRotation = Quaternion.Euler(90, 0, 0);
+
+            // Four FX pads in a row on the right
+            for (int i = 0; i < 4; i++)
+            {
+                var p = new Vector3(0.02f + i * (PadSize + 0.02f), DeckY + 0.012f, 0.02f);
+                VisualKit.Box(bo.root, "PadBase", p - new Vector3(0, 0.006f, 0), new Vector3(PadSize + 0.012f, 0.012f, PadSize + 0.012f), metal);
+                var pad = VisualKit.Box(bo.root, "Pad", p, new Vector3(PadSize, 0.012f, PadSize), kit.Neon(PadColors[i] * 0.5f, Env, 0.7f));
+                bo.pads[i] = pad.transform;
+                bo.padRenderers[i] = pad.GetComponent<MeshRenderer>();
+                var t = VisualKit.Text(bo.root, PadNames[i], p + new Vector3(0, 0.008f, -0.075f), 0.018f, PadColors[i], 0.12f, true);
+                t.transform.localRotation = Quaternion.Euler(90, 0, 0);
+            }
+
+            // The note highway standing behind the decks (tilted back a little)
+            bo.highway = VisualKit.Group(bo.root, "Highway", new Vector3(0, HwyY, HwyZ), Quaternion.Euler(12f, 0, 0));
+            VisualKit.Box(bo.highway, "Back", new Vector3(0, 0, 0.012f), new Vector3(HwyW + 0.08f, HwyH + 0.1f, 0.02f), kit.Surface(new Color(0.05f, 0.03f, 0.1f), Color.black, Env, 0.4f, col));
+            kit.NeonFrame(bo.highway, Vector3.zero, HwyW + 0.08f, HwyH + 0.1f, col, Env, 0.006f);
+            for (int lane = 0; lane < 5; lane++)
+            {
+                float x = LaneX(lane);
+                Color lc = lane == 0 ? Palette.White : PadColors[lane - 1];
+                VisualKit.Box(bo.highway, "Lane", new Vector3(x, 0, 0.0f), new Vector3(0.004f, HwyH, 0.002f), kit.Neon(lc * 0.3f, Env, 0.5f));
+                var lt = VisualKit.Text(bo.highway, lane == 0 ? "SCR" : PadNames[lane - 1], new Vector3(x, -HwyH * 0.5f - 0.025f, -0.005f), 0.016f, lc, 0.11f, true);
+            }
+            bo.hitLine = VisualKit.Box(bo.highway, "HitLine", new Vector3(0, HitY, -0.004f), new Vector3(HwyW, 0.008f, 0.004f), kit.Neon(Palette.White, Env, 1.6f)).transform;
+            bo.judge = VisualKit.Text(bo.highway, "", new Vector3(0, HitY + 0.08f, -0.01f), 0.04f, Palette.Lemon, HwyW, true, Palette.Pink);
+            bo.turnText = VisualKit.Text(bo.highway, "", new Vector3(0, HwyH * 0.5f + 0.09f, -0.005f), 0.035f, Palette.White, HwyW + 0.2f, true, col);
+
+            bo.scratchSrc = bo.root.gameObject.AddComponent<AudioSource>();
+            bo.scratchSrc.clip = scratchClip;
+            bo.scratchSrc.loop = true;
+            bo.scratchSrc.playOnAwake = false;
+            bo.scratchSrc.spatialBlend = 0.6f;
+            bo.scratchSrc.volume = 0f;
+
+            // Two light beams over the booth that swing to the beat
+            for (int k = 0; k < 2; k++)
+            {
+                var go = new GameObject("Beam");
+                go.transform.SetParent(bo.root, false);
+                var lr = go.AddComponent<LineRenderer>();
+                lr.useWorldSpace = false;
+                lr.positionCount = 2;
+                lr.widthMultiplier = 0.06f;
+                lr.material = kit.Additive(col, VisualKit.GlowShape.Beam, Env, 0.7f);
+                bo.beams[k] = lr;
+            }
+        }
+
+        const float HitY = -HwyH * 0.5f + 0.07f;
+        static float LaneX(int lane) => -HwyW * 0.5f + 0.06f + lane * (HwyW - 0.12f) / 4f;
+
+        void BuildScreen(Transform root, Color a, Color b)
+        {
+            var dark = kit.Surface(Palette.Deep, Color.black, Env, 0.5f, b);
+            screen = VisualKit.Group(root, "Screen", new Vector3(0, 2.85f, -2.3f), Quaternion.Euler(0, 180f, 0));
+            VisualKit.Box(screen, "Panel", new Vector3(0, 0, 0.03f), new Vector3(2.6f, 0.9f, 0.05f), dark);
+            kit.NeonFrame(screen, Vector3.zero, 2.6f, 0.9f, a, Env, 0.012f);
+            foreach (float sx in new[] { -1f, 1f })
+                VisualKit.Box(root, "Leg", new Vector3(sx * 1.22f, 1.2f, -2.26f), new Vector3(0.08f, 2.4f, 0.08f), dark);
+            scoreText = VisualKit.Text(screen, "", new Vector3(0, 0.22f, -0.01f), 0.12f, Palette.White, 2.4f, true, a);
+            infoText = VisualKit.Text(screen, "", new Vector3(0, -0.3f, -0.01f), 0.04f, Palette.Cream, 2.4f, false);
+            scoresText = VisualKit.Text(screen, "", new Vector3(0, 0.04f, -0.01f), 0.06f, Palette.White, 2.4f, true);
+            // The hype meter: a tug of war between the two DJs (seat 0 on the player's right = local +X)
+            VisualKit.Box(screen, "Meter", new Vector3(0, -0.13f, -0.005f), new Vector3(2.0f, 0.05f, 0.01f), kit.Surface(new Color(0.12f, 0.1f, 0.18f), Color.black, Env, 0.3f, Color.white));
+            VisualKit.Box(screen, "MeterA", new Vector3(0.5f, -0.13f, -0.008f), new Vector3(1.0f, 0.03f, 0.008f), kit.Neon(a * 0.6f, Env, 0.8f));
+            VisualKit.Box(screen, "MeterB", new Vector3(-0.5f, -0.13f, -0.008f), new Vector3(1.0f, 0.03f, 0.008f), kit.Neon(b * 0.6f, Env, 0.8f));
+            meterKnob = VisualKit.Box(screen, "Knob", new Vector3(0, -0.13f, -0.015f), new Vector3(0.05f, 0.1f, 0.02f), kit.Neon(Palette.White, Env, 1.8f)).transform;
+        }
+
+        void BuildCrowd(Transform root, Color a, Color b)
+        {
+            var rng = new System.Random(5);
+            Color[] shirts = { Palette.Pink, Palette.Cyan, Palette.Lemon, Palette.Mint, Palette.Purple, Palette.Warm };
+            for (int side = 0; side < 2; side++)
+            {
+                for (int i = 0; i < 12; i++)
+                {
+                    float sx = side == 0 ? -1f : 1f;
+                    var pos = new Vector3(sx * (0.25f + (i % 4) * 0.36f + (float)rng.NextDouble() * 0.1f), 0.02f, -0.75f - (i / 4) * 0.42f - (float)rng.NextDouble() * 0.12f);
+                    float h = 0.85f + (float)rng.NextDouble() * 0.25f;
+                    var d = new Dancer { side = side, phase = (float)rng.NextDouble() * 6.28f, height = h };
+                    d.t = VisualKit.Group(root, "Dancer", pos, Quaternion.Euler(0, 180f + (float)(rng.NextDouble() * 40 - 20), 0));
+                    var shirt = kit.Surface(shirts[rng.Next(shirts.Length)] * 0.8f, Color.black, Env, 0.9f, side == 0 ? a : b);
+                    var skin = kit.Surface(new Color(0.3f, 0.2f, 0.45f), Color.black, Env, 0.8f, Palette.White);
+                    VisualKit.Primitive(PrimitiveType.Capsule, d.t, "Body", new Vector3(0, h * 0.5f, 0), new Vector3(0.26f, h * 0.38f, 0.2f), shirt);
+                    VisualKit.Primitive(PrimitiveType.Sphere, d.t, "Head", new Vector3(0, h + 0.1f, 0), Vector3.one * 0.19f, skin);
+                    VisualKit.Box(d.t, "Shades", new Vector3(0, h + 0.12f, -0.09f), new Vector3(0.16f, 0.04f, 0.02f), kit.Neon(side == 0 ? a : b, Env, 1.5f));
+                    d.armL = VisualKit.Group(d.t, "ArmL", new Vector3(-0.15f, h * 0.8f, 0));
+                    d.armR = VisualKit.Group(d.t, "ArmR", new Vector3(0.15f, h * 0.8f, 0));
+                    VisualKit.Primitive(PrimitiveType.Capsule, d.armL, "Arm", new Vector3(0, 0.17f, 0), new Vector3(0.07f, 0.17f, 0.07f), shirt);
+                    VisualKit.Primitive(PrimitiveType.Capsule, d.armR, "Arm", new Vector3(0, 0.17f, 0), new Vector3(0.07f, 0.17f, 0.07f), shirt);
+                    crowd.Add(d);
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- round
+
+        protected override void OnRoundStart()
+        {
+            combo = 0;
+            cpuScore = 0;
+            cpuHype = 0f;
+            dropped = false;
+            foreach (var bo in booths)
+            {
+                bo.hype = 20f;
+                bo.scratchGauge = 0f;
+                ClearNotes(bo);
+                bo.scratchSrc.volume = 0f;
+                bo.scratchSrc.Play();
+            }
+            BuildCharts();
+            startDsp = AudioSettings.dspTime + 0.25;
+            startReal = Time.realtimeSinceStartupAsDouble + 0.25;
+            scheduledStep = 0;
+        }
+
+        /// <summary>Who plays trade k (seat 0 opens).</summary>
+        static int TradeOwner(int k) => k % 2;
+        static float TradeStart(int k) => IntroBeats + k * TradeBeats;
+        int TradeAt(float beat) => beat < IntroBeats ? -1 : Mathf.Min(Trades - 1, (int)((beat - IntroBeats) / TradeBeats));
+
+        /// <summary>The notes for every turn (the same on both headsets), into each booth's list.</summary>
+        void BuildCharts()
+        {
+            cpuPlan.Clear();
+            cpuPlanNext = 0;
+            for (int k = 0; k < Trades; k++)
+            {
+                var bo = booths[TradeOwner(k)];
+                int d = Mathf.Min(3, k / 2);
+                var rng = new System.Random(1000 + k);
+                float t0 = TradeStart(k);
+                var scratches = d switch
+                {
+                    0 => new[] { (12f, 2.5f) },
+                    1 => new[] { (10f, 2f) },
+                    2 => new[] { (6f, 1.5f), (13f, 2f) },
+                    _ => new[] { (4f, 1.5f), (11f, 2f) },
+                };
+                foreach (var (b, len) in scratches) bo.notes.Add(new Note { beat = t0 + b, len = len, lane = 0 });
+                float[] onP = { 0.55f, 0.8f, 0.9f, 1f }, offP = { 0f, 0.12f, 0.3f, 0.42f };
+                int last = -1;
+                for (float b = 0; b < 15.6f; b += 0.5f)
+                {
+                    bool inScratch = false;
+                    foreach (var (sb, len) in scratches) if (b >= sb - 0.5f && b <= sb + len + 0.25f) inScratch = true;
+                    if (inScratch) continue;
+                    bool on = Mathf.Approximately(b % 1f, 0f);
+                    if (rng.NextDouble() > (on ? onP[d] : offP[d])) continue;
+                    int lane = 1 + rng.Next(4);
+                    if (lane == last && rng.NextDouble() < 0.6) lane = 1 + (lane % 4);
+                    last = lane;
+                    bo.notes.Add(new Note { beat = t0 + b, lane = lane });
+                    if (d >= 2 && on && rng.NextDouble() < 0.12) bo.notes.Add(new Note { beat = t0 + b, lane = 1 + (lane % 4) }); // a two-pad chord
+                }
+                if (d == 3) bo.notes.Add(new Note { beat = t0 + 15.5f, lane = 4 }); // BOOM to finish
+            }
+            foreach (var bo in booths) bo.notes.Sort((x, y) => x.beat.CompareTo(y.beat));
+            // The CPU's plan for its notes (it misses some, and isn't always dead on)
+            var cr = new System.Random(77);
+            foreach (var n in booths[Other].notes)
+                cpuPlan.Add((n.beat, n.lane, cr.NextDouble() < 0.84, (float)(cr.NextDouble() * 0.36 - 0.18)));
+        }
+
+        void ClearNotes(Booth bo)
+        {
+            foreach (var n in bo.notes) if (n.view != null) VisualKit.DestroySafe(n.view.gameObject);
+            bo.notes.Clear();
+        }
+
+        protected override void OnRoundTick(float dt)
+        {
+            double now = Time.realtimeSinceStartupAsDouble;
+            songBeat = (float)((now - startReal - Latency) * Bps);
+            Schedule();
+            int trade = TradeAt(songBeat);
+            int owner = trade >= 0 ? TradeOwner(trade) : -1;
+
+            for (int s = 0; s < 2; s++)
+            {
+                var bo = booths[s];
+                bool mine = s == Me;
+                bool cpu = !mine && CpuRival;
+                if (mine) { HandleScratch(bo, dt, owner == s); HandlePads(bo, owner == s); }
+                else if (cpu) CpuTick(bo, dt);
+                else bo.platterAngle += bo.omega * Mathf.Rad2Deg * dt;
+                if (mine || cpu) JudgeMisses(bo, s, mine);
+                bo.platter.localRotation = Quaternion.Euler(0, bo.platterAngle, 0);
+                for (int i = 0; i < 4; i++)
+                {
+                    bo.padFlash[i] = Mathf.Max(0f, bo.padFlash[i] - dt * 4f);
+                    bo.padRenderers[i].sharedMaterial = kit.Neon(PadColors[i] * (0.45f + bo.padFlash[i] * 1.1f), Env, 0.7f + bo.padFlash[i]);
+                    bo.pads[i].localScale = new Vector3(PadSize, 0.012f * (1f - bo.padFlash[i] * 0.5f), PadSize);
+                }
+                bo.hype = Mathf.Clamp(bo.hype - dt * 1.5f, 0f, 100f);
+                if (bo.judgeT > 0f) { bo.judgeT -= dt; if (bo.judgeT <= 0f) bo.judge.text = ""; }
+                DrawHighway(bo, s);
+                string who = s == Me ? "YOU" : CpuRival ? "CPU" : "RIVAL";
+                if (owner == s) bo.turnText.text = "<color=#FFE45C>" + (s == Me ? "YOUR TURN!" : who + "'S TURN") + "</color>";
+                else
+                {
+                    int next = NextTradeOf(s, songBeat);
+                    float inBeats = next >= 0 ? TradeStart(next) - songBeat : 99f;
+                    bo.turnText.text = next < 0 ? "" : inBeats <= 4f ? $"{who}: GET READY… {Mathf.CeilToInt(inBeats)}" : $"{who}  ·  next turn in {Mathf.CeilToInt(inBeats / 4f)} bars";
+                }
+                AnimateBeams(bo, s);
+            }
+            if (CpuRival) booths[Other].hype = cpuHype = Mathf.Clamp(cpuHype - dt * 1.5f, 0, 100);
+            AnimateCrowd(dt);
+            SendState(false, booths[Me].hype, booths[Me].omega);
+            if (songBeat >= SongBeats) GameOver();
+        }
+
+        int NextTradeOf(int seat, float beat)
+        {
+            for (int k = 0; k < Trades; k++) if (TradeOwner(k) == seat && TradeStart(k) > beat) return k;
+            return -1;
+        }
+
+        // ---------------------------------------------------------------- music
+
+        float EnergyAt(int bar)
+        {
+            float beat = bar * 4f;
+            int k = TradeAt(beat);
+            if (beat < IntroBeats) return -1;            // intro: kick and hats
+            if (beat >= IntroBeats + Trades * TradeBeats) return 0; // outro
+            return k < 2 ? 0 : k < 6 ? 1 : 2;
+        }
+
+        /// <summary>Schedules the next sixteenth notes on the audio clock (a little ahead, so they're exactly in time).</summary>
+        void Schedule()
+        {
+            double horizon = AudioSettings.dspTime + 0.2;
+            double stepLen = 0.25 / Bps;
+            while (true)
+            {
+                double at = startDsp + scheduledStep * stepLen;
+                if (at > horizon) break;
+                int step = scheduledStep++;
+                if (at < AudioSettings.dspTime - 0.02) continue; // too late (a hitch): skip it
+                int bar = step / 16, s = step % 16;
+                if (bar * 4 >= SongBeats) continue;
+                float e = EnergyAt(bar);
+                int chord = (bar - IntroBeats / 4 + 400) % 4;
+                bool lastBar = bar * 4 >= SongBeats - 4;
+                if (s % 4 == 0 && !(lastBar && s > 0)) Voice(kick, at, 1f);
+                if (e >= 0 && s % 4 == 2) Voice(bassClips[chord], at, 0.8f);
+                if (e >= 2 && s % 4 == 3) Voice(bassClips[chord], at, 0.45f);
+                if (s % 4 == 2) Voice(e >= 2 ? openHat : hat, at, 0.7f);
+                else if (e >= 1 && s % 2 == 1) Voice(hat, at, 0.35f);
+                if (e >= 1 && (s == 4 || s == 12)) Voice(clap, at, 0.8f);
+                if (e >= 1 && (s == 0 || s == 3 || s == 6 || s == 10)) Voice(stabClips[chord], at, 0.55f);
+                if (e >= 2)
+                {
+                    int[] arp = { 0, 2, 4, 2, 5, 4, 2, 1, 0, 2, 4, 6, 5, 4, 2, 4 };
+                    Voice(leadClips[(arp[s] + chord * 2) % leadClips.Length], at, 0.5f);
+                }
+                if (e >= 2 && !dropped && s == 0) { dropped = true; dropSrc.clip = drop; dropSrc.PlayScheduled(at); } // its own voice: it rings for a while
+            }
+        }
+
+        void Voice(AudioClip clip, double at, float vol)
+        {
+            var v = voices[voiceNext];
+            voiceNext = (voiceNext + 1) % voices.Count;
+            v.Stop();
+            v.clip = clip;
+            v.volume = vol * 0.85f;
+            v.PlayScheduled(at);
+        }
+
+        // ---------------------------------------------------------------- your hands
+
+        Vector3 TipOf(int h, out bool ok)
+        {
+            var s = Hand(h);
+            ok = s.tracked;
+            if (!ok) return default;
+            if (s.isController && HandTracking.Instance != null && HandTracking.Instance.TryGetPointer((HandSide)h, out var ray)) return ray.origin + ray.direction * 0.05f;
+            return s.indexTip;
+        }
+
+        void HandlePads(Booth bo, bool myTurn)
+        {
+            for (int h = 0; h < 2; h++)
+            {
+                var tip = TipOf(h, out bool ok);
+                if (!ok) { bo.tipYWas[h] = 9f; continue; }
+                var p = bo.root.InverseTransformPoint(tip);
+                float top = DeckY + 0.018f;
+                for (int i = 0; i < 4; i++)
+                {
+                    var c = bo.pads[i].localPosition;
+                    if (Mathf.Abs(p.x - c.x) > PadSize * 0.6f || Mathf.Abs(p.z - c.z) > PadSize * 0.6f) continue;
+                    if (p.y < top + 0.015f && bo.tipYWas[h] >= top + 0.015f && p.y > top - 0.08f)
+                    {
+                        PadHit(bo, i, myTurn, true);
+                        Buzz(h, 0.6f, 0.05f);
+                    }
+                }
+                bo.tipYWas[h] = p.y;
+            }
+        }
+
+        void PadHit(Booth bo, int pad, bool scoring, bool local)
+        {
+            bo.padFlash[pad] = 1f;
+            Play(padClips[pad], pad == 3 ? 0.9f : 0.6f);
+            if (local && Versus) SendEvent(EvPad, pad);
+            if (!scoring) return;
+            // The nearest note in that lane within a quarter beat
+            Note best = null;
+            float bestErr = 0.26f;
+            foreach (var n in bo.notes)
+            {
+                if (n.done || n.lane != pad + 1) continue;
+                float err = Mathf.Abs(songBeat - n.beat);
+                if (err < bestErr) { bestErr = err; best = n; }
+            }
+            if (best == null) return;
+            best.done = true;
+            bool perfect = bestErr <= 0.12f;
+            Award(bo, perfect ? 100 : 60, perfect ? "PERFECT!" : "GOOD", perfect ? Palette.Lemon : Palette.Cyan, perfect ? 6f : 4f, local);
+        }
+
+        void Award(Booth bo, int points, string text, Color col, float hype, bool mine)
+        {
+            if (mine)
+            {
+                combo++;
+                score += Mathf.RoundToInt(points * (1f + Mathf.Min(combo, 20) / 20f));
+                if (combo >= 5) text += $"  x{combo}";
+                if (combo > 0 && combo % 10 == 0) { var ps = kit.Burst(bo.root, "Confetti", Palette.Pink, Palette.Lemon); ps.transform.localPosition = new Vector3(0, 1.9f, 0.2f); ps.Play(); Destroy(ps.gameObject, 2.5f); }
+            }
+            else cpuScore += Mathf.RoundToInt(points * 1.3f);
+            bo.hype = Mathf.Min(100f, bo.hype + hype);
+            if (!mine) cpuHype = bo.hype;
+            bo.judge.text = text;
+            bo.judge.color = col;
+            bo.judgeT = 0.5f;
+        }
+
+        void JudgeMisses(Booth bo, int seat, bool mine)
+        {
+            foreach (var n in bo.notes)
+            {
+                if (n.done || n.lane == 0) continue;
+                if (songBeat > n.beat + 0.26f)
+                {
+                    n.done = true;
+                    if (mine) { combo = 0; if (Versus) SendEvent(EvMiss); }
+                    bo.hype = Mathf.Max(0f, bo.hype - 5f);
+                    if (!mine) cpuHype = bo.hype;
+                    bo.judge.text = "MISS";
+                    bo.judge.color = new Color(1f, 0.35f, 0.4f);
+                    bo.judgeT = 0.4f;
+                }
+            }
+        }
+
+        void HandleScratch(Booth bo, float dt, bool myTurn)
+        {
+            var c = bo.platter.parent.localPosition + Vector3.up * 0.045f;
+            float top = c.y;
+            bool held = false;
+            for (int h = 0; h < 2 && !held; h++)
+            {
+                var s = Hand(h);
+                if (!s.tracked) continue;
+                var p = bo.root.InverseTransformPoint(s.palm);
+                var d = new Vector2(p.x - c.x, p.z - c.z);
+                float above = p.y - top;
+                bool onIt = d.magnitude < PlatterR + 0.04f && above > -0.04f && above < 0.12f && (Gripping(h) || above < 0.04f);
+                if (!onIt) continue;
+                held = true;
+                float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+                if (!bo.holding || bo.holdHand != h) { bo.holding = true; bo.holdHand = h; bo.holdAngle = ang; }
+                float delta = Mathf.DeltaAngle(bo.holdAngle, ang);
+                bo.holdAngle = ang;
+                // The record moves with your hand (opposite sense: we look at it from above in a turned frame)
+                bo.platterAngle -= delta;
+                float w = -delta * Mathf.Deg2Rad / Mathf.Max(dt, 1e-4f);
+                bo.omega = Mathf.Lerp(bo.omega, w, 0.5f);
+                if (myTurn && InScratchWindow(bo))
+                {
+                    float add = Mathf.Abs(delta) * Mathf.Deg2Rad;
+                    bo.scratchGauge += add;
+                    if (bo.scratchGauge > 0.8f)
+                    {
+                        bo.scratchGauge = 0f;
+                        Award(bo, 30, "WICKA WICKA!", Palette.Mint, 2.5f, true);
+                    }
+                }
+                if (Mathf.Abs(delta) > 4f) Buzz(h, Mathf.Clamp01(Mathf.Abs(delta) / 20f) * 0.5f, 0.03f);
+            }
+            if (!held)
+            {
+                bo.holding = false;
+                bo.holdHand = -1;
+                bo.omega = Mathf.Lerp(bo.omega, 3.46f, dt * 4f); // back to 33⅓
+                bo.platterAngle += bo.omega * Mathf.Rad2Deg * dt;
+            }
+            ScratchSound(bo, held);
+        }
+
+        void ScratchSound(Booth bo, bool held)
+        {
+            float rate = bo.omega / 3.46f;
+            if (held)
+            {
+                bo.scratchSrc.pitch = Mathf.Clamp(Mathf.Abs(rate) < 0.08f ? 0.01f : rate, -3f, 3f);
+                bo.scratchSrc.volume = Mathf.MoveTowards(bo.scratchSrc.volume, Mathf.Clamp01(Mathf.Abs(rate) * 0.9f), 0.4f);
+            }
+            else bo.scratchSrc.volume = Mathf.MoveTowards(bo.scratchSrc.volume, 0f, 0.2f);
+        }
+
+        bool InScratchWindow(Booth bo)
+        {
+            foreach (var n in bo.notes)
+                if (n.lane == 0 && songBeat >= n.beat - 0.25f && songBeat <= n.beat + n.len + 0.25f) return true;
+            return false;
+        }
+
+        // ---------------------------------------------------------------- the CPU DJ
+
+        void CpuTick(Booth bo, float dt)
+        {
+            while (cpuPlanNext < cpuPlan.Count && songBeat >= cpuPlan[cpuPlanNext].beat + cpuPlan[cpuPlanNext].err)
+            {
+                var (beat, lane, hit, err) = cpuPlan[cpuPlanNext++];
+                if (!hit) continue;
+                if (lane == 0) continue;
+                // Mark the note done and score it
+                foreach (var n in bo.notes)
+                    if (!n.done && n.lane == lane && Mathf.Abs(n.beat - beat) < 0.01f)
+                    {
+                        n.done = true;
+                        bo.padFlash[lane - 1] = 1f;
+                        Play(padClips[lane - 1], 0.45f);
+                        bool perfect = Mathf.Abs(err) <= 0.12f;
+                        Award(bo, perfect ? 100 : 60, perfect ? "PERFECT!" : "GOOD", perfect ? Palette.Lemon : Palette.Cyan, perfect ? 6f : 4f, false);
+                        break;
+                    }
+            }
+            // Scratching on its scratch bars
+            if (InScratchWindow(bo) && TradeOwner(Mathf.Max(0, TradeAt(songBeat))) == Other)
+            {
+                bo.omega = Mathf.Sin(Time.time * 18f) * 9f;
+                bo.scratchGauge += Mathf.Abs(bo.omega) * dt;
+                if (bo.scratchGauge > 1.1f) { bo.scratchGauge = 0f; Award(bo, 30, "WICKA WICKA!", Palette.Mint, 2.5f, false); }
+                bo.scratchSrc.pitch = Mathf.Clamp(bo.omega / 3.46f, -3f, 3f);
+                bo.scratchSrc.volume = 0.6f;
+            }
+            else
+            {
+                bo.omega = Mathf.Lerp(bo.omega, 3.46f, dt * 4f);
+                bo.scratchSrc.volume = Mathf.MoveTowards(bo.scratchSrc.volume, 0f, 0.2f);
+            }
+            bo.platterAngle += bo.omega * Mathf.Rad2Deg * dt;
+        }
+
+        // ---------------------------------------------------------------- friend
+
+        protected override void OnFriendState(int seat, int theirScore, float theirTime, float[] extra)
+        {
+            var bo = booths[Other];
+            if (extra.Length > 0) bo.hype = extra[0];
+            if (extra.Length > 1)
+            {
+                bo.omega = extra[1];
+                bool scratching = Mathf.Abs(extra[1] - 3.46f) > 1f;
+                bo.scratchSrc.pitch = Mathf.Clamp(extra[1] / 3.46f, -3f, 3f);
+                bo.scratchSrc.volume = scratching ? Mathf.Clamp01(Mathf.Abs(extra[1]) / 3.46f * 0.6f) : 0f;
+            }
+        }
+
+        protected override void OnFriendEvent(int seat, byte code, float value)
+        {
+            var bo = booths[Other];
+            if (code == EvPad)
+            {
+                int pad = Mathf.Clamp((int)value, 0, 3);
+                bo.padFlash[pad] = 1f;
+                Play(padClips[pad], 0.45f);
+                // Their notes: the nearest one counts as hit (just for their screen)
+                foreach (var n in bo.notes)
+                    if (!n.done && n.lane == pad + 1 && Mathf.Abs(songBeat - n.beat) < 0.3f) { n.done = true; break; }
+            }
+        }
+
+        // ---------------------------------------------------------------- visuals
+
+        void DrawHighway(Booth bo, int seat)
+        {
+            float speed = (HwyH - 0.07f) / BeatsShown;
+            foreach (var n in bo.notes)
+            {
+                float y0 = HitY + (n.beat - songBeat) * speed;
+                float y1 = n.lane == 0 ? y0 + n.len * speed : y0;
+                bool visible = y0 < HwyH * 0.5f && y1 > -HwyH * 0.5f && !(n.done && n.lane != 0) && songBeat < n.beat + n.len + 0.4f;
+                if (!visible)
+                {
+                    if (n.view != null) n.view.gameObject.SetActive(false);
+                    continue;
+                }
+                if (n.view == null)
+                {
+                    Color c = n.lane == 0 ? Palette.White : PadColors[n.lane - 1];
+                    n.view = VisualKit.Box(bo.highway, "Note", Vector3.zero, Vector3.one, kit.Neon(c, Env, 1.4f)).transform;
+                }
+                n.view.gameObject.SetActive(true);
+                float lo = Mathf.Max(y0, -HwyH * 0.5f), hi = Mathf.Min(y1, HwyH * 0.5f);
+                float h = n.lane == 0 ? Mathf.Max(0.01f, hi - lo) : 0.025f;
+                float y = n.lane == 0 ? (lo + hi) * 0.5f : Mathf.Clamp(y0, -HwyH * 0.5f, HwyH * 0.5f);
+                n.view.localPosition = new Vector3(LaneX(n.lane), y, -0.008f);
+                n.view.localScale = new Vector3(n.lane == 0 ? 0.05f : 0.085f, h, 0.01f);
+            }
+        }
+
+        void AnimateBeams(Booth bo, int seat)
+        {
+            float beatPhase = songBeat % 1f;
+            for (int k = 0; k < 2; k++)
+            {
+                float swing = Mathf.Sin((songBeat * 0.5f + k) * Mathf.PI) * 35f;
+                var dir = Quaternion.Euler(38f + 10f * Mathf.Sin(songBeat * 0.25f), swing + (k == 0 ? -20f : 20f), 0) * Vector3.forward; // down onto the dance floor
+                var origin = new Vector3(k == 0 ? -0.45f : 0.45f, 2.6f, 0.1f);
+                bo.beams[k].SetPosition(0, origin);
+                bo.beams[k].SetPosition(1, origin + dir * 2.4f);
+                bo.beams[k].widthMultiplier = 0.04f + 0.05f * (1f - beatPhase) * (bo.hype / 100f);
+            }
+        }
+
+        void AnimateCrowd(float dt)
+        {
+            float beat = songBeat;
+            float bounce = Mathf.Abs(Mathf.Sin(beat * Mathf.PI));
+            foreach (var d in crowd)
+            {
+                var bo = booths[d.side];
+                float hype = bo.hype / 100f;
+                float jump = bounce * (0.03f + 0.16f * hype);
+                var p = d.t.localPosition;
+                d.t.localPosition = new Vector3(p.x, 0.02f + jump, p.z);
+                float arms = Mathf.Lerp(20f, 160f, Mathf.Clamp01(hype * 1.3f)) + 20f * Mathf.Sin(beat * Mathf.PI + d.phase);
+                d.armL.localRotation = Quaternion.Euler(0, 0, arms);
+                d.armR.localRotation = Quaternion.Euler(0, 0, -arms);
+                d.t.localRotation = Quaternion.Euler(0, 180f + 12f * Mathf.Sin(beat * Mathf.PI * 0.5f + d.phase) * hype, 0);
+            }
+        }
+
+        protected override void ShowScore()
+        {
+            int them = CpuRival ? cpuScore : friendScore;
+            int trade = TradeAt(songBeat);
+            string who = trade < 0 ? "" : TradeOwner(trade) == Me ? "YOUR TURN!" : CpuRival ? "CPU'S TURN" : "RIVAL'S TURN";
+            scoreText.text = songBeat < 0 ? "" : trade < 0 ? (songBeat < IntroBeats ? "DROP THE NEEDLE…" : "") : songBeat >= IntroBeats + Trades * TradeBeats ? "AND THE CROWD SAYS…" : who;
+            string rival = CpuRival ? "CPU" : "RIVAL";
+            scoresText.text = $"YOU <color=#FFE45C>{score}</color>     ·     <color=#FFE45C>{them}</color> {rival}";
+            infoText.text = trade >= 0 && songBeat < IntroBeats + Trades * TradeBeats ? $"TURN {trade + 1} OF {Trades}" : "";
+            float lead = (score - them) / (float)Mathf.Max(1, score + them);
+            // My side of the meter: seat 0 is on the screen's local +X
+            float sign = Me == 0 ? 1f : -1f;
+            if (meterKnob != null) meterKnob.localPosition = new Vector3(Mathf.Clamp(lead * sign, -1f, 1f) * 0.95f, -0.13f, -0.015f);
+        }
+
+        protected override string FinalText => score > (CpuRival ? cpuScore : friendScore) ? "<color=#FFE45C>YOU WIN!</color>" : score == (CpuRival ? cpuScore : friendScore) ? "TIE!" : CpuRival ? "CPU WINS" : "RIVAL WINS";
+
+        protected override string OverLine(bool best)
+        {
+            if (!CpuRival) return base.OverLine(best);
+            string r = score > cpuScore ? "<color=#FFE45C>The crowd picks YOU!</color>" : score < cpuScore ? "The crowd picks the CPU…" : "The crowd can't decide!";
+            return $"{r}   {score} – {cpuScore}" + (best ? "\n<color=#FFE45C>NEW HIGH SCORE!</color>" : "");
+        }
+
+        protected override void OnRoundStop()
+        {
+            foreach (var v in voices) v.Stop();
+            dropSrc.Stop();
+            foreach (var bo in booths)
+            {
+                bo.scratchSrc.volume = 0f;
+                bo.scratchSrc.Stop();
+                bo.judge.text = "";
+                bo.turnText.text = "";
+                foreach (var n in bo.notes) if (n.view != null) n.view.gameObject.SetActive(false);
+            }
+        }
+
+        protected override void ShowAttract()
+        {
+            base.ShowAttract();
+            if (scoresText == null) return;
+            scoreText.text = "DJ BATTLE";
+            scoresText.text = "";
+            infoText.text = "Trade turns on the decks. Scratch, tap, hype the crowd!";
+        }
+
+        protected override void AttractTick(float dt)
+        {
+            // The crowd idles and the records spin
+            songBeat += dt * Bps * 0.5f;
+            foreach (var bo in booths) { bo.hype = 15f; bo.platterAngle -= 200f * dt; bo.platter.localRotation = Quaternion.Euler(0, bo.platterAngle, 0); }
+            AnimateCrowd(dt);
+        }
+
+        /// <summary>Editor stills: mid-battle, notes on the screens.</summary>
+        public void PreviewPlaying()
+        {
+            BuildCharts();
+            songBeat = TradeStart(2) + 2f;
+            booths[0].hype = 80f;
+            booths[1].hype = 45f;
+            score = 2380;
+            cpuScore = 1910;
+            for (int s = 0; s < 2; s++) { DrawHighway(booths[s], s); AnimateBeams(booths[s], s); booths[s].turnText.text = s == 0 ? "<color=#FFE45C>YOUR TURN!</color>" : "CPU  ·  next turn in 3 bars"; }
+            booths[0].judge.text = "PERFECT!  x12";
+            AnimateCrowd(0f);
+            ShowScore();
+        }
+    }
+}

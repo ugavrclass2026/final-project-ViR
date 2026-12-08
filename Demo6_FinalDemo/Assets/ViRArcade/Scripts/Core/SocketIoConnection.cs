@@ -4,7 +4,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace ViR.Editor
+namespace ViR
 {
     /// <summary>
     /// The small part of Socket.IO v4 that VelChat needs, over a plain WebSocket: the Engine.IO handshake, ping/pong,

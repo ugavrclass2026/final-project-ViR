@@ -86,6 +86,8 @@ namespace ViR.Mini
                 CabinetStyle.RingFling => root.gameObject.AddComponent<RingFling>(),
                 CabinetStyle.AxeThrow => root.gameObject.AddComponent<AxeThrow>(),
                 CabinetStyle.BoardSurfer => root.gameObject.AddComponent<BoardSurfer>(),
+                CabinetStyle.BossForge => root.gameObject.AddComponent<BossForge>(),
+                CabinetStyle.DJBattle => root.gameObject.AddComponent<DJBattle>(),
                 _ => root.gameObject.AddComponent<TargetBlaster>(),
             };
             g.kit = kit;

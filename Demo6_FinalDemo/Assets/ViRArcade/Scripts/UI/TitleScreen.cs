@@ -220,7 +220,7 @@ namespace ViR
             kit.NeonFrame(root, new Vector3(0, LogoY - 0.12f, LogoZ + 0.24f), total + 0.7f, 1.75f, Palette.Cyan, E, 0.03f);
             // Underline and subtitle
             kit.NeonTube(root, new Vector3(-2.6f, LogoY - 0.62f, LogoZ - 0.1f), new Vector3(2.6f, LogoY - 0.62f, LogoZ - 0.1f), Palette.Pink, E, 0.025f);
-            subtitle = VisualKit.Text(root, "A NEON VR ARCADE  ·  16 GAMES  ·  PLAY WITH A FRIEND", new Vector3(0, LogoY - 0.9f, LogoZ - 0.1f), 0.16f, Palette.Cyan, 7f, true, Palette.Purple);
+            subtitle = VisualKit.Text(root, "A NEON VR ARCADE  ·  18 GAMES  ·  PLAY WITH A FRIEND", new Vector3(0, LogoY - 0.9f, LogoZ - 0.1f), 0.16f, Palette.Cyan, 7f, true, Palette.Purple);
         }
 
         void BuildPanel(VisualKit kit)

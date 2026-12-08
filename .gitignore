@@ -31,3 +31,7 @@ __pycache__/
 
 # Cloudflare upload bundle
 vir-arcade-website.zip
+
+# VelChat host copied into Resources only while a build runs
+**/Resources/VelChatHost.txt
+**/Resources/VelChatHost.txt.meta
