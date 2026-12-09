@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using UnityEngine;
@@ -193,6 +194,8 @@ namespace ViR
             if (channel == PoseChannel && TryDecodePose(data, out var p))
             {
                 remoteTarget = p;
+                snaps.Add((Time.realtimeSinceStartup, p));
+                if (snaps.Count > 40) snaps.RemoveRange(0, snaps.Count - 40);
                 if (!remoteHasPose) SnapRemote();
                 remoteHasPose = true;
                 lastRemotePose = Time.realtimeSinceStartup;
@@ -221,16 +224,19 @@ namespace ViR
             if (!show)
             {
                 Remote.SetVisible(false);
-                if (!connected) remoteHasPose = false;
+                if (!connected) { remoteHasPose = false; snaps.Clear(); }
                 return;
             }
             bool appearing = !Remote.Visible;
             // They teleported (or snap-turned): jump there instead of sliding across the arcade
             if (appearing || (remoteHead.localPosition - remoteTarget.head).sqrMagnitude > 0.6f * 0.6f) SnapRemote();
-            float k = 1f - Mathf.Exp(-18f * Time.deltaTime);
-            Follow(remoteHead, remoteTarget.head, remoteTarget.headRot, k);
-            if (remoteTarget.leftTracked) Follow(remoteLeft, remoteTarget.left, remoteTarget.leftRot, k);
-            if (remoteTarget.rightTracked) Follow(remoteRight, remoteTarget.right, remoteTarget.rightRot, k);
+            // Shown a moment in the past, gliding between the two updates either side of that moment: smooth even
+            // though updates arrive ~30 a second, unevenly, and sometimes not at all.
+            var at = Sample(Time.realtimeSinceStartup - InterpDelay);
+            float k = 1f - Mathf.Exp(-40f * Time.deltaTime);   // just rounds off the corners
+            Follow(remoteHead, at.head, at.headRot, k);
+            if (at.leftTracked) Follow(remoteLeft, at.left, at.leftRot, k);
+            if (at.rightTracked) Follow(remoteRight, at.right, at.rightRot, k);
             Remote.tracking.trackLeftHand = remoteTarget.leftTracked;
             Remote.tracking.trackRightHand = remoteTarget.rightTracked;
             Remote.SetVisible(true);
@@ -240,6 +246,31 @@ namespace ViR
                 if (remoteLook != null) Remote.Import(remoteLook);
                 Remote.SkeletonScale = remoteScale;
             }
+        }
+
+        const float InterpDelay = 0.1f;
+        readonly List<(float t, AvatarPose p)> snaps = new List<(float, AvatarPose)>();
+
+        /// <summary>The friend's pose at time t, between the two received updates around it (a teleport jumps).</summary>
+        AvatarPose Sample(float t)
+        {
+            if (snaps.Count == 0) return remoteTarget;
+            if (t <= snaps[0].t) return snaps[0].p;
+            for (int i = snaps.Count - 1; i > 0; i--)
+            {
+                var (t0, a) = snaps[i - 1];
+                var (t1, b) = snaps[i];
+                if (t < t0) continue;
+                if (t > t1) return b;   // newer than everything we have: hold the latest
+                if ((b.head - a.head).sqrMagnitude > 0.6f * 0.6f) return b;   // teleported: no sliding
+                float u = t1 - t0 > 1e-4f ? (t - t0) / (t1 - t0) : 1f;
+                var o = b;
+                o.head = Vector3.Lerp(a.head, b.head, u); o.headRot = Quaternion.Slerp(a.headRot, b.headRot, u);
+                if (a.leftTracked && b.leftTracked) { o.left = Vector3.Lerp(a.left, b.left, u); o.leftRot = Quaternion.Slerp(a.leftRot, b.leftRot, u); }
+                if (a.rightTracked && b.rightTracked) { o.right = Vector3.Lerp(a.right, b.right, u); o.rightRot = Quaternion.Slerp(a.rightRot, b.rightRot, u); }
+                return o;
+            }
+            return snaps[snaps.Count - 1].p;
         }
 
         void Follow(Transform t, Vector3 localPos, Quaternion localRot, float k)

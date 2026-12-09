@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Arcadium: a mixed-reality neon arcade for Meta Quest 3 by Vi Doan and Reagan Pastor. Air hockey, ZAP-A-ZORB, a photo booth and two-headset play, right in your room.">
+    <meta name="description" content="Arcadium: a mixed-reality neon arcade for Meta Quest 3 by Vi Doan and Reagan Pastor. 18 games, avatars, a photo booth and two-headset play, right in your room.">
     <title>Arcadium — Vi Doan &amp; Reagan Pastor</title>
     <link rel="stylesheet" href="styles.css">
   </head>
@@ -17,7 +17,7 @@
         <a href="#booth">Photo booth</a>
         <a href="#together">Together</a>
         <a href="#team">Team</a>
-        <a href="#play" class="nav-cta">Come play</a>
+        <a href="#get" class="nav-cta">Download</a>
       </nav>
     </header>
 
@@ -27,10 +27,11 @@
           <p class="eyebrow">Final project · <span>Virtual Reality · Fall 2026</span></p>
           <h1 id="project-title"><span class="neon-pink">Arca</span><span class="neon-cyan">dium</span></h1>
           <p class="tagline">The arcade that comes to you.</p>
-          <p class="intro">A neon arcade appears around you in your real room on the Meta Quest 3. Games hover on a glowing track, and pressing PLAY dissolves your room into that game's world.</p>
+          <p class="intro">A neon arcade appears around you in your real room on the Meta Quest 3: eighteen games in little pods, each one set up and ready to play where it stands. Walk up, press SOLO or WITH A FRIEND, and play.</p>
           <div class="hero-actions">
             <a class="button" href="#trailer">Watch the commercial <span aria-hidden="true">▶</span></a>
             <a class="button ghost" href="#games">See the games <span aria-hidden="true">↓</span></a>
+            <a class="button ghost" href="https://github.com/ugavrclass2026/final-project-ViR/releases/latest">Download the APK <span aria-hidden="true">⬇</span></a>
           </div>
           <p class="byline">Created by <strong>Vi Doan</strong> &amp; <strong>Reagan Pastor</strong></p>
         </div>
@@ -45,13 +46,14 @@
           <h2 id="overview-title">Your room,<br>after hours</h2>
         </div>
         <div class="overview-copy">
-          <p class="lead">Arcadium fills a physical room with a blacklight carpet, rows of cabinets, a token machine, a prize counter and a neon hover-track that brings each game to you.</p>
-          <p>Every game floats around the track with a glowing <strong>PLAY SPOT</strong> on the floor. Step onto it, press <strong>PLAY</strong> on the console at your left hand, and the arcade fades away into a game world built just for that game. Bring a friend with a second Quest and you share the same arcade, in the same spot, in the same room.</p>
+          <p class="lead">Arcadium fills a physical room with a blacklight carpet, rows of cabinets, a prize counter, a photo booth and eighteen games you can walk up to and play.</p>
+          <p>Small games stand in <strong>pods</strong> of three that face outward (CLASSIC, BALANCE BOARD and CARNIVAL), and the big ones (Air Hockey, the Dance stage, Boss Forge, the Claw Machine and more) stand on their own. Every game is always set up where it stands: walk up, press <strong>SOLO</strong> or <strong>WITH A FRIEND</strong> on its post, and play. Bring a friend with a second Quest and you share the same arcade.</p>
           <dl class="project-details">
             <div><dt>Platform</dt><dd>Meta Quest 3 · mixed reality passthrough</dd></div>
             <div><dt>Engine</dt><dd>Unity 6 · URP · Meta XR SDK</dd></div>
             <div><dt>Input</dt><dd>Bare hands or Touch controllers</dd></div>
-            <div><dt>Players</dt><dd>Solo, vs. bot, or two headsets in one room</dd></div>
+            <div><dt>Players</dt><dd>Solo, vs. CPU, two people sharing a headset, or two headsets</dd></div>
+            <div><dt>Extras</dt><dd>Wii Balance Board via an M5StickC · spectator web page</dd></div>
           </dl>
         </div>
       </section>
@@ -69,59 +71,174 @@
         </div>
       </section>
 
-      <section id="play" class="section" aria-labelledby="play-title">
+      <section id="get" class="section" aria-labelledby="get-title">
         <div class="event">
           <div>
-            <p class="eyebrow">Live demo</p>
-            <h2 id="play-title"><span class="neon-yellow">Come play</span> <span class="neon-pink">Arcadium</span></h2>
-            <p class="event-copy">Put on a Quest 3, step into the arcade, and challenge a friend to air hockey or ZAP-A-ZORB.</p>
+            <p class="eyebrow">Get it</p>
+            <h2 id="get-title"><span class="neon-yellow">Play</span> <span class="neon-pink">Arcadium</span></h2>
+            <p class="event-copy">Install the APK on a Meta Quest 3 in developer mode (Meta Quest Developer Hub, SideQuest or <code>adb install</code>). With no headset, open the Unity project and press Play: walk with WASD, look with the right mouse button, and your mouse is your hand.</p>
+            <p class="event-copy"><a class="button" href="https://github.com/ugavrclass2026/final-project-ViR/releases/latest">Download the latest release <span aria-hidden="true">⬇</span></a></p>
           </div>
           <dl class="event-details">
-            <div><dt>When</dt><dd>Tuesday, December 8<br>12–3 pm</dd></div>
-            <div><dt>Where</dt><dd>Miller Learning Center<br>Room 368</dd></div>
+            <div><dt>Two players</dt><dd>Both headsets on the same Wi-Fi.<br>They find each other by themselves.</dd></div>
+            <div><dt>Watch along</dt><dd>Any laptop on that Wi-Fi:<br>the address in Settings (port 8090)</dd></div>
+            <div><dt>Demo day</dt><dd>Played live at the MLC,<br>Dec 8, 2026</dd></div>
           </dl>
         </div>
       </section>
 
       <section id="games" class="section" aria-labelledby="games-title">
         <div class="section-heading">
-          <div><p class="eyebrow">On the track</p><h2 id="games-title">Four games, four worlds</h2></div>
-          <p>Each game transforms the room into its own environment.</p>
+          <div><p class="eyebrow">In the arcade</p><h2 id="games-title">Eighteen games, one arcade</h2></div>
+          <p>Every game is set up where it stands. Two-player games have SOLO and WITH A FRIEND buttons.</p>
         </div>
-        <div class="game-grid">
+        <div class="game-grid many">
           <article class="game-card pink">
-            <img src="images/airhockey.jpg" alt="Player's view down a neon air hockey table, floating over a glowing grid" loading="lazy">
+            <img src="images/games/airhockey.jpg" alt="Air Hockey in Arcadium" loading="lazy">
             <div class="game-body">
               <p class="status playable">Playable</p>
               <h3>Air Hockey</h3>
-              <p>Grab your mallet with your bare hand and play a real-feeling puck on an air cushion. Two players on two headsets, or you vs. a practice bot. First to 7.</p>
+              <p>Grab your mallet with your bare hand and play a real-feeling puck on an air cushion. First to 7, vs. a friend or a practice bot.</p>
             </div>
           </article>
           <article class="game-card cyan">
-            <img src="images/zorb.jpg" alt="Close-up of round, googly-eyed Zorb creatures popping out of a purple saucer, with a +300 combo score" loading="lazy">
+            <img src="images/games/zapazorb.jpg" alt="ZAP-A-ZORB in Arcadium" loading="lazy">
             <div class="game-body">
               <p class="status playable">Playable</p>
               <h3>ZAP-A-ZORB</h3>
-              <p>Whack-a-mole, alien edition. Zap the Zorbs as they pop out of the saucer and chain hits for combos. Play solo or head-to-head on two saucers.</p>
+              <p>Whack-a-mole, alien edition: bonk the Zorbs as they pop out of the saucer, and don't bonk the bomb.</p>
             </div>
           </article>
           <article class="game-card yellow">
-            <img src="images/dance.jpg" alt="Dance Revolution stage with an arrow screen, speakers and a neon dance floor" loading="lazy">
+            <img src="images/games/hoops.jpg" alt="Hoop Shot in Arcadium" loading="lazy">
             <div class="game-body">
-              <p class="status coming">Coming soon</p>
-              <h3>Dance Revolution</h3>
-              <p>The stage, lights and arrow screen are built and selectable from the track. Gameplay is next on the list.</p>
+              <p class="status playable">Playable</p>
+              <h3>Hoop Shot</h3>
+              <p>Grab a ball, sink it, and beat your friend on the hoop next to yours.</p>
             </div>
           </article>
           <article class="game-card purple">
-            <img src="images/claw.jpg" alt="Prize Claw machine full of plush toys beside shelves of prizes" loading="lazy">
+            <img src="images/games/dance.jpg" alt="Dance Revolution in Arcadium" loading="lazy">
             <div class="game-body">
-              <p class="status coming">Coming soon</p>
+              <p class="status playable">Playable</p>
+              <h3>Dance Revolution</h3>
+              <p>Pick a song and copy the dancer, arms and feet, on a light-up stage.</p>
+            </div>
+          </article>
+          <article class="game-card pink">
+            <img src="images/games/blaster.jpg" alt="Target Blaster in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Target Blaster</h3>
+              <p>Aim, pull the trigger, pew pew. Pop the targets before time runs out.</p>
+            </div>
+          </article>
+          <article class="game-card cyan">
+            <img src="images/games/skeeball.jpg" alt="Skee-Ball in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Skee-Ball</h3>
+              <p>Roll it up the lane and aim for the 100s.</p>
+            </div>
+          </article>
+          <article class="game-card yellow">
+            <img src="images/games/tower.jpg" alt="Tower Tumble in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Tower Tumble</h3>
+              <p>March on the balance board to climb to the trophy while the boss rolls drums at you.</p>
+            </div>
+          </article>
+          <article class="game-card purple">
+            <img src="images/games/claw.jpg" alt="Claw Machine in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
               <h3>Claw Machine</h3>
-              <p>A prize claw stocked with 3D toys we generated with AI: dinos, robots, ducks, unicorns and more. Its world is ready, and the claw is up next.</p>
+              <p>Steer the claw with the joystick and win an accessory capsule to wear.</p>
+            </div>
+          </article>
+          <article class="game-card pink">
+            <img src="images/games/pinball.jpg" alt="Neon Pinball in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Neon Pinball</h3>
+              <p>Triggers flip. Light up N-E-O-N for multiball.</p>
+            </div>
+          </article>
+          <article class="game-card cyan">
+            <img src="images/games/jumprope.jpg" alt="Jump Rope in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Jump Rope</h3>
+              <p>Hop on the balance board as the rope swings under you.</p>
+            </div>
+          </article>
+          <article class="game-card yellow">
+            <img src="images/games/splash.jpg" alt="Splash Race in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Splash Race</h3>
+              <p>Squirt the moving bullseye and fill your rocket before your rival.</p>
+            </div>
+          </article>
+          <article class="game-card purple">
+            <img src="images/games/hammer.jpg" alt="Hammer Tower in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Hammer Tower</h3>
+              <p>Swing the mallet and ring the bell.</p>
+            </div>
+          </article>
+          <article class="game-card pink">
+            <img src="images/games/jam.jpg" alt="Neon Jam in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Neon Jam</h3>
+              <p>Drums or keys: hit the notes as they reach you and rock the band.</p>
+            </div>
+          </article>
+          <article class="game-card cyan">
+            <img src="images/games/ringfling.jpg" alt="Ring Fling in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Ring Fling</h3>
+              <p>Toss rings over the bottles. The far rows score big.</p>
+            </div>
+          </article>
+          <article class="game-card yellow">
+            <img src="images/games/axethrow.jpg" alt="Axe Throw in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Axe Throw</h3>
+              <p>Throw axes overhand at the target. Bullseye 6, kill shot 8.</p>
+            </div>
+          </article>
+          <article class="game-card purple">
+            <img src="images/games/surfer.jpg" alt="Board Surfer in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Board Surfer</h3>
+              <p>Lean on the balance board to carve and hop to jump the neon wave.</p>
+            </div>
+          </article>
+          <article class="game-card pink">
+            <img src="images/games/bossforge.jpg" alt="Boss Forge in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>Boss Forge</h3>
+              <p>Build a boss in secret with the AI, then battle your friend's.</p>
+            </div>
+          </article>
+          <article class="game-card cyan">
+            <img src="images/games/djbattle.jpg" alt="DJ Battle in Arcadium" loading="lazy">
+            <div class="game-body">
+              <p class="status playable">Playable</p>
+              <h3>DJ Battle</h3>
+              <p>Trade turns on the decks: scratch, tap the pads and hype the crowd.</p>
             </div>
           </article>
         </div>
+        <figure class="hero-image" style="margin-top:2rem"><img src="images/layout.jpg" alt="The whole arcade from above: pods of three small games and the big games standing on their own" loading="lazy"></figure>
       </section>
 
       <section class="section feature" aria-labelledby="airhockey-title">
@@ -139,25 +256,25 @@
 
       <section id="how" class="section" aria-labelledby="how-title">
         <div class="section-heading">
-          <div><p class="eyebrow">How it works</p><h2 id="how-title">Hop, glide, play</h2></div>
+          <div><p class="eyebrow">How it works</p><h2 id="how-title">Walk, hop, play</h2></div>
           <p>Hands or controllers. No menus to dig through.</p>
         </div>
         <div class="steps">
           <figure class="step">
             <img src="images/welcome.jpg" alt="Welcome sign above the first game's play spot" loading="lazy">
-            <figcaption><span>01</span><strong>Start on a play spot</strong> You begin on the first game's glowing floor spot, with the welcome sign in front of you.</figcaption>
+            <figcaption><span>01</span><strong>Start in the arcade</strong> The welcome sign is in front of you, and every game is around you, ready to play.</figcaption>
           </figure>
           <figure class="step">
-            <img src="images/console.jpg" alt="Console at the player's left hand with PLAY and arrow buttons" loading="lazy">
-            <figcaption><span>02</span><strong>Ride the track</strong> Touch <b>&lt;</b> or <b>&gt;</b> on the console at your left hand to fly to the previous or next game.</figcaption>
+            <img src="images/games/ringfling.jpg" alt="A game with its SOLO and WITH A FRIEND posts and P1 / P2 circles on the floor" loading="lazy">
+            <figcaption><span>02</span><strong>Walk up to a game</strong> Walk with the left thumbstick (or point a finger), or hop: thumbstick forward, or left palm up and poke <b>HOP</b>.</figcaption>
           </figure>
           <figure class="step">
             <img src="images/comfort.jpg" alt="View with a soft dark comfort vignette while moving" loading="lazy">
-            <figcaption><span>03</span><strong>Move freely</strong> Aim at the floor and pinch to <b>hop</b>, or pinch and hold to <b>glide</b>. A soft comfort fade helps with motion sickness.</figcaption>
+            <figcaption><span>03</span><strong>Press SOLO or WITH A FRIEND</strong> SOLO plays you against the CPU. WITH A FRIEND waits for a second headset (or two of you share one) and starts you both together.</figcaption>
           </figure>
           <figure class="step">
-            <img src="images/transition.jpg" alt="The arcade fading into an empty starfield as a game world loads" loading="lazy">
-            <figcaption><span>04</span><strong>Press PLAY</strong> The room dissolves into the game's world. Turn your left palm up and poke <b>EXIT</b> to come back.</figcaption>
+            <img src="images/return.jpg" alt="Walking back out into the arcade" loading="lazy">
+            <figcaption><span>04</span><strong>Walk away to leave</strong> The game ends by itself when you walk off, or turn your left palm up and poke <b>EXIT</b>.</figcaption>
           </figure>
         </div>
         <div class="controls">
@@ -166,13 +283,12 @@
             <table>
               <thead><tr><th scope="col"></th><th scope="col">Hands</th><th scope="col">Controllers</th></tr></thead>
               <tbody>
-                <tr><th scope="row">Hop</th><td>Aim at floor + quick pinch</td><td>Aim + tap trigger</td></tr>
-                <tr><th scope="row">Glide</th><td>Aim + pinch and hold</td><td>Aim + hold trigger</td></tr>
-                <tr><th scope="row">Next / previous game</th><td>Touch &lt; &gt;</td><td>&lt; &gt; on the console, or flick a thumbstick</td></tr>
-                <tr><th scope="row">Play</th><td>Touch PLAY</td><td>Point at PLAY + trigger</td></tr>
-                <tr><th scope="row">Grab a mallet</th><td>Close your hand on it</td><td>Grip</td></tr>
-                <tr><th scope="row">Leave a game</th><td>Left palm up, poke EXIT</td><td>B</td></tr>
-                <tr><th scope="row">Settings</th><td>Left palm up, poke SETTINGS</td><td>Menu button</td></tr>
+                <tr><th scope="row">Walk</th><td>Point a finger where you want to go</td><td>Left thumbstick</td></tr>
+                <tr><th scope="row">Hop</th><td>Left palm up, poke HOP</td><td>Thumbstick forward</td></tr>
+                <tr><th scope="row">Start a game</th><td>Poke SOLO or WITH A FRIEND</td><td>Point at it + trigger</td></tr>
+                <tr><th scope="row">Grab (mallet, ball, ring, axe)</th><td>Close your hand on it</td><td>Grip</td></tr>
+                <tr><th scope="row">Leave a game</th><td>Walk away, or left palm up and poke EXIT</td><td>Walk away, or B</td></tr>
+                <tr><th scope="row">Settings</th><td>Poke the gear by your left hip</td><td>Menu button</td></tr>
               </tbody>
             </table>
           </div>
@@ -205,7 +321,7 @@
       <section id="together" class="section" aria-labelledby="together-title">
         <div class="section-heading">
           <div><p class="eyebrow">Multiplayer</p><h2 id="together-title">Better with a friend</h2></div>
-          <p>Two Quest 3s in the same room find each other automatically.</p>
+          <p>Two Quest 3s on the same Wi-Fi find each other automatically.</p>
         </div>
         <div class="together-grid">
           <figure>
@@ -217,7 +333,7 @@
             <figcaption><span>Shared space</span> A shared spatial anchor lines up both arcades, so you see your friend's avatar exactly where they stand in the real room.</figcaption>
           </figure>
         </div>
-        <p class="note">When either player hops, glides or rides the track, you both move together, so your real positions next to each other stay right. PLAY and exiting are shared too.</p>
+        <p class="note">Press <b>WITH A FRIEND</b> on a two-player game and the screen shows a lobby card until your friend presses it too, then you both count down to the same GO! A glowing sign shows your friend which machine you're waiting at. Campus Wi-Fi blocks headsets from talking to each other, so we bring our own network: the M5StickC that reads the Wii Balance Board also runs a small <b>ViR-Arcade</b> Wi-Fi.</p>
       </section>
 
       <section id="team" class="section team" aria-labelledby="team-title">

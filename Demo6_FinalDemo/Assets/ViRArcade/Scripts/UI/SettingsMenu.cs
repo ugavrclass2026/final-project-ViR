@@ -123,7 +123,9 @@ namespace ViR
             moveOn = Button(kit, p, ">", new Vector2(0.24f, 0.08f), Palette.Lemon);
 
             Label(kit, p, "PLAYING\nTOGETHER", new Vector2(-0.2f, -0.02f));
-            lineUp = Button(kit, p, "LINE UP", new Vector2(0.13f, -0.02f), Palette.Cyan);
+            lineUp = Button(kit, p, "LINE UP", new Vector2(0.02f, -0.02f), Palette.Cyan);
+            // Testing two players: pretend the Wi-Fi is bad (OFF / 100 ms / 250 ms + 10% lost). F3 on a laptop.
+            netSim = Button(kit, p, "FAKE LAG\nOFF", new Vector2(0.24f, -0.02f), Palette.Pink);
             spotMarker = kit.Ring(transform, "LineUpSpot", Vector3.zero, 0.04f, Palette.Cyan, E, 0.008f).transform;
             spotMarker.gameObject.SetActive(false);
 
@@ -139,7 +141,7 @@ namespace ViR
             layout = Button(kit, p, "LAYOUT", new Vector2(-0.2f, -0.33f), Palette.Cyan);   // RING or PODS (next start)
             boardCal = Button(kit, p, "WII BOARD", new Vector2(0.2f, -0.33f), Palette.Lemon);   // connect + calibrate the balance board
             statusText = VisualKit.Text(p, "", new Vector3(0, -0.395f, -0.006f), 0.022f, Palette.Cream, 0.58f, false);
-            all = new[] { volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn, layout, boardCal };
+            all = new[] { volDown, volUp, mute, heightDown, heightUp, setFloor, reset, close, moveOff, moveOn, lineUp, fadeOff, fadeOn, layout, boardCal, netSim };
 
             volDown.Pressed += () => GameSettings.SetVolume(GameSettings.Volume - 0.1f);
             volUp.Pressed += () => GameSettings.SetVolume(GameSettings.Volume + 0.1f);
@@ -150,6 +152,7 @@ namespace ViR
             moveOff.Pressed += () => GameSettings.SetMoveMode(GameSettings.MoveMode - 1);
             moveOn.Pressed += () => GameSettings.SetMoveMode(GameSettings.MoveMode + 1);
             lineUp.Pressed += StartLineUp;
+            netSim.Pressed += CycleNetSim;
             fadeOff.Pressed += () => GameSettings.SetComfortFade(false);
             fadeOn.Pressed += () => GameSettings.SetComfortFade(true);
             foreach (var b in all) b.Pressed += Refresh; // pointer presses update the values too
@@ -247,20 +250,36 @@ namespace ViR
             statusText.text = "Touch the real floor with a fingertip and hold still…";
         }
 
+        PokeButton netSim;
+        static int netSimLevel;
+
+        /// <summary>OFF → 100 ms → 250 ms + 10% lost → OFF: try the two-player games on a "bad Wi-Fi".</summary>
+        static void CycleNetSim()
+        {
+            netSimLevel = (netSimLevel + 1) % 3;
+            AirHockey.AirHockeyNet.SimDelay = netSimLevel == 0 ? 0f : netSimLevel == 1 ? 0.05f : 0.125f;   // each way
+            AirHockey.AirHockeyNet.SimLoss = netSimLevel == 2 ? 0.1f : 0f;
+        }
+
+        static string NetSimLabel => netSimLevel == 0 ? "FAKE LAG\nOFF" : netSimLevel == 1 ? "FAKE LAG\n100 ms" : "FAKE LAG\n250+10%";
+
         void Refresh()
         {
             if (volumeText == null) return;
             volumeText.text = GameSettings.Muted ? "MUTED" : $"{Mathf.RoundToInt(GameSettings.Volume * 100)}%";
             heightText.text = HeightLabel();
+            if (netSim != null && netSim.label != null) netSim.label.text = NetSimLabel;
             if (layout != null && layout.label != null) layout.label.text = "LAYOUT\n" + (ArcadeLayout.PodsNextStart ? "PODS" : "RING");
             moveText.text = GameSettings.MoveMode == 2 ? "OFF" : GameSettings.MoveMode == 1 ? "WALK + HOP" : "HOP";
             fadeText.text = GameSettings.ComfortFade ? "ON" : "OFF";
             if (!calibrating && lineStep == 0)
             {
                 var spec = SpectatorStream.Instance;
-                statusText.text = spec != null && spec.Url.Length > 0
+                var ses = ArcadeSession.Instance;
+                string net = ses != null && ses.Connected ? $"\n<color=#7FE8FF>NET</color> {ses.NetStats}" : "";
+                statusText.text = (spec != null && spec.Url.Length > 0
                     ? $"Watch on a laptop (same Wi-Fi): <color=#7CFFB2>{spec.Url}</color>" + (spec.Watchers > 0 ? $"  <color=#FFE45C>({spec.Watchers} watching)</color>" : "")
-                    : "Floor wrong? Touch SET FLOOR, then touch the floor.";
+                    : "Floor wrong? Touch SET FLOOR, then touch the floor.") + net;
             }
         }
 
@@ -273,6 +292,8 @@ namespace ViR
             bool menuButton = (OVRInput.GetDown(OVRInput.Button.Start)) ||
                               (Keyboard.current != null && Keyboard.current.f2Key.wasPressedThisFrame);
             if (menuButton) { if (IsOpen) Close(); else Open(); }
+            if (Keyboard.current != null && Keyboard.current.f3Key.wasPressedThisFrame) { CycleNetSim(); Refresh(); Debug.Log("[NET] fake lag: " + NetSimLabel.Replace("\n", " ")); }
+            if (IsOpen && !calibrating && lineStep == 0 && Time.frameCount % 30 == 0) Refresh();   // live NET line
             if (IsOpen && heightText != null && Time.frameCount % 20 == 0) heightText.text = HeightLabel(); // follows you standing up / sitting down
 
             PlaceGear();

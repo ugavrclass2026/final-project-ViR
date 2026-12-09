@@ -89,7 +89,7 @@ namespace ViR.Mini
         protected virtual float Duration => 45f;
         protected virtual string HowTo => "";
         /// <summary>What the START button for a seat says.</summary>
-        protected virtual string StartLabel(int seat) => UsesPlayerCount ? (seat == 0 ? "1 PLAYER" : "2 PLAYER") : "START";
+        protected virtual string StartLabel(int seat) => UsesPlayerCount ? (seat == 0 ? "SOLO" : "WITH A\nFRIEND") : "START";
         string HiKey => "ViR.Mini." + cfg.id;
         protected int HighScore { get => PlayerPrefs.GetInt(HiKey, 0); set { PlayerPrefs.SetInt(HiKey, value); PlayerPrefs.Save(); } }
 
@@ -161,6 +161,7 @@ namespace ViR.Mini
                     sl.transform.localRotation = Quaternion.Euler(90, 180, 0);   // flat on the floor, reads from where you stand
                     var sh = VisualKit.Text(root, "STAND HERE", seats[i] + new Vector3(0, 0.018f, -0.1f), 0.032f, Palette.White, 0.4f, true);
                     sh.transform.localRotation = Quaternion.Euler(90, 180, 0);
+                    seatTags.Add(sh);
                 }
             // HOW TO PLAY on the first post
             if (posts.Length > 0)
@@ -205,6 +206,7 @@ namespace ViR.Mini
         {
             ctx = c;
             waitingFriend = false;
+            LabelSeats(true);
             paused = false;
             OnEnter();
             EnterReady();
@@ -278,7 +280,26 @@ namespace ViR.Mini
         }
 
         /// <summary>2 PLAYER chosen but nobody else is at this game yet: hold the round until they join.</summary>
-        bool WaitsForFriend => UsesPlayerCount && ctx != null && ctx.twoPlayerMode && !FriendAtGame;
+        // Only with another headset connected: with none, WITH A FRIEND is two people sharing this headset (taking turns)
+        bool WaitsForFriend => UsesPlayerCount && ctx != null && ctx.twoPlayerMode && OtherHeadset && !FriendAtGame;
+        static bool OtherHeadset => ArcadeSession.Instance != null && ArcadeSession.Instance.Connected;
+        readonly System.Collections.Generic.List<TextMeshPro> seatTags = new System.Collections.Generic.List<TextMeshPro>();
+        int MySeat => ctx != null && ctx.secondPlayer ? 1 : 0;
+
+        /// <summary>The floor circles say whose is whose: YOU / FRIEND (or P2 sharing this headset); STAND HERE otherwise.</summary>
+        void LabelSeats(bool inGame)
+        {
+            for (int i = 0; i < seatTags.Count; i++)
+            {
+                if (seatTags[i] == null) continue;
+                bool two = inGame && ctx != null && ctx.twoPlayerMode;
+                seatTags[i].text = !two ? "STAND HERE" : i == MySeat ? "YOU" : OtherHeadset ? "FRIEND" : "PLAYER 2";
+            }
+        }
+
+        /// <summary>Which side you're on, said plainly (two players).</summary>
+        string SideLine => UsesPlayerCount && ctx != null && ctx.twoPlayerMode
+            ? $"<color=#FFE45C>You're P{MySeat + 1}</color>: stand in the P{MySeat + 1} circle\n" : "";
         bool FriendAtGame => ctx != null && ctx.friendHere != null && ctx.friendHere();
         bool waitingFriend;
 
@@ -286,12 +307,12 @@ namespace ViR.Mini
         {
             if (!FriendAtGame)
             {
+                // A little lobby card: who's in, who isn't, and how to get going
                 int dots = 1 + (int)(Time.time * 2f) % 3;
-                scoreText.text = "<size=55%>WAITING" + new string('.', dots) + "</size>";
-                var s = ArcadeSession.Instance;
-                infoText.text = s != null && s.Connected
-                    ? "Waiting for player 2 to join…\n<size=80%>They press <color=#FFE45C>2 PLAYER</color> on this game. It starts as soon as they're in.</size>"
-                    : "Waiting for player 2 to join…\n<size=80%><color=#FF7AB8>No other headset connected yet</color>  ·  walk away to pick 1 PLAYER instead</size>";
+                scoreText.text = "<size=50%>WAITING" + new string('.', dots) + "</size>";
+                infoText.text = $"<color=#7CFFB2>P{MySeat + 1}: YOU ✓</color>     <color=#FFFFFF>P{2 - MySeat}: waiting…</color>\n"
+                    + "<size=80%>Your friend walks over and presses <color=#FFE45C>WITH A FRIEND</color> here.\n"
+                    + "It starts by itself when they're in  ·  press <color=#7FE8FF>SOLO</color> to play alone</size>";
                 return;
             }
             waitingFriend = false;
@@ -366,6 +387,8 @@ namespace ViR.Mini
             if (playing) OnRoundStop();
             playing = false;
             phase = Phase.Idle;
+            waitingFriend = false;
+            LabelSeats(false);
             ctx = null;
             startAfterReset = false;
             howTo?.Hide();
@@ -391,8 +414,27 @@ namespace ViR.Mini
             phase = Phase.Countdown;
             countdown = 3.5f;
             lastBeep = -1;
-            infoText.text = HowTo;
+            infoText.text = SideLine + HowTo;
             howTo?.Hide();
+        }
+
+        /// <summary>Two players: line the countdown up with the other headset (seconds until GO!).</summary>
+        protected void SetCountdown(float secondsToGo)
+        {
+            if (phase == Phase.Countdown) countdown = Mathf.Clamp(secondsToGo, 0.3f, 6f);
+        }
+        protected float CountdownLeft => phase == Phase.Countdown ? countdown : -1f;
+        protected bool IsCountingDown => phase == Phase.Countdown;
+
+        /// <summary>The round just ended (before the result line is written): two-player games share final scores here.</summary>
+        protected virtual void OnGameOverShared() { }
+
+        /// <summary>Rewrite the result (e.g. once your friend's final score arrives).</summary>
+        protected void RefreshResult()
+        {
+            if (phase != Phase.Over) return;
+            scoreText.text = FinalText;
+            infoText.text = OverLine(false) + "\nPress START to play again";
         }
 
         /// <summary>End the round now (timer ran out, or the game decided).</summary>
@@ -402,6 +444,7 @@ namespace ViR.Mini
             playing = false;
             phase = Phase.Over;
             OnRoundStop();
+            OnGameOverShared();
             BeginReset();
             audioSrc.PlayOneShot(overClip, 0.6f);
             bool best = score > HighScore;

@@ -16,6 +16,15 @@ namespace ViR.Editor
         const string Apk = BuildQuest.OutputPath;
         static string Package => QuestPlatformSetup.ApplicationId;
 
+        /// <summary>The headset never showed "Allow USB debugging?": restart adb so it asks again.</summary>
+        [MenuItem("ViR Arcade/Restart USB Connection (adb)")]
+        static void RestartAdb()
+        {
+            string adb = Path.Combine(AndroidExternalToolsSettings.sdkRootPath ?? "", "platform-tools", "adb");
+            if (!File.Exists(adb)) { Debug.LogError($"[VIR-CLI] adb not found at {adb}"); return; }
+            Debug.Log("[VIR-CLI] adb restart: " + Run(adb, "kill-server") + " / " + Run(adb, "start-server") + " / devices: " + Run(adb, "devices -l"));
+        }
+
         [MenuItem("ViR Arcade/Install APK on Headset")]
         public static void Install() => Install(false);
 

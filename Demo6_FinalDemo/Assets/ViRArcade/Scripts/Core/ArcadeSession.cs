@@ -90,7 +90,9 @@ namespace ViR
                 var other = beacon?.Found;
                 if (other != null)
                 {
-                    int c = string.CompareOrdinal(Addr(), other.Address.ToString());
+                    // Another copy on this same computer (heard on 127.0.0.1) has our address: the id decides
+                    string theirs = IPAddress.IsLoopback(other.Address) ? Addr() : other.Address.ToString();
+                    int c = string.CompareOrdinal(Addr(), theirs);
                     if (c > 0 || (c == 0 && beacon.FoundId != 0 && AirHockeyNet.Me > beacon.FoundId)) SwitchToClient(other);
                 }
             }
@@ -108,6 +110,18 @@ namespace ViR
         {
             if (Connected) Net.SendData(channel, payload);
         }
+
+        /// <summary>Resent until your friend's headset confirms it (START, final scores): never lost.</summary>
+        public void SendReliable(byte channel, byte[] payload)
+        {
+            if (Connected) Net.SendReliable(channel, payload);
+        }
+
+        /// <summary>One clock both headsets agree on (the host's), for starting rounds at the same moment.</summary>
+        public float SharedTime => Net != null ? Net.SharedTime : Time.realtimeSinceStartup;
+
+        /// <summary>Ping, lost packets, last heard (for Settings / the debug panel).</summary>
+        public string NetStats => Net != null && Connected ? Net.Stats : "not connected to a friend";
 
         // ---------------------------------------------------------------- discovery
 

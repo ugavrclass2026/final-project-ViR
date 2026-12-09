@@ -12,7 +12,12 @@ namespace ViR.Mini
     /// </summary>
     public abstract class VersusGame : MiniGame, ISharedGame
     {
-        const byte MsgRestart = 1, MsgState = 2, MsgEvent = 3;
+        const byte MsgRestart = 1, MsgState = 2, MsgEvent = 3, MsgFinal = 4;
+        const float Lead = 0.5f;   // START reaches the other headset well within this, so both hit GO! together
+
+        /// <summary>Your friend's final score for this round has arrived (both sides then call the same result).</summary>
+        protected bool FriendFinal { get; private set; }
+        float goAt = -1f;   // shared-clock moment of GO! for this round
 
         /// <summary>This game's own arcade-link channel (unique per game).</summary>
         protected abstract byte Channel { get; }
@@ -59,8 +64,34 @@ namespace ViR.Mini
         {
             base.StartCountdown();
             friendScore = 0;
-            if (Versus) Session.SendData(Channel, new[] { MsgRestart });
+            FriendFinal = false;
+            CancelInvoke(nameof(FinalTimeout));
+            if (!Versus) { goAt = -1f; return; }
+            // GO! at one shared moment (the host's clock), sent so it can't be lost: both rounds start together
+            goAt = Session.SharedTime + Lead + 3.5f;
+            SetCountdown(goAt - Session.SharedTime);
+            using var ms = new MemoryStream(8);
+            using var w = new BinaryWriter(ms);
+            w.Write(MsgRestart);
+            w.Write(goAt);
+            Session.SendReliable(Channel, ms.ToArray());
         }
+
+        /// <summary>The round ended: tell your friend your final score (confirmed), and wait for theirs.</summary>
+        protected override void OnGameOverShared()
+        {
+            if (!Versus) return;
+            using var ms = new MemoryStream(8);
+            using var w = new BinaryWriter(ms);
+            w.Write(MsgFinal);
+            w.Write((byte)Seat);
+            w.Write(score);
+            Session.SendReliable(Channel, ms.ToArray());
+            if (!FriendFinal) Invoke(nameof(FinalTimeout), 4f);
+        }
+
+        /// <summary>Their final never came (they left?): call it on the last score we heard.</summary>
+        void FinalTimeout() { if (!FriendFinal) { FriendFinal = true; RefreshResult(); } }
 
         /// <summary>Send your side (rate limited to ~20 a second unless forced).</summary>
         protected void SendState(bool force = false, params float[] extra)
@@ -119,8 +150,30 @@ namespace ViR.Mini
                 switch (data[0])
                 {
                     case MsgRestart:
-                        // They pressed START: so do we (without echoing it back)
-                        if (IsOver || IsReady || playing) { base.StartCountdown(); friendScore = 0; }
+                        {
+                            // They pressed START: so do we (without echoing it back), GO! at the same shared moment.
+                            // Both pressed at once: both use the later GO!.
+                            float theirGo = r.BaseStream.Length - r.BaseStream.Position >= 4 ? r.ReadSingle() : -1f;
+                            if (IsOver || IsReady || playing)
+                            {
+                                base.StartCountdown();
+                                friendScore = 0;
+                                FriendFinal = false;
+                                CancelInvoke(nameof(FinalTimeout));
+                                goAt = theirGo;
+                            }
+                            else if (IsCountingDown) goAt = Mathf.Max(goAt, theirGo);
+                            if (goAt > 0f) SetCountdown(goAt - Session.SharedTime);
+                        }
+                        break;
+                    case MsgFinal:
+                        {
+                            r.ReadByte();
+                            friendScore = r.ReadInt32();
+                            FriendFinal = true;
+                            CancelInvoke(nameof(FinalTimeout));
+                            RefreshResult();   // (does nothing until our own round is over)
+                        }
                         break;
                     case MsgState:
                         int seat = r.ReadByte();
@@ -129,7 +182,7 @@ namespace ViR.Mini
                         int n = r.ReadByte();
                         var extra = new float[n];
                         for (int i = 0; i < n; i++) extra[i] = r.ReadSingle();
-                        friendScore = s;
+                        if (!FriendFinal) friendScore = s;   // a late live update never overwrites their final
                         friendTime = t;
                         OnFriendState(seat == Seat ? 1 - Seat : seat, s, t, extra); // both think they're P1: put them on the other side
                         break;
@@ -147,6 +200,7 @@ namespace ViR.Mini
         protected override string OverLine(bool best)
         {
             if (!friendHere || PlaysAlone) return base.OverLine(best);
+            if (!FriendFinal) return "<color=#7FE8FF>Waiting for your friend's final score…</color>";
             if (TeamGame) return $"<color=#FFE45C>BAND SCORE {score + friendScore}</color>";
             string result = score > friendScore ? "<color=#FFE45C>YOU WIN!</color>" : score < friendScore ? "YOUR FRIEND WINS" : "IT'S A TIE!";
             return $"{result}   {score} – {friendScore}";

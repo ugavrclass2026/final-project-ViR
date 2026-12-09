@@ -21,10 +21,12 @@ namespace ViR.AirHockey
     public class AirHockeyNet : IDisposable
     {
         public const int GamePort = 47777;
+        /// <summary>How many copies of the arcade can run on one computer (each gets the next beacon / game port).</summary>
+        public const int LocalCopies = 4;
         public const int BeaconPort = 47778;
         const byte Protocol = 5;
 
-        public enum Kind : byte { Hello = 1, Welcome = 2, State = 3, Event = 4, Ack = 5, Ping = 6, Pong = 7, Bye = 8, Data = 9 }
+        public enum Kind : byte { Hello = 1, Welcome = 2, State = 3, Event = 4, Ack = 5, Ping = 6, Pong = 7, Bye = 8, Data = 9, RData = 10, RAck = 11 }
 
         public struct StateMsg
         {
@@ -74,12 +76,41 @@ namespace ViR.AirHockey
         ushort nextEventId = 1;
         readonly Dictionary<ushort, (EventMsg msg, float sentAt)> unacked = new Dictionary<ushort, (EventMsg, float)>();
         readonly HashSet<ushort> seenEvents = new HashSet<ushort>();
+
+        // ---- Confirmed data: resent until the other side acknowledges (START, final scores, results)
+        ushort nextDataId = 1;
+        readonly Dictionary<ushort, (byte[] packet, float sentAt)> unackedData = new Dictionary<ushort, (byte[], float)>();
+        readonly HashSet<ushort> seenData = new HashSet<ushort>();
+
+        // ---- Shared clock: the host's Time.realtimeSinceStartup, estimated from ping / pong
+        float clockOffset; bool haveClock; float bestRtt = 9f;
+        /// <summary>The same clock on both headsets (the host's), to a few milliseconds: start rounds together.</summary>
+        public float SharedTime => Time.realtimeSinceStartup + (IsHost ? 0f : clockOffset);
+        public bool ClockSynced => IsHost || haveClock;
+
+        // ---- Connection quality
+        int pingsSent, pongsBack, windowPings, windowPongs; float windowStart;
+        /// <summary>Share of pings that got no answer over the last ~10 s.</summary>
+        public float Loss { get; private set; }
+        public float SinceHeard => Time.realtimeSinceStartup - lastHeard;
+        public string Stats => peer == null ? "not connected"
+            : $"ping {Mathf.RoundToInt(RoundTrip * 1000f)} ms · lost {Mathf.RoundToInt(Loss * 100f)}% · heard {SinceHeard:0.0} s ago"
+              + (SimDelay > 0f || SimLoss > 0f ? $" · <color=#FF7AB8>FAKE LAG {Mathf.RoundToInt(SimDelay * 1000f)} ms / {Mathf.RoundToInt(SimLoss * 100f)}%</color>" : "");
+
+        // ---- Testing: pretend the Wi-Fi is bad (added delay + dropped packets), on this side's sends
+        public static float SimDelay, SimLoss;
+        static readonly System.Random simRng = new System.Random();
+        readonly List<(float at, byte[] data, IPEndPoint to)> simQueue = new List<(float, byte[], IPEndPoint)>();
         UdpClient beacon;
 
         public AirHockeyNet(bool host, int port = GamePort)
         {
             IsHost = host;
-            socket = new UdpClient(host ? port : 0);
+            // Two copies on one computer (Multiplayer Play Mode): the second host takes the next free port
+            socket = null;
+            for (int k = 0; host && k < LocalCopies && socket == null; k++)
+                try { socket = new UdpClient(port + k); } catch (SocketException) { }
+            socket ??= new UdpClient(host ? 0 : 0);
             receiver = new Thread(Receive) { IsBackground = true, Name = "AirHockeyNet" };
             receiver.Start();
         }
@@ -151,9 +182,39 @@ namespace ViR.AirHockey
                 using var ms = new MemoryStream(64);
                 using var w = new BinaryWriter(ms);
                 write(w);
-                socket.Send(ms.GetBuffer(), (int)ms.Length, peer);
+                SendRaw(ms.ToArray(), peer);
             }
             catch (Exception e) { Debug.LogWarning("[AirHockeyNet] send failed: " + e.Message); }
+        }
+
+        void SendRaw(byte[] data, IPEndPoint to)
+        {
+            if (SimLoss > 0f && simRng.NextDouble() < SimLoss) return;   // "lost on the Wi-Fi"
+            if (SimDelay > 0f) { simQueue.Add((Time.realtimeSinceStartup + SimDelay * (0.8f + 0.4f * (float)simRng.NextDouble()), data, to)); return; }
+            socket.Send(data, data.Length, to);
+        }
+
+        void FlushSim(float now)
+        {
+            for (int i = 0; i < simQueue.Count; i++)
+                if (simQueue[i].at <= now)
+                {
+                    try { socket.Send(simQueue[i].data, simQueue[i].data.Length, simQueue[i].to); } catch (Exception) { }
+                    simQueue.RemoveAt(i--);
+                }
+        }
+
+        /// <summary>Like <see cref="SendData"/>, but resent until it arrives (once): for things that must not be lost.</summary>
+        public void SendReliable(byte channel, byte[] payload)
+        {
+            if (peer == null) return;
+            ushort id = nextDataId++;
+            using var ms = new MemoryStream(payload.Length + 8);
+            using var w = new BinaryWriter(ms);
+            w.Write((byte)Kind.RData); w.Write(id); w.Write(channel); w.Write((ushort)payload.Length); w.Write(payload);
+            var pkt = ms.ToArray();
+            unackedData[id] = (pkt, Time.realtimeSinceStartup);
+            try { SendRaw(pkt, peer); } catch (Exception) { }
         }
 
         static void Write(BinaryWriter w, Vector2 v) { w.Write(v.x); w.Write(v.y); }
@@ -180,7 +241,13 @@ namespace ViR.AirHockey
         public void Update()
         {
             float now = Time.realtimeSinceStartup;
+            FlushSim(now);
             while (inbox.TryDequeue(out var item)) Handle(item.from, item.data, now);
+            if (now - windowStart > 10f)
+            {
+                Loss = windowPings > 2 ? Mathf.Clamp01(1f - windowPongs / (float)windowPings) : 0f;
+                windowPings = windowPongs = 0; windowStart = now;
+            }
 
             if (peer == null) return;
             if (!IsHost && !Connected && now - lastPing > 0.5f)
@@ -192,6 +259,12 @@ namespace ViR.AirHockey
             {
                 lastPing = now;
                 Send(w => { w.Write((byte)Kind.Ping); w.Write(now); });
+                pingsSent++; windowPings++;
+            }
+            foreach (var id in new List<ushort>(unackedData.Keys))
+            {
+                var (pkt, sentAt) = unackedData[id];
+                if (now - sentAt > Mathf.Max(0.08f, RoundTrip * 2f)) { unackedData[id] = (pkt, now); try { SendRaw(pkt, peer); } catch (Exception) { } }
             }
             foreach (var id in new List<ushort>(unacked.Keys))
             {
@@ -214,7 +287,7 @@ namespace ViR.AirHockey
                     peer = from;
                     lastHeard = now;
                     Send(w => w.Write((byte)Kind.Welcome));
-                    if (fresh) PeerJoined?.Invoke();
+                    if (fresh) { seenData.Clear(); PeerJoined?.Invoke(); }   // a (re)joined friend numbers their messages from 1 again
                     return;
                 }
                 if (peer == null || !from.Address.Equals(peer.Address)) return;
@@ -223,7 +296,7 @@ namespace ViR.AirHockey
                 switch (kind)
                 {
                     case Kind.Welcome:
-                        if (!wasConnected) PeerJoined?.Invoke();
+                        if (!wasConnected) { seenData.Clear(); PeerJoined?.Invoke(); }
                         break;
                     case Kind.State:
                         var s = new StateMsg { time = r.ReadSingle(), malletPos = ReadV2(r), malletVel = ReadV2(r) };
@@ -249,11 +322,35 @@ namespace ViR.AirHockey
                         break;
                     case Kind.Ping:
                         float t = r.ReadSingle();
-                        Send(w => { w.Write((byte)Kind.Pong); w.Write(t); });
+                        Send(w => { w.Write((byte)Kind.Pong); w.Write(t); w.Write(now); });   // + our clock, for the shared clock
                         break;
                     case Kind.Pong:
                         float rtt = now - r.ReadSingle();
-                        if (rtt >= 0 && rtt < 2f) RoundTrip = Mathf.Lerp(RoundTrip, rtt, 0.2f);
+                        pongsBack++; windowPongs++;
+                        if (rtt >= 0 && rtt < 2f)
+                        {
+                            RoundTrip = Mathf.Lerp(RoundTrip, rtt, 0.2f);
+                            // The host's clock as of now = their stamp + half the round trip. Trust the quickest
+                            // round trips most (least queueing); drift slowly toward newer ones.
+                            if (!IsHost && r.BaseStream.Length - r.BaseStream.Position >= 4)
+                            {
+                                float sample = r.ReadSingle() + rtt * 0.5f - now;
+                                bestRtt = Mathf.Min(bestRtt + 0.002f, rtt);
+                                if (!haveClock) { clockOffset = sample; haveClock = true; }
+                                else if (rtt <= bestRtt * 1.5f + 0.005f) clockOffset = Mathf.Lerp(clockOffset, sample, 0.3f);
+                            }
+                        }
+                        break;
+                    case Kind.RData:
+                        ushort did = r.ReadUInt16();
+                        byte rch = r.ReadByte();
+                        int rlen = r.ReadUInt16();
+                        byte[] rpl = r.ReadBytes(rlen);
+                        Send(w => { w.Write((byte)Kind.RAck); w.Write(did); });
+                        if (seenData.Add(did)) DataReceived?.Invoke(rch, rpl);
+                        break;
+                    case Kind.RAck:
+                        unackedData.Remove(r.ReadUInt16());
                         break;
                     case Kind.Data:
                         byte ch = r.ReadByte();
@@ -296,6 +393,9 @@ namespace ViR.AirHockey
                 while (running && peer == null)
                 {
                     try { beacon.Send(msg, msg.Length, new IPEndPoint(IPAddress.Broadcast, BeaconPort)); } catch (Exception) { }
+                    // Other copies on this same computer (Multiplayer Play Mode / a second build window)
+                    for (int k = 0; k < LocalCopies; k++)
+                        try { beacon.Send(msg, msg.Length, new IPEndPoint(IPAddress.Loopback, BeaconPort + k)); } catch (Exception) { }
                     // Some networks and headsets drop broadcasts, so also knock on every address of this /24.
                     var me = IPAddress.Parse(LocalAddress()).GetAddressBytes();
                     if (me.Length == 4 && me[0] != 127)
@@ -324,9 +424,20 @@ namespace ViR.AirHockey
             /// <param name="ignoreAddress">This headset's own address, so it doesn't find its own beacon.</param>
             public BeaconListener(string ignoreAddress = null)
             {
-                udp = new UdpClient();
-                udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                udp.Client.Bind(new IPEndPoint(IPAddress.Any, BeaconPort));
+                // On a headset: the beacon port, shared. On a computer running several copies (Multiplayer Play
+                // Mode), each copy listens on its own port (the first free of BeaconPort..+3) and hosts on this
+                // computer knock on all of them at 127.0.0.1.
+                udp = null;
+                if (Application.platform == RuntimePlatform.Android)
+                {
+                    udp = new UdpClient();
+                    udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    udp.Client.Bind(new IPEndPoint(IPAddress.Any, BeaconPort));
+                }
+                else
+                    for (int k = 0; k < LocalCopies && udp == null; k++)
+                        try { udp = new UdpClient(new IPEndPoint(IPAddress.Any, BeaconPort + k)); } catch (SocketException) { }
+                if (udp == null) throw new SocketException();
                 new Thread(() =>
                 {
                     var any = new IPEndPoint(IPAddress.Any, 0);
@@ -337,7 +448,7 @@ namespace ViR.AirHockey
                             byte[] d = udp.Receive(ref any);
                             if (d.Length < 6 || d[0] != 'V' || d[1] != 'I' || d[2] != 'R' || d[3] != Protocol) continue;
                             if (d.Length >= 10 && (((uint)d[6] << 24) | ((uint)d[7] << 16) | ((uint)d[8] << 8) | d[9]) == Me) continue;   // our own beacon
-                            if (IPAddress.IsLoopback(any.Address) || any.Address.ToString() == ignoreAddress && d.Length < 10) continue;
+                            if (d.Length < 10 && (IPAddress.IsLoopback(any.Address) || any.Address.ToString() == ignoreAddress)) continue;   // old build: can't tell it's not us
                             if (d.Length >= 10) FoundId = ((uint)d[6] << 24) | ((uint)d[7] << 16) | ((uint)d[8] << 8) | d[9];
                             found = new IPEndPoint(any.Address, (d[4] << 8) | d[5]);
                         }

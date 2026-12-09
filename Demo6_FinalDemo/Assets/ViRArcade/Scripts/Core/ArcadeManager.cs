@@ -356,6 +356,9 @@ namespace ViR
 
             if (Application.isPlaying)
             {
+                // On a laptop (editor / Multiplayer Play Mode): keep running when another player window has focus,
+                // or the copy you're not looking at freezes and drops off the link
+                if (Application.platform != RuntimePlatform.Android) Application.runInBackground = true;
                 Session = new ArcadeSession(origin);
                 Session.EventReceived += OnSessionEvent;
                 Session.DataReceived += OnSessionData;
@@ -925,10 +928,31 @@ namespace ViR
         /// Light a game up at its machine (its table / saucer / stage appear where the cabinet stood), or put
         /// the cabinet back. Stays lit while either of you is playing it.
         /// </summary>
+        readonly Dictionary<int, Transform> friendSigns = new Dictionary<int, Transform>();
+
+        /// <summary>
+        /// Your friend is at a game (or left it): a sign floats over that machine for you, saying they're there
+        /// and how to join (WITH A FRIEND on a two-player game). Never over the game you're playing yourself.
+        /// </summary>
         IEnumerator LightUp(int bay, bool on)
         {
-            // Nothing transforms any more: every game is always set up at its machine and just starts.
-            yield break;
+            if (friendSigns.TryGetValue(bay, out var old) && old != null) { VisualKit.DestroySafe(old.gameObject); friendSigns.Remove(bay); }
+            if (!on || bay < 0 || bay >= machineViews.Count || Track == null) yield break;
+            var pose = Track.MachinePoseOf(bay);
+            bool twoP = games.Get(machines[bay].id) is IHasStartButtons hs && hs.PlayerCountButtons;
+            var sign = VisualKit.Group(Track.transform, "FriendHereSign", pose.position + Vector3.up * 2.55f);
+            var txt = VisualKit.Text(sign, twoP ? "YOUR FRIEND IS HERE\n<size=60%>press <color=#FFE45C>WITH A FRIEND</color> to play together</size>"
+                                               : "YOUR FRIEND IS PLAYING HERE", Vector3.zero, 0.16f, Palette.Mint, 2.6f, true, Palette.Mint);
+            txt.gameObject.AddComponent<Billboard>().yawOnly = true;
+            kit.Halo(sign, Vector3.zero, 1.4f, Palette.Mint, EnvironmentId.Arcade, 0.35f);
+            sign.gameObject.AddComponent<Pulse>().amount = 0.06f;
+            friendSigns[bay] = sign;
+            // Hidden while it's your own game too (you're both there: you can see them)
+            while (sign != null)
+            {
+                sign.gameObject.SetActive(myBay != bay);
+                yield return new WaitForSeconds(0.5f);
+            }
         }
 
         /// <summary>

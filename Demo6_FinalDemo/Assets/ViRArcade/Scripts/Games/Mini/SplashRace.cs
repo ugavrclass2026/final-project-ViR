@@ -677,12 +677,17 @@ namespace ViR.Mini
         protected override string OverLine(bool best)
         {
             if (!Versus) return base.OverLine(best);
-            int me = Mathf.RoundToInt(fill[Me] * 100f), them = Mathf.RoundToInt(fill[Other] * 100f);
-            string result = winner == Me ? "<color=#FFE45C>YOU WIN!</color>" : winner >= 0 ? "YOUR FRIEND WINS" : me == them ? "IT'S A TIE!" : me > them ? "<color=#FFE45C>YOU WIN!</color>" : "YOUR FRIEND WINS";
+            if (!FriendFinal) return "<color=#7FE8FF>Waiting for your friend's final score…</color>";
+            int me = Mathf.RoundToInt(fill[Me] * 100f), them = Mathf.Min(100, Mathf.RoundToInt((friendScore % 1000 == 0 && friendScore >= 1000 ? 1000 : friendScore % 1000) / 10f));
+            string result = score > friendScore ? "<color=#FFE45C>YOU WIN!</color>" : score < friendScore ? "YOUR FRIEND WINS" : "IT'S A TIE!";
             return $"{result}   {me}% – {them}%";
         }
 
-        protected override string FinalText => winner == Me ? "YOU WIN!" : winner >= 0 ? (Versus ? "THEY WIN" : "CPU WINS") : $"{Mathf.RoundToInt(fill[Me] * 100f)}%";
+        // Two players: once both final scores are in (fill ×1000, +1000 for the rocket), both headsets compare the same
+        // two numbers, so they always agree on the winner.
+        protected override string FinalText => Versus && FriendFinal
+            ? (score > friendScore ? "YOU WIN!" : score < friendScore ? "THEY WIN" : "TIE!")
+            : winner == Me ? "YOU WIN!" : winner >= 0 ? (Versus ? "THEY WIN" : "CPU WINS") : $"{Mathf.RoundToInt(fill[Me] * 100f)}%";
 
         protected override void ShowScore()
         {
