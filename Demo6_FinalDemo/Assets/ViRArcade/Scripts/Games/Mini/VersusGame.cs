@@ -13,11 +13,9 @@ namespace ViR.Mini
     public abstract class VersusGame : MiniGame, ISharedGame
     {
         const byte MsgRestart = 1, MsgState = 2, MsgEvent = 3, MsgFinal = 4;
-        const float Lead = 0.5f;   // START reaches the other headset well within this, so both hit GO! together
 
         /// <summary>Your friend's final score for this round has arrived (both sides then call the same result).</summary>
         protected bool FriendFinal { get; private set; }
-        float goAt = -1f;   // shared-clock moment of GO! for this round
 
         /// <summary>This game's own arcade-link channel (unique per game).</summary>
         protected abstract byte Channel { get; }
@@ -44,11 +42,14 @@ namespace ViR.Mini
 
         public void FriendJoined()
         {
+            Debug.Log($"[2P] {name}: FriendJoined (alone={PlaysAlone})");
             if (PlaysAlone) return;   // 1 PLAYER: the computer has the other side
             friendHere = true;
             Hook();
             OnFriendJoined();
-            EnterReady(); // either of you presses START and both rounds start together
+            // Never knock a round back to READY: their START (or ours, once we see them) may already be counting down.
+            // Waiting for them? The lobby sees them now and starts both rounds by itself.
+            if (IsOver) EnterReady();
         }
 
         public void FriendLeft()
@@ -66,15 +67,15 @@ namespace ViR.Mini
             friendScore = 0;
             FriendFinal = false;
             CancelInvoke(nameof(FinalTimeout));
-            if (!Versus) { goAt = -1f; return; }
+            if (!Versus) return;
             // GO! at one shared moment (the host's clock), sent so it can't be lost: both rounds start together
-            goAt = Session.SharedTime + Lead + 3.5f;
-            SetCountdown(goAt - Session.SharedTime);
+            float goAt = ShareGo();
             using var ms = new MemoryStream(8);
             using var w = new BinaryWriter(ms);
             w.Write(MsgRestart);
             w.Write(goAt);
             Session.SendReliable(Channel, ms.ToArray());
+            Debug.Log($"[2P] {name}: sent START");
         }
 
         /// <summary>The round ended: tell your friend your final score (confirmed), and wait for theirs.</summary>
@@ -142,7 +143,7 @@ namespace ViR.Mini
 
         void OnData(byte channel, byte[] data)
         {
-            if (channel != Channel || data.Length < 1 || ctx == null || PlaysAlone) return;
+            if (channel != Channel || data.Length < 1 || ctx == null || PlaysAlone) { if (channel == Channel) Debug.Log($"[2P] {name}: ignored msg {(data.Length > 0 ? data[0] : 0)} (ctx={(ctx != null)} alone={PlaysAlone})"); return; }
             friendHere = true;
             try
             {
@@ -154,16 +155,16 @@ namespace ViR.Mini
                             // They pressed START: so do we (without echoing it back), GO! at the same shared moment.
                             // Both pressed at once: both use the later GO!.
                             float theirGo = r.BaseStream.Length - r.BaseStream.Position >= 4 ? r.ReadSingle() : -1f;
+                            Debug.Log($"[2P] {name}: friend's START arrived (ready={IsReady} over={IsOver} counting={IsCountingDown} playing={playing})");
                             if (IsOver || IsReady || playing)
                             {
                                 base.StartCountdown();
                                 friendScore = 0;
                                 FriendFinal = false;
                                 CancelInvoke(nameof(FinalTimeout));
-                                goAt = theirGo;
+                                AdoptGo(theirGo);
                             }
-                            else if (IsCountingDown) goAt = Mathf.Max(goAt, theirGo);
-                            if (goAt > 0f) SetCountdown(goAt - Session.SharedTime);
+                            else if (IsCountingDown) AdoptGo(theirGo);
                         }
                         break;
                     case MsgFinal:

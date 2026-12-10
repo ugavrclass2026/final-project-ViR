@@ -61,7 +61,7 @@ While Arcadium runs, any browser on the same Wi-Fi can watch live at the address
 
 ### From source / on a computer
 - Unity **6000.5.10f1** (Unity 6), URP, Meta XR SDK. Open `Demo6_FinalDemo/` and the scene `Assets/ViRArcade/Scenes/Arcade.unity` (or **ViR Arcade → Open Arcade Scene**).
-- **Press Play to play on the computer:** WASD walk, hold right mouse to look, the mouse is your hand (left-click grabs), F2 Settings.
+- **Press Play to play on the computer:** WASD walk, arrow keys (or hold right mouse) to look, R looks straight ahead, Shift is faster. The mouse is your hand: click a glowing button to press it, hold left-click to grab (or to squirt in Splash Race). F2 Settings.
 - **Two players on one computer:** *Window → Multiplayer → Multiplayer Play Mode*, tick **Player 2**, press Play. The two windows link up like two headsets. **F3** adds fake lag / packet loss for testing.
 - **ViR Arcade** menu: *Build Quest APK* (`Builds/Quest/ViRArcade.apk`), *Install APK on Headset*, *Restart USB Connection (adb)*, *Capture Previews* (editor screenshots of every game in `Builds/Previews`).
 

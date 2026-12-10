@@ -229,7 +229,8 @@ namespace ViR.Mini
             }
             if (phase == Phase.Ready || phase == Phase.Over)
             {
-                if (WaitsForFriend) { if (phase == Phase.Over) EnterReady(); waitingFriend = true; WaitFriendTick(); return; }
+                if (WaitsForFriend) { Debug.Log($"[2P] {name}: waiting for friend"); if (phase == Phase.Over) EnterReady(); waitingFriend = true; WaitFriendTick(); return; }
+                Debug.Log($"[2P] {name}: START (twoPlayer={ctx.twoPlayerMode} otherHeadset={OtherHeadset} friendAtGame={FriendAtGame})");
                 if (NeedsBoard) EnterWaitBoard();
                 else StartCountdown();
             }
@@ -299,7 +300,8 @@ namespace ViR.Mini
 
         /// <summary>Which side you're on, said plainly (two players).</summary>
         string SideLine => UsesPlayerCount && ctx != null && ctx.twoPlayerMode
-            ? $"<color=#FFE45C>You're P{MySeat + 1}</color>: stand in the P{MySeat + 1} circle\n" : "";
+            ? (OtherHeadset ? $"<color=#FFE45C>You're P{MySeat + 1}</color>: stand in the P{MySeat + 1} circle\n"
+                            : "<color=#FF7AB8>No other headset connected</color>: two players share this one\n") : "";
         bool FriendAtGame => ctx != null && ctx.friendHere != null && ctx.friendHere();
         bool waitingFriend;
 
@@ -316,6 +318,7 @@ namespace ViR.Mini
                 return;
             }
             waitingFriend = false;
+            Debug.Log($"[2P] {name}: friend arrived, starting");
             if (NeedsBoard) EnterWaitBoard(); else StartCountdown();   // they're here: both rounds start together
         }
 
@@ -342,7 +345,9 @@ namespace ViR.Mini
                     WaitBoardTick();
                     break;
                 case Phase.Countdown:
-                    countdown -= dt;
+                    if (goAtShared > 0f && goAtShared - SharedNow > ShareLead + 2f) goAtShared = -1f;   // (the clock jumped: count down here)
+                    if (goAtShared > 0f) countdown = goAtShared - SharedNow;
+                    else countdown -= dt;
                     CountdownTick(Mathf.Clamp01(1f - countdown / 3.5f));
                     {
                         // A beep on every number and a higher one on GO, so you know exactly when to begin
@@ -363,7 +368,8 @@ namespace ViR.Mini
                 case Phase.Playing:
                     if (Duration > 0f)
                     {
-                        timeLeft -= dt;
+                        // Two players: the clock is "time since the shared GO!" (never runs backwards; a game may still cut it short)
+                        timeLeft = goAtShared > 0f ? Mathf.Min(timeLeft - dt, Duration - (SharedNow - goAtShared)) : timeLeft - dt;
                         if (timeLeft <= 0f) { timeLeft = 0f; OnRoundTick(0f); GameOver(); break; }
                     }
                     OnRoundTick(dt);
@@ -408,6 +414,7 @@ namespace ViR.Mini
 
         protected virtual void StartCountdown()
         {
+            goAtShared = -1f;
             waitingFriend = false;
             if (playing) OnRoundStop();
             playing = false;
@@ -422,6 +429,32 @@ namespace ViR.Mini
         protected void SetCountdown(float secondsToGo)
         {
             if (phase == Phase.Countdown) countdown = Mathf.Clamp(secondsToGo, 0.3f, 6f);
+        }
+
+        // ---- Two players: one shared GO! moment on the host's clock. The countdown and the round clock are read
+        // from it every frame (not counted down frame by frame), so both headsets show the same number and run out
+        // together, even if one of them stalled for a moment.
+        float goAtShared = -1f;
+        const float ShareLead = 4f;   // 3.5 s of countdown + time for START to reach the other headset
+        static float SharedNow => ArcadeSession.Instance != null ? ArcadeSession.Instance.SharedTime : Time.realtimeSinceStartup;
+        protected bool HasSharedGo => goAtShared > 0f;
+
+        /// <summary>Call right after StartCountdown when a friend is playing too: picks GO! and returns it to send them.</summary>
+        protected float ShareGo()
+        {
+            goAtShared = SharedNow + ShareLead;
+            countdown = ShareLead;
+            return goAtShared;
+        }
+
+        /// <summary>Their START arrived with their GO!: use it (both pressed at once: both use the later one).</summary>
+        protected void AdoptGo(float theirGo)
+        {
+            if (theirGo <= 0f) return;
+            float left = theirGo - SharedNow;
+            if (left < -2f || left > ShareLead + 2f) return;   // our clocks don't agree yet: just count down here
+            if (goAtShared <= 0f) countdown = Mathf.Max(0.3f, left);
+            goAtShared = goAtShared > 0f ? Mathf.Max(goAtShared, theirGo) : theirGo;
         }
         protected float CountdownLeft => phase == Phase.Countdown ? countdown : -1f;
         protected bool IsCountingDown => phase == Phase.Countdown;

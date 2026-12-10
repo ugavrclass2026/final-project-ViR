@@ -592,7 +592,9 @@ namespace ViR.Mini
             if (ctx == null || !ctx.twoPlayerMode) return;   // playing 1 PLAYER: your friend doesn't join this round
             friendHere = true;
             Hook();
-            EnterReady(); // either of you presses START and both rounds start together
+            // Never knock a round back to READY: their START (or ours, once we see them) may already be counting down.
+            // Waiting for them? The lobby sees them now and starts both rounds by itself.
+            if (IsOver) EnterReady();
         }
 
         public void FriendLeft()
@@ -610,7 +612,12 @@ namespace ViR.Mini
             base.StartCountdown();
             score = 0;
             Release(myLane, true); // the stopper drops: the balls roll down to you during the countdown
-            if (Versus) { Release(1 - myLane, true); Session.SendData(Channel, new[] { MsgRestart }); }
+            if (Versus)
+            {
+                Release(1 - myLane, true);
+                var go = System.BitConverter.GetBytes(ShareGo());   // one shared GO! (sent so it can't be lost)
+                Session.SendReliable(Channel, new[] { MsgRestart, go[0], go[1], go[2], go[3] });
+            }
         }
 
         bool hooked;
@@ -654,6 +661,7 @@ namespace ViR.Mini
             {
                 Release(1 - myLane, true);
                 if (IsOver || IsReady || playing) { base.StartCountdown(); score = 0; Release(myLane, true); } // they pressed START: so do we (no echo back)
+                if (data.Length >= 5 && IsCountingDown) AdoptGo(System.BitConverter.ToSingle(data, 1));
                 return;
             }
             if (data[0] != MsgState || data.Length < 1 + 1 + 4 + 4 + 12 * PerLane) return;

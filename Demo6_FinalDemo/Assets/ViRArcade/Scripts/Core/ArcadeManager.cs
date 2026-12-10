@@ -367,11 +367,12 @@ namespace ViR
                 {
                     int left = friendBay;
                     friendBay = -1;
+                    friendWithFriend = false;
                     if (left >= 0) StartCoroutine(LightUp(left, false));
                 };
                 Session.PeerJoined += () =>
                 {
-                    if (myBay >= 0) Session.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)myBay); // show them what you're playing
+                    if (myBay >= 0) Session.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)myBay, (byte)(myWithFriend ? 1 : 0)); // show them what you're playing
                     // A friend joining an arcade that isn't lined up in the room starts on the PLAYER 2 pad,
                     // beside the host's spot. (When lined up, real positions decide: they just walk over.)
                     if (!Session.IsHost && (Current == State.Welcome || Current == State.Lobby) && !Session.Aligned && !Session.ManuallyLinedUp)
@@ -699,14 +700,22 @@ namespace ViR
                 case AirHockey.AirHockeyNet.EventKind.Play:
                     if (e.a >= machineViews.Count) break;
                     int old = friendBay;
+                    bool wasWith = friendWithFriend && old == e.a;
                     friendBay = e.a;
+                    friendWithFriend = e.b != 0;
+                    Debug.Log($"[2P] friend at bay {e.a} withFriend={friendWithFriend} (me: bay {myBay}, {Current})");
                     if (old >= 0 && old != e.a) StartCoroutine(LightUp(old, false));
                     StartCoroutine(LightUp(e.a, true));
-                    if (Current == State.InGame && myBay == e.a) games.FriendJoined(); // they came to play with you
+                    if (Current == State.InGame && myBay == e.a)
+                    {
+                        if (friendWithFriend) games.FriendJoined();   // they came to play with you
+                        else if (wasWith) games.FriendLeft();         // they switched to SOLO here
+                    }
                     break;
                 case AirHockey.AirHockeyNet.EventKind.ExitToArcade:
                     int left = friendBay;
                     friendBay = -1;
+                    friendWithFriend = false;
                     if (left >= 0 && left == myBay) games.FriendLeft();
                     if (left >= 0) StartCoroutine(LightUp(left, false));
                     break;
@@ -773,7 +782,7 @@ namespace ViR
         {
             bool together = Session != null && Session.Connected;
             if (shownMoveMode != GameSettings.MoveMode) { shownMoveMode = GameSettings.MoveMode; SetState(Current); } // palm buttons
-            string hint = !DesktopRig.XRActive ? "Arrow keys ride, Enter plays, WASD walks."
+            string hint = !DesktopRig.XRActive ? "WASD walks, arrow keys look, click to press."
                 : GameSettings.MoveMode == (int)Locomotion.Mode.Off ? "Hopping is off (Settings). < > still ride."
                 : GameSettings.MoveMode == (int)Locomotion.Mode.Walk ? "Point a finger to walk. Hop: thumbstick forward or palm > HOP."
                 : "Hop: thumbstick forward, or left palm up > HOP, point, pinch.";
@@ -923,6 +932,8 @@ namespace ViR
             m.style == CabinetStyle.AirHockey ? new AirHockey.TableSpec().HalfLength + 0.45f : m.style == CabinetStyle.ZapAZorb ? 0.85f : 0.75f;
 
         int myBay = -1, friendBay = -1, mySeat;
+        // Did they press WITH A FRIEND there (or is it a game that's always shared)? SOLO at the same machine isn't "here to play with you".
+        bool myWithFriend, friendWithFriend;
 
         /// <summary>
         /// Light a game up at its machine (its table / saucer / stage appear where the cabinet stood), or put
@@ -1027,7 +1038,9 @@ namespace ViR
             myBay = bay;
             leaveTimer = 0f;
             worldSyncedThisGame = false;
-            Session?.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)bay);
+            myWithFriend = !countButtons || twoPlayerMode;   // SOLO on a 1P / 2P game: you're not up for a friend
+            Session?.Send(AirHockey.AirHockeyNet.EventKind.Play, (byte)bay, (byte)(myWithFriend ? 1 : 0));
+            Debug.Log($"[2P] I entered bay {bay} ({machine.config.id}) withFriend={myWithFriend} connected={Session != null && Session.Connected} friend at bay {friendBay}/{friendWithFriend}");
 
             SetState(State.InGame);
             games.Begin(new GameContext
@@ -1040,7 +1053,7 @@ namespace ViR
                 requestExit = OnGameRequestsExit,
                 secondPlayer = secondPlayer,
                 twoPlayerMode = twoPlayerMode,
-                friendHere = () => Session != null && Session.Connected && friendBay == myBay,
+                friendHere = () => Session != null && Session.Connected && friendBay == myBay && friendWithFriend,
             });
             if (games.StartsOnEnter) games.StartPressed();
         }

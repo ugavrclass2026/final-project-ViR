@@ -290,7 +290,11 @@ namespace ViR.Tower
             base.StartCountdown();
             ResetRound();
             EnterWorld();
-            if (Versus) Send(new[] { MsgRestart });
+            if (Versus)
+            {
+                var go = System.BitConverter.GetBytes(ShareGo());   // one shared GO! (sent so it can't be lost)
+                ArcadeSession.Instance.SendReliable(Channel, new[] { MsgRestart, go[0], go[1], go[2], go[3] });
+            }
         }
 
         void ResetRound()
@@ -754,6 +758,7 @@ namespace ViR.Tower
                     break;
                 case MsgRestart:
                     if (IsOver || IsReady || playing) { base.StartCountdown(); ResetRound(); EnterWorld(); } // they pressed START: so do we (no echo back)
+                    if (data.Length >= 5 && IsCountingDown) AdoptGo(System.BitConverter.ToSingle(data, 1));
                     break;
                 case MsgThrow when data.Length >= 2:
                     if (authority && playing && sim.Spawn(data[1] / 255f, data.Length >= 3 ? data[2] : 0)) Thrown();

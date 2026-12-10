@@ -254,32 +254,43 @@ namespace ViR.AirHockey
         void RequestRematch()
         {
             if (phase != Phase.Over) return;
-            if (versus) Net.SendEvent(AirHockeyNet.EventKind.Rematch);
-            StartMatch(sendEvent: false);
+            float goAt = ArcadeSession.Now + Lead + CountSteps * Step;
+            ArcadeSession.PackTime(goAt, out byte hi, out byte lo);
+            if (versus) Net.SendEvent(AirHockeyNet.EventKind.Rematch, 0, hi, lo);
+            StartMatch(sendEvent: false, goAt);
         }
 
-        void StartMatch(bool sendEvent)
+        const int CountSteps = 3;
+        const float Step = 0.8f, Lead = 0.4f;   // GO! at one shared moment, a little after the message leaves
+
+        void StartMatch(bool sendEvent, float goAt = -1f)
         {
+            if (goAt < 0f) goAt = ArcadeSession.Now + (sendEvent ? Lead : 0f) + CountSteps * Step;
             score[0] = score[1] = 0;
             UpdateScoreboards();
             view.rematchButtons[0].Show(false);
             view.rematchButtons[1].Show(false);
-            if (sendEvent) Net.SendEvent(AirHockeyNet.EventKind.Countdown);
+            if (sendEvent)
+            {
+                ArcadeSession.PackTime(goAt, out byte hi, out byte lo);
+                Net.SendEvent(AirHockeyNet.EventKind.Countdown, 0, hi, lo);
+            }
             StopAllCoroutines();
-            StartCoroutine(Countdown());
+            StartCoroutine(Countdown(goAt));
         }
 
-        IEnumerator Countdown()
+        IEnumerator Countdown(float goAt)
         {
             phase = Phase.Countdown;
             ServeSpot(Side.A, announce: false);
             sim.airOn = true;
             sfx.SetAir(true);
-            for (int n = 3; n >= 1; n--)
+            for (int n = CountSteps; n >= 1; n--)
             {
                 SetStatus(mySide, $"<size=200%>{n}</size>");
                 sfx.Beep(false);
-                yield return new WaitForSeconds(0.8f);
+                float until = goAt - (n - 1) * Step;   // each number lasts until its moment on the shared clock
+                while (ArcadeSession.Now < until) yield return null;
             }
             SetStatus(mySide, "<size=200%>GO!</size>");
             sfx.Beep(true);
@@ -547,10 +558,10 @@ namespace ViR.AirHockey
                     else if (phase == Phase.Lobby) Net?.SendEvent(AirHockeyNet.EventKind.Countdown, 1);
                     break;
                 case AirHockeyNet.EventKind.Countdown:
-                    StartMatch(sendEvent: false);
+                    StartMatch(sendEvent: false, ArcadeSession.UnpackTime(e.b, e.c, CountSteps * Step));
                     break;
                 case AirHockeyNet.EventKind.Rematch:
-                    if (phase == Phase.Over) StartMatch(sendEvent: false);
+                    if (phase == Phase.Over) StartMatch(sendEvent: false, ArcadeSession.UnpackTime(e.b, e.c, CountSteps * Step));
                     break;
                 case AirHockeyNet.EventKind.Goal:
                     score[0] = e.b;

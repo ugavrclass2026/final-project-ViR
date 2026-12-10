@@ -298,7 +298,7 @@ namespace ViR.Zorb
         {
             if (e.kind != ViR.AirHockey.AirHockeyNet.EventKind.ZorbStart) return;
             if (phase == Phase.Countdown || phase == Phase.Playing) return;
-            StartCoroutine(Countdown((e.a << 8) | e.b));
+            StartCoroutine(Countdown(e.a, ArcadeSession.UnpackTime(e.b, e.c, CountSteps * Step)));
         }
 
         const byte BoardChannel = 1;
@@ -357,12 +357,18 @@ namespace ViR.Zorb
         public void StartPressed()
         {
             if (phase == Phase.Countdown || phase == Phase.Playing) return;
-            int seed = Random.Range(1, 65535);
-            if (Versus) Session.Send(ViR.AirHockey.AirHockeyNet.EventKind.ZorbStart, (byte)(seed >> 8), (byte)(seed & 255));
-            StartCoroutine(Countdown(seed));
+            int seed = Random.Range(1, 256);
+            // BONK! at one shared moment, so both headsets count 3-2-1 together (a little lead for the message to arrive)
+            float goAt = ArcadeSession.Now + 0.4f + CountSteps * Step;
+            ArcadeSession.PackTime(goAt, out byte hi, out byte lo);
+            if (Versus) Session.Send(ViR.AirHockey.AirHockeyNet.EventKind.ZorbStart, (byte)seed, hi, lo);
+            StartCoroutine(Countdown(seed, goAt));
         }
 
-        IEnumerator Countdown(int seed)
+        const int CountSteps = 3;
+        const float Step = 0.7f;
+
+        IEnumerator Countdown(int seed, float goAt)
         {
             sim.Event -= OnEvent;
             sim = new ZorbSim(view.spec, seed); // same seed on both headsets: the same creatures pop up for both of you
@@ -371,11 +377,12 @@ namespace ViR.Zorb
             phase = Phase.Countdown;
             view.startButton.Show(false);
             Vector3 at = view.ToWorld(new Vector3(0, 0.5f, 0.3f));
-            for (int n = 3; n >= 1; n--)
+            for (int n = CountSteps; n >= 1; n--)
             {
                 SetBoard($"<size=180%>{n}</size>");
                 sfx.Beep(at, false);
-                yield return new WaitForSeconds(0.7f);
+                float until = goAt - (n - 1) * Step;   // each number lasts until its moment on the shared clock
+                while (ArcadeSession.Now < until) yield return null;
             }
             SetBoard("<size=180%>BONK!</size>");
             sfx.Beep(at, true);

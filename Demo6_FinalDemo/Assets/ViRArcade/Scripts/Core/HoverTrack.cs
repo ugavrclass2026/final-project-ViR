@@ -187,7 +187,7 @@ namespace ViR
             }
 
             if (!controlsEnabled) return;
-            // Thumbstick flick left/right on either controller, arrow keys in the editor
+            // Thumbstick flick left/right on either controller, [ / ] in the editor
             for (int h = 0; h < 2; h++)
             {
                 var c = h == 0 ? OVRInput.Controller.LTouch : OVRInput.Controller.RTouch;
@@ -198,8 +198,8 @@ namespace ViR
             var kb = Keyboard.current;
             if (kb != null)
             {
-                if (kb.leftArrowKey.wasPressedThisFrame) Step(-1);
-                if (kb.rightArrowKey.wasPressedThisFrame) Step(+1);
+                if (kb.leftBracketKey.wasPressedThisFrame) Step(-1);    // (arrow keys look around on a laptop)
+                if (kb.rightBracketKey.wasPressedThisFrame) Step(+1);
                 if (kb.enterKey.wasPressedThisFrame && Current >= 0) PlayPressed?.Invoke(Current);
             }
         }

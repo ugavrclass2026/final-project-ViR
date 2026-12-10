@@ -120,6 +120,30 @@ namespace ViR
         /// <summary>One clock both headsets agree on (the host's), for starting rounds at the same moment.</summary>
         public float SharedTime => Net != null ? Net.SharedTime : Time.realtimeSinceStartup;
 
+        /// <summary>The shared clock now (works with no session too).</summary>
+        public static float Now => Instance != null ? Instance.SharedTime : Time.realtimeSinceStartup;
+
+        /// <summary>A shared-clock moment squeezed into two bytes of an event (milliseconds, wraps every 65 s).</summary>
+        public static void PackTime(float t, out byte hi, out byte lo)
+        {
+            int ms = Mathf.RoundToInt(t * 1000f) & 0xFFFF;
+            hi = (byte)(ms >> 8); lo = (byte)ms;
+        }
+
+        /// <summary>The moment from <see cref="PackTime"/>: the one nearest to now. Falls back to now + fallback if the clocks
+        /// clearly disagree (not synced yet).</summary>
+        public static float UnpackTime(byte hi, byte lo, float fallback)
+        {
+            float now = Now;
+            int ms = (hi << 8) | lo;
+            int nowMs = Mathf.RoundToInt(now * 1000f) & 0xFFFF;
+            int diff = ms - nowMs;
+            if (diff > 32768) diff -= 65536;
+            if (diff < -32768) diff += 65536;
+            float t = now + diff / 1000f;
+            return t < now - 1f || t > now + fallback + 2f ? now + fallback : t;
+        }
+
         /// <summary>Ping, lost packets, last heard (for Settings / the debug panel).</summary>
         public string NetStats => Net != null && Connected ? Net.Stats : "not connected to a friend";
 

@@ -56,7 +56,15 @@ namespace ViR.AirHockey
         }
 
         public bool IsHost { get; }
-        public bool Connected => peer != null && Time.realtimeSinceStartup - lastHeard < 4f;
+        // Judged against the last time WE ran: if this copy was frozen (an editor window in the background, the headset
+        // taken off) the friend's packets are waiting in the inbox, not missing. Without this, the first frame back
+        // thought the friend had gone, and a WITH A FRIEND press started a round for one.
+        // In the editor (two copies on one laptop) the copy in the background window gets frozen by the OS while you
+        // click in the other one, so it goes quiet for a while without having left: give it much longer there.
+        // (Stopping Play still says goodbye right away.)
+        public bool Connected => peer != null && Mathf.Min(Time.realtimeSinceStartup, lastUpdate + 0.5f) - lastHeard < QuietLimit;
+        static float QuietLimit => Application.isEditor ? 60f : 4f;
+        float lastUpdate = -100f;
         public float RoundTrip { get; private set; } = 0.03f;
         public IPEndPoint Peer => peer;
 
@@ -243,6 +251,7 @@ namespace ViR.AirHockey
             float now = Time.realtimeSinceStartup;
             FlushSim(now);
             while (inbox.TryDequeue(out var item)) Handle(item.from, item.data, now);
+            lastUpdate = now;
             if (now - windowStart > 10f)
             {
                 Loss = windowPings > 2 ? Mathf.Clamp01(1f - windowPongs / (float)windowPings) : 0f;
@@ -287,7 +296,7 @@ namespace ViR.AirHockey
                     peer = from;
                     lastHeard = now;
                     Send(w => w.Write((byte)Kind.Welcome));
-                    if (fresh) { seenData.Clear(); PeerJoined?.Invoke(); }   // a (re)joined friend numbers their messages from 1 again
+                    if (fresh) { seenData.Clear(); seenEvents.Clear(); PeerJoined?.Invoke(); }   // a (re)joined friend numbers their messages from 1 again
                     return;
                 }
                 if (peer == null || !from.Address.Equals(peer.Address)) return;
@@ -296,7 +305,7 @@ namespace ViR.AirHockey
                 switch (kind)
                 {
                     case Kind.Welcome:
-                        if (!wasConnected) { seenData.Clear(); PeerJoined?.Invoke(); }
+                        if (!wasConnected) { seenData.Clear(); seenEvents.Clear(); PeerJoined?.Invoke(); }
                         break;
                     case Kind.State:
                         var s = new StateMsg { time = r.ReadSingle(), malletPos = ReadV2(r), malletVel = ReadV2(r) };

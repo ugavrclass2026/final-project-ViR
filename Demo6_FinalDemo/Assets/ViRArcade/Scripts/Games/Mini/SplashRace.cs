@@ -334,7 +334,7 @@ namespace ViR.Mini
             for (int h = 1; h >= 0; h--)
             {
                 var s = Hand(h);
-                if (!s.tracked || s.pinch < 0.5f || HandTracking.Instance == null || !HandTracking.Instance.TryGetPointer((HandSide)h, out var ray)) continue;
+                if (!s.tracked || s.pinch < 0.5f || HandTracking.Instance == null || !HandTracking.Instance.TryGetAimRay((HandSide)h, out var ray)) continue;   // a controller, a pointing hand, or the mouse
                 shooting = true;
                 muzzle = Local(ray.origin + ray.direction * 0.15f);
                 dir = transform.InverseTransformDirection(ray.direction).normalized;

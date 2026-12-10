@@ -77,6 +77,15 @@ namespace ViR
         {
             if (TryGetPointer(side, out ray)) return true;
             ray = default;
+            // Laptop (no headset): the mouse is your right hand, so aim where the mouse points
+            if (!DesktopRig.XRActive)
+            {
+                var m = UnityEngine.InputSystem.Mouse.current;
+                if (side != HandSide.Right || m == null || cam == null) return false;
+                ray = cam.ScreenPointToRay(m.position.ReadValue());
+                ray.origin += ray.direction * 0.35f + Vector3.down * 0.12f;   // from about where a hand would hold it
+                return true;
+            }
             var s = samples[(int)side];
             if (!s.tracked || s.isController || cam == null) return false;
             var head = cam.transform;
